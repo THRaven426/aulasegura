@@ -1,0 +1,156 @@
+<?php
+
+namespace local_aulasegura;
+
+defined('MOODLE_INTERNAL') || die();
+
+class progreso {
+
+    const PENDIENTE = 'pendiente';
+    const ENCURSO = 'encurso';
+    const COMPLETADO = 'completado';
+    const CADUCADO = 'caducado';
+    const REVOCADO = 'revocado';
+
+    public static function completado(int $userid, int $courseid, string $codigo): bool {
+        global $DB;
+        $reinicio = (int) get_user_preferences('local_aulasegura_reinicio_' . $codigo, 0, $userid);
+        $sql = "SELECT COUNT(1) FROM {course_completions}
+                 WHERE userid = ? AND course = ? AND timecompleted IS NOT NULL AND timecompleted >= ?";
+        return $DB->count_records_sql($sql, [$userid, $courseid, $reinicio]) > 0;
+    }
+
+    public static function actividades_completas(int $userid, int $courseid): array {
+        global $CFG;
+        require_once($CFG->libdir . '/completionlib.php');
+        $course = get_course($courseid);
+        $completion = new \completion_info($course);
+        $total = 0;
+        $hechas = 0;
+        if (!$completion->is_enabled()) {
+            return [0, 0];
+        }
+        foreach ($completion->get_activities() as $cm) {
+            $total++;
+            $datos = $completion->get_data($cm, false, $userid);
+            if (in_array((int) $datos->completionstate, [COMPLETION_COMPLETE, COMPLETION_COMPLETE_PASS], true)) {
+                $hechas++;
+            }
+        }
+        return [$hechas, $total];
+    }
+
+    public static function porcentajes(array $courseids): array {
+        global $DB, $CFG;
+        require_once($CFG->libdir . '/completionlib.php');
+        if (!$courseids) {
+            return [];
+        }
+        [$insql, $params] = $DB->get_in_or_equal($courseids, SQL_PARAMS_NAMED);
+        $totales = $DB->get_records_sql_menu(
+            "SELECT course, COUNT(1) FROM {course_modules}
+              WHERE course $insql AND completion > 0 AND deletioninprogress = 0
+           GROUP BY course", $params);
+        $sql = "SELECT " . $DB->sql_concat('cm.course', "'_'", 'cmc.userid') . " AS clave, COUNT(1) AS hechas
+                  FROM {course_modules_completion} cmc
+                  JOIN {course_modules} cm ON cm.id = cmc.coursemoduleid
+                 WHERE cm.course $insql AND cm.completion > 0 AND cm.deletioninprogress = 0
+                   AND cmc.completionstate IN (" . COMPLETION_COMPLETE . ", " . COMPLETION_COMPLETE_PASS . ")
+              GROUP BY cm.course, cmc.userid";
+        $hechas = $DB->get_records_sql_menu($sql, $params);
+        $resultado = [];
+        foreach ($hechas as $clave => $n) {
+            [$curso] = explode('_', $clave);
+            $total = (int) ($totales[$curso] ?? 0);
+            $resultado[$clave] = $total > 0 ? (int) round(100 * $n / $total) : 0;
+        }
+        return $resultado;
+    }
+
+    public static function estado(int $userid, \stdClass $cfg): array {
+        $cert = certificado::ultimo($userid, $cfg->codigo);
+        $reinicio = (int) get_user_preferences('local_aulasegura_reinicio_' . $cfg->codigo, 0, $userid);
+        [$hechas, $total] = self::actividades_completas($userid, $cfg->courseid);
+        $porcentaje = $total > 0 ? (int) round(100 * $hechas / $total) : 0;
+        if ($cert && $cert->estado === certificado::VALIDO && (int) $cert->fechaemision > $reinicio) {
+            return ['estado' => self::COMPLETADO, 'cert' => $cert, 'porcentaje' => 100];
+        }
+        if ($cert && (int) $cert->fechaemision > $reinicio && $hechas === 0) {
+            if ($cert->estado === certificado::CADUCADO) {
+                return ['estado' => self::CADUCADO, 'cert' => $cert, 'porcentaje' => 0];
+            }
+            if ($cert->estado === certificado::REVOCADO) {
+                return ['estado' => self::REVOCADO, 'cert' => $cert, 'porcentaje' => 0];
+            }
+        }
+        if ($cert && $cert->estado === certificado::CADUCADO && $hechas === $total && $total > 0) {
+            return ['estado' => self::CADUCADO, 'cert' => $cert, 'porcentaje' => 100];
+        }
+        if ($cert && $cert->estado === certificado::REVOCADO && $hechas === $total && $total > 0) {
+            return ['estado' => self::REVOCADO, 'cert' => $cert, 'porcentaje' => 100];
+        }
+        return ['estado' => $hechas > 0 ? self::ENCURSO : self::PENDIENTE, 'cert' => $cert, 'porcentaje' => $porcentaje];
+    }
+
+    public static function comprobar_finalizacion(int $userid, int $courseid): void {
+        global $CFG;
+        require_once($CFG->dirroot . '/completion/completion_completion.php');
+        $cfg = curso::por_curso($courseid);
+        if (!$cfg || empty($cfg->activo)) {
+            return;
+        }
+        [$hechas, $total] = self::actividades_completas($userid, $courseid);
+        if ($total === 0 || $hechas < $total) {
+            return;
+        }
+        $cc = new \completion_completion(['userid' => $userid, 'course' => $courseid]);
+        if (!$cc->is_complete()) {
+            $cc->mark_complete();
+        } else {
+            certificado::emitir($userid, $courseid);
+        }
+    }
+
+    public static function puede_repetir(int $userid, \stdClass $cfg): bool {
+        if (empty($cfg->repetible) || empty($cfg->activo)) {
+            return false;
+        }
+        $estado = self::estado($userid, $cfg);
+        return in_array($estado['estado'], [self::COMPLETADO, self::CADUCADO], true);
+    }
+
+    public static function reiniciar(int $userid, int $courseid): void {
+        global $DB, $CFG;
+        require_once($CFG->dirroot . '/mod/quiz/locallib.php');
+        require_once($CFG->libdir . '/completionlib.php');
+        $cfg = curso::por_curso($courseid);
+        if (!$cfg) {
+            return;
+        }
+        $course = get_course($courseid);
+        foreach ($DB->get_records('quiz', ['course' => $courseid]) as $quiz) {
+            $intentos = quiz_get_user_attempts($quiz->id, $userid, 'all', true);
+            foreach ($intentos as $intento) {
+                quiz_delete_attempt($intento, $quiz);
+            }
+        }
+        $cmids = $DB->get_fieldset_select('course_modules', 'id', 'course = ?', [$courseid]);
+        if ($cmids) {
+            [$insql, $params] = $DB->get_in_or_equal($cmids);
+            $params[] = $userid;
+            $DB->delete_records_select('course_modules_completion', "coursemoduleid $insql AND userid = ?", $params);
+            $DB->delete_records_select('course_modules_viewed', "coursemoduleid $insql AND userid = ?", $params);
+        }
+        $DB->delete_records('course_completions', ['userid' => $userid, 'course' => $courseid]);
+        $DB->delete_records('course_completion_crit_compl', ['userid' => $userid, 'course' => $courseid]);
+        \cache::make('core', 'completion')->delete($userid . '_' . $courseid);
+        \cache::make('core', 'coursecompletion')->delete($userid . '_' . $courseid);
+        set_user_preference('local_aulasegura_reinicio_' . $cfg->codigo, time(), $userid);
+        event\progreso_reiniciado::create([
+            'objectid' => $cfg->id,
+            'context' => \context_course::instance($courseid),
+            'relateduserid' => $userid,
+            'other' => ['curso' => $cfg->codigo],
+        ])->trigger();
+    }
+}

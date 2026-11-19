@@ -1,0 +1,101 @@
+<?php
+
+namespace local_aulasegura;
+
+defined('MOODLE_INTERNAL') || die();
+
+class notificador {
+
+    const TABLA = 'local_aulasegura_notif';
+
+    public static function opciones(\stdClass $cert, \stdClass $cfg, \stdClass $usuario): array {
+        global $CFG;
+        require_once($CFG->dirroot . '/user/profile/lib.php');
+        $opciones = [];
+        foreach (curso::destinatarios($cfg->destinatarios) as $d) {
+            $opciones[$d['email']] = $d['nombre'] . ' <' . $d['email'] . '>';
+        }
+        if (!empty($cfg->notificarresponsable)) {
+            profile_load_custom_fields($usuario);
+            $responsable = trim((string) ($usuario->profile['responsable_email'] ?? ''));
+            if ($responsable !== '' && validate_email($responsable)) {
+                $responsable = \core_text::strtolower($responsable);
+                $opciones[$responsable] = get_string('miresponsable', 'local_aulasegura') . ' <' . $responsable . '>';
+            }
+        }
+        return $opciones;
+    }
+
+    public static function enviadas(int $certid): array {
+        global $DB;
+        return $DB->get_records(self::TABLA, ['certid' => $certid], 'timecreated DESC');
+    }
+
+    public static function enviar(\stdClass $cert, array $emails, string $comentario): int {
+        global $DB, $USER, $CFG;
+        $cfg = curso::por_curso($cert->courseid);
+        $usuario = \core_user::get_user($cert->userid, '*', MUST_EXIST);
+        $validos = self::opciones($cert, $cfg, $usuario);
+        $emails = array_values(array_intersect(array_map('core_text::strtolower', $emails), array_keys($validos)));
+        if (!$emails) {
+            throw new \moodle_exception('sindestinatarios', 'local_aulasegura');
+        }
+        $dir = make_temp_directory('local_aulasegura');
+        $ruta = $dir . '/' . certificado::nombre_fichero($cert);
+        file_put_contents($ruta, certificado::pdf($cert));
+
+        $datos = (object) [
+            'nombre' => $cert->nombre,
+            'email' => $cert->email,
+            'departamento' => $cert->departamento ?: '-',
+            'curso' => $cert->cursotitulo,
+            'version' => $cert->cursoversion,
+            'fecha' => marca::fecha((int) $cert->fechaemision),
+            'nota' => $cert->nota,
+            'codigo' => $cert->codigo,
+            'url' => certificado::url_verificacion($cert->codigo)->out(false),
+            'comentario' => trim($comentario) !== '' ? trim($comentario) : '-',
+            'organizacion' => marca::organizacion(),
+        ];
+        $asunto = get_string('notif_asunto', 'local_aulasegura', $datos);
+        $texto = get_string('notif_cuerpo', 'local_aulasegura', $datos);
+        $html = text_to_html(s($texto), false, false, true);
+
+        $enviados = 0;
+        foreach ($emails as $email) {
+            $destino = \core_user::get_noreply_user();
+            $destino = clone $destino;
+            $destino->id = -10;
+            $destino->email = $email;
+            $destino->firstname = preg_match('/^(.+?)\s*<[^>]+>$/', $validos[$email], $m) && $m[1] !== $email
+                && $m[1] !== get_string('miresponsable', 'local_aulasegura') ? $m[1] : $email;
+            $destino->lastname = '';
+            $destino->mailformat = 1;
+            $destino->emailstop = 0;
+            if (email_to_user($destino, $usuario, $asunto, $texto, $html, $ruta, certificado::nombre_fichero($cert),
+                    false, $usuario->email, fullname($usuario))) {
+                $enviados++;
+            }
+        }
+        email_to_user($usuario, \core_user::get_noreply_user(), get_string('notif_copia', 'local_aulasegura', $datos),
+            $texto, $html, $ruta, certificado::nombre_fichero($cert));
+        @unlink($ruta);
+
+        $registro = (object) [
+            'certid' => $cert->id,
+            'userid' => $USER->id,
+            'destinatarios' => implode(', ', $emails),
+            'comentario' => trim($comentario),
+            'ip' => getremoteaddr(),
+            'timecreated' => time(),
+        ];
+        $registro->id = $DB->insert_record(self::TABLA, $registro);
+        event\finalizacion_notificada::create([
+            'objectid' => $registro->id,
+            'context' => \context_course::instance($cert->courseid),
+            'relateduserid' => $cert->userid,
+            'other' => ['codigo' => $cert->codigo, 'curso' => $cert->cursocodigo],
+        ])->trigger();
+        return $enviados;
+    }
+}

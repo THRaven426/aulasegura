@@ -1,0 +1,47 @@
+# Fichero de respuestas para una instalación desatendida:
+#   sudo ./instalar.sh --config aulasegura.conf.ejemplo
+# Las variables vacías toman el valor por defecto. Borra este fichero tras instalar:
+# contiene secretos.
+
+FQDN="formacion.ejemplo.local"
+ORGANIZACION="Organización de Ejemplo"
+NOMBRE_CORTO="Formacion"
+LOGO="/root/logo.png"
+FAVICON=""
+COLOR="#1f4e79"
+FIRMANTE_NOMBRE="Nombre Apellido"
+FIRMANTE_CARGO="Responsable de Seguridad de la Información"
+
+ADMIN_USUARIO="seguridad"
+ADMIN_EMAIL="seguridad@ejemplo.local"
+EMAIL_SOPORTE="soporte@ejemplo.local"
+
+SMTP_HOST="smtp.ejemplo.local"
+SMTP_PUERTO="587"
+SMTP_SEGURIDAD="tls"
+SMTP_USUARIO=""
+SMTP_CLAVE=""
+NOREPLY="formacion@ejemplo.local"
+
+ENTRA_TENANT=""
+ENTRA_CLIENTE=""
+ENTRA_SECRETO=""
+
+# Certificado HTTPS: 1 = PEM de la organización, 2 = PFX/P12, 3 = autofirmado temporal
+AS_TLS_OPCION="1"
+AS_TLS_CERT="/root/tls/formacion.crt"
+AS_TLS_CLAVE="/root/tls/formacion.key"
+AS_TLS_CADENA="/root/tls/cadena.crt"
+AS_TLS_PFX=""
+AS_TLS_PFX_CLAVE=""
+
+SESION_HORAS="8"
+REGISTROS_DIAS="730"
+SYSLOG_REMOTO=""
+COPIAS_DIR="/var/backups/aulasegura"
+COPIAS_DIAS="30"
+COPIAS_GPG=""
+SUBIDA_MB="1024"
+ANTIVIRUS="si"
+IDIOMA="es"
+ZONA_HORARIA="Europe/Madrid"

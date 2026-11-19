@@ -1,0 +1,114 @@
+<?php
+
+namespace local_aulasegura\importador;
+
+defined('MOODLE_INTERNAL') || die();
+
+class conversor {
+
+    const CLASES = [
+        'aviso' => 'alert alert-warning',
+        'importante' => 'alert alert-danger',
+        'consejo' => 'alert alert-success',
+        'ejemplo' => 'alert alert-secondary',
+        'nota' => 'alert alert-info',
+    ];
+
+    protected $paquete;
+    public $usados = [];
+
+    public function __construct(paquete $paquete) {
+        $this->paquete = $paquete;
+    }
+
+    public function html(string $markdown): string {
+        $lineas = explode("\n", $markdown);
+        $salida = '';
+        $bufer = [];
+        $n = count($lineas);
+        for ($i = 0; $i < $n; $i++) {
+            $linea = $lineas[$i];
+            if (preg_match('/^:::(video|audio)\s+(\S+)(?:\s+(.*))?$/u', trim($linea), $m)) {
+                $salida .= $this->markdown(implode("\n", $bufer));
+                $bufer = [];
+                $salida .= $this->medio($m[1], $m[2], trim($m[3] ?? ''));
+                continue;
+            }
+            if (preg_match('/^:::(\w+)\s*(.*)$/u', trim($linea), $m) && isset(self::CLASES[$m[1]])) {
+                $salida .= $this->markdown(implode("\n", $bufer));
+                $bufer = [];
+                $interior = [];
+                for ($i++; $i < $n && trim($lineas[$i]) !== ':::'; $i++) {
+                    $interior[] = $lineas[$i];
+                }
+                $titulo = trim($m[2]);
+                $contenido = ($titulo !== '' ? '<p class="font-weight-bold fw-bold mb-1">' . s($titulo) . '</p>' : '')
+                    . $this->markdown(implode("\n", $interior));
+                $salida .= '<div class="aulasegura-bloque ' . self::CLASES[$m[1]] . '" role="note">' . $contenido . '</div>';
+                continue;
+            }
+            $bufer[] = $linea;
+        }
+        $salida .= $this->markdown(implode("\n", $bufer));
+        return $salida;
+    }
+
+    protected function markdown(string $texto): string {
+        if (trim($texto) === '') {
+            return '';
+        }
+        $html = markdown_to_html($texto);
+        $html = preg_replace_callback('/\b(src|href)="([^"]+)"/u', function($m) {
+            $ref = html_entity_decode($m[2]);
+            if (preg_match('#^(https?:|mailto:|\#)#i', $ref)) {
+                if ($m[1] === 'href' && preg_match('#^https?:#i', $ref)) {
+                    return $m[0] . ' target="_blank" rel="noopener noreferrer"';
+                }
+                return $m[0];
+            }
+            $nombre = $this->registrar($ref);
+            if ($nombre === null) {
+                return $m[0];
+            }
+            return $m[1] . '="@@PLUGINFILE@@/' . rawurlencode($nombre) . '"';
+        }, $html);
+        $html = str_replace('<img ', '<img class="img-fluid" ', $html);
+        $html = str_replace('<table>', '<table class="table table-striped">', $html);
+        return $html;
+    }
+
+    protected function registrar(string $ref): ?string {
+        $ruta = $this->paquete->ficheros[$ref] ?? $this->paquete->resolver($ref);
+        if ($ruta === null) {
+            return null;
+        }
+        $nombre = clean_filename(basename($ruta));
+        $this->usados[$nombre] = $ruta;
+        return $nombre;
+    }
+
+    protected function medio(string $tipo, string $ref, string $titulo): string {
+        $cabecera = $titulo !== '' ? '<p class="font-weight-bold fw-bold mb-1">' . s($titulo) . '</p>' : '';
+        if (preg_match('#^https?://#i', $ref)) {
+            $url = s($ref);
+            if (preg_match('#(youtube\.com|youtu\.be|vimeo\.com)#i', $ref)) {
+                return '<div class="aulasegura-video mb-3">' . $cabecera . '<a href="' . $url . '">' . $url . '</a></div>';
+            }
+            return '<div class="aulasegura-video mb-3">' . $cabecera
+                . '<div class="ratio ratio-16x9"><iframe src="' . $url . '" allowfullscreen loading="lazy" '
+                . 'referrerpolicy="strict-origin-when-cross-origin" title="' . s($titulo ?: 'video') . '"></iframe></div></div>';
+        }
+        $nombre = $this->registrar($ref);
+        if ($nombre === null) {
+            return '';
+        }
+        $src = '@@PLUGINFILE@@/' . rawurlencode($nombre);
+        $mime = mimeinfo('type', $nombre);
+        if ($tipo === 'audio') {
+            return '<div class="aulasegura-audio mb-3">' . $cabecera . '<audio controls preload="metadata" class="w-100">'
+                . '<source src="' . $src . '" type="' . s($mime) . '"></audio></div>';
+        }
+        return '<div class="aulasegura-video mb-3">' . $cabecera . '<video controls preload="metadata" class="w-100" '
+            . 'controlslist="nodownload"><source src="' . $src . '" type="' . s($mime) . '"></video></div>';
+    }
+}

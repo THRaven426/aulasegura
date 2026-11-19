@@ -1,0 +1,7 @@
+-w /etc/aulasegura/ -p wa -k aulasegura_config
+-w @MOODLE@/config.php -p wa -k aulasegura_config
+-w @MOODLE@/public/local/aulasegura/ -p wa -k aulasegura_codigo
+-w /etc/nginx/ -p wa -k aulasegura_web
+-w /etc/php/ -p wa -k aulasegura_web
+-w /usr/local/sbin/aulasegura -p wa -k aulasegura_codigo
+-w /var/log/aulasegura/ -p wa -k aulasegura_registros

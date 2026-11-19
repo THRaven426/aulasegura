@@ -1,0 +1,75 @@
+<?php
+
+namespace local_aulasegura;
+
+defined('MOODLE_INTERNAL') || die();
+
+class audiencia {
+
+    public static function metodos_autenticacion(): array {
+        $valor = (string) get_config('local_aulasegura', 'audiencia_auth');
+        $lista = array_filter(array_map('trim', explode(',', $valor)), fn($v) => $v !== '');
+        return $lista ?: ['oidc'];
+    }
+
+    public static function usuarios_objetivo(\stdClass $cfg): array {
+        global $DB, $CFG;
+        if (empty($cfg->activo) || curso::es_voluntario($cfg)) {
+            return [];
+        }
+        [$insql, $params] = $DB->get_in_or_equal(self::metodos_autenticacion(), SQL_PARAMS_NAMED, 'au');
+        $params['guest'] = $CFG->siteguest;
+        $sql = "SELECT id, department
+                  FROM {user}
+                 WHERE deleted = 0 AND suspended = 0 AND confirmed = 1
+                   AND id <> :guest AND auth $insql";
+        $usuarios = $DB->get_records_sql($sql, $params);
+        $departamentos = curso::departamentos($cfg->audiencia);
+        $resultado = [];
+        $admins = array_map('intval', explode(',', (string) $CFG->siteadmins));
+        foreach ($usuarios as $u) {
+            if (in_array((int) $u->id, $admins, true)) {
+                continue;
+            }
+            if ($departamentos !== null) {
+                $dep = \core_text::strtolower(trim((string) $u->department));
+                if (!in_array($dep, $departamentos, true)) {
+                    continue;
+                }
+            }
+            $resultado[(int) $u->id] = (int) $u->id;
+        }
+        return $resultado;
+    }
+
+    public static function sincronizar_curso(?\stdClass $cfg): array {
+        global $DB, $CFG;
+        require_once($CFG->dirroot . '/cohort/lib.php');
+        $resultado = ['altas' => 0, 'bajas' => 0];
+        if (!$cfg || empty($cfg->cohortid) || !$DB->record_exists('cohort', ['id' => $cfg->cohortid])) {
+            return $resultado;
+        }
+        $objetivo = self::usuarios_objetivo($cfg);
+        $actuales = $DB->get_fieldset_select('cohort_members', 'userid', 'cohortid = ?', [$cfg->cohortid]);
+        $actuales = array_combine(array_map('intval', $actuales), array_map('intval', $actuales)) ?: [];
+        foreach (array_diff_key($objetivo, $actuales) as $userid) {
+            cohort_add_member($cfg->cohortid, $userid);
+            $resultado['altas']++;
+        }
+        foreach (array_diff_key($actuales, $objetivo) as $userid) {
+            cohort_remove_member($cfg->cohortid, $userid);
+            $resultado['bajas']++;
+        }
+        return $resultado;
+    }
+
+    public static function sincronizar_todo(): array {
+        $total = ['altas' => 0, 'bajas' => 0];
+        foreach (curso::todos(false) as $cfg) {
+            $r = self::sincronizar_curso(curso::por_curso($cfg->courseid));
+            $total['altas'] += $r['altas'];
+            $total['bajas'] += $r['bajas'];
+        }
+        return $total;
+    }
+}

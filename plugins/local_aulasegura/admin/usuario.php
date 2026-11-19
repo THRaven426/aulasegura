@@ -1,0 +1,83 @@
+<?php
+
+require_once(__DIR__ . '/../../../config.php');
+require_once($CFG->dirroot . '/user/profile/lib.php');
+
+use local_aulasegura\certificado;
+use local_aulasegura\curso;
+use local_aulasegura\notificador;
+use local_aulasegura\progreso;
+use local_aulasegura\vista;
+
+$id = required_param('id', PARAM_INT);
+$reiniciar = optional_param('reiniciar', 0, PARAM_INT);
+
+vista::pagina_admin('usuario.php', get_string('usuarios', 'local_aulasegura'), ['id' => $id]);
+$contexto = context_system::instance();
+$usuario = core_user::get_user($id, '*', MUST_EXIST);
+profile_load_custom_fields($usuario);
+
+if ($reiniciar && confirm_sesskey()) {
+    require_capability('local/aulasegura:gestionar', $contexto);
+    progreso::reiniciar($id, $reiniciar);
+    redirect($PAGE->url, get_string('reiniciadoadmin', 'local_aulasegura'), null, \core\output\notification::NOTIFY_SUCCESS);
+}
+\local_aulasegura\event\panel_consultado::create(['context' => $contexto, 'relateduserid' => $id,
+    'other' => ['pagina' => 'usuario']])->trigger();
+
+echo $OUTPUT->header();
+echo vista::pestanas('usuarios');
+echo $OUTPUT->heading(fullname($usuario), 3);
+$datos = new html_table();
+$datos->attributes['class'] = 'generaltable table-sm w-auto';
+$datos->data = [
+    ['Email', s($usuario->email)],
+    [get_string('departamento', 'local_aulasegura'), s($usuario->department)],
+    [get_string('puesto', 'local_aulasegura'), s($usuario->profile['puesto'] ?? '')],
+    [get_string('responsable', 'local_aulasegura'), s($usuario->profile['responsable_email'] ?? '')],
+    [get_string('autenticacion', 'local_aulasegura'), s($usuario->auth)],
+    [get_string('ultimoacceso', 'local_aulasegura'), $usuario->lastaccess ? userdate($usuario->lastaccess) : '-'],
+];
+echo html_writer::table($datos);
+
+echo $OUTPUT->heading(get_string('cursos', 'local_aulasegura'), 4);
+$tabla = new html_table();
+$tabla->head = [get_string('curso', 'local_aulasegura'), get_string('estado', 'local_aulasegura'), '%', ''];
+$puedegestionar = has_capability('local/aulasegura:gestionar', $contexto);
+foreach (curso::todos(true) as $cfg) {
+    if (!is_enrolled(context_course::instance($cfg->courseid), $usuario, '', true)
+            && !certificado::ultimo($id, $cfg->codigo)) {
+        continue;
+    }
+    $e = progreso::estado($id, $cfg);
+    $accion = '';
+    if ($puedegestionar && $e['estado'] !== progreso::PENDIENTE) {
+        $url = new moodle_url($PAGE->url, ['reiniciar' => $cfg->courseid, 'sesskey' => sesskey()]);
+        $accion = $OUTPUT->action_link($url, get_string('reiniciarprogreso', 'local_aulasegura'),
+            new confirm_action(get_string('reiniciarconfirmar', 'local_aulasegura')), ['class' => 'btn btn-outline-danger btn-sm']);
+    }
+    $tabla->data[] = [format_string($cfg->fullname), vista::estado($e['estado']), $e['porcentaje'] . ' %', $accion];
+}
+echo html_writer::table($tabla);
+
+echo $OUTPUT->heading(get_string('certificados', 'local_aulasegura'), 4);
+$tabla = new html_table();
+$tabla->head = [get_string('codigo', 'local_aulasegura'), get_string('curso', 'local_aulasegura'),
+    get_string('emision', 'local_aulasegura'), get_string('caducidad', 'local_aulasegura'), get_string('nota', 'local_aulasegura'),
+    get_string('estado', 'local_aulasegura'), get_string('notificaciones', 'local_aulasegura'), ''];
+foreach (certificado::del_usuario($id) as $c) {
+    $acciones = html_writer::link(new moodle_url('/local/aulasegura/certificado.php', ['id' => $c->id]),
+        get_string('pdf', 'local_aulasegura'));
+    if ($puedegestionar && $c->estado === certificado::VALIDO) {
+        $acciones .= ' · ' . html_writer::link(new moodle_url('/local/aulasegura/admin/revocar.php', ['id' => $c->id]),
+            get_string('revocar', 'local_aulasegura'), ['class' => 'text-danger']);
+    }
+    $envios = array_map(fn($n) => vista::fecha((int) $n->timecreated) . ': ' . s($n->destinatarios),
+        notificador::enviadas((int) $c->id));
+    $tabla->data[] = [html_writer::tag('code', s($c->codigo), ['class' => 'text-nowrap']), s($c->cursotitulo) . ' v' . (int) $c->cursoversion,
+        vista::fecha((int) $c->fechaemision), vista::fecha((int) $c->fechacaducidad), (int) $c->nota . ' %',
+        vista::estado($c->estado) . ($c->motivo ? html_writer::div(s($c->motivo), 'small text-muted') : ''),
+        $envios ? implode('<br>', $envios) : '-', $acciones];
+}
+echo html_writer::table($tabla);
+echo $OUTPUT->footer();

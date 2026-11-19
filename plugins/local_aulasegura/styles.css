@@ -1,0 +1,11 @@
+.aulasegura-bloque {
+    border-left-width: 4px;
+}
+.aulasegura-video video,
+.aulasegura-video iframe {
+    border-radius: .375rem;
+    background: #000;
+}
+.path-local-aulasegura .card .card-title {
+    font-weight: 600;
+}
