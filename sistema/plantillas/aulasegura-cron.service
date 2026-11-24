@@ -6,9 +6,16 @@ After=postgresql.service
 Type=oneshot
 User=www-data
 Group=www-data
-ExecStart=/usr/bin/php @MOODLE@/admin/cli/cron.php --keep-alive=0
+ExecStart=/usr/bin/php @CRON@ --keep-alive=0
 Nice=5
 NoNewPrivileges=true
 PrivateTmp=true
+PrivateDevices=true
 ProtectSystem=full
 ProtectHome=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+RestrictRealtime=true
+LockPersonality=true

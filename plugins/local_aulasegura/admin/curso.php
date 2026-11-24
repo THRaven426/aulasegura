@@ -8,6 +8,9 @@ use local_aulasegura\vista;
 $courseid = required_param('courseid', PARAM_INT);
 vista::pagina_admin('curso.php', get_string('configurar', 'local_aulasegura'), ['courseid' => $courseid]);
 require_capability('local/aulasegura:gestionar', context_system::instance());
+if ($courseid === (int) SITEID) {
+    throw new moodle_exception('invalidcourseid');
+}
 $course = get_course($courseid);
 $volver = new moodle_url('/local/aulasegura/admin/cursos.php');
 

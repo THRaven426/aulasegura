@@ -66,7 +66,7 @@ foreach ($cursos as $cfg) {
 $tabla->head[] = get_string('ultimoacceso', 'local_aulasegura');
 foreach ($filas as $f) {
     $u = $f->usuario;
-    $celda = html_writer::link(new moodle_url('/local/aulasegura/admin/usuario.php', ['id' => $u->id]), fullname($u))
+    $celda = html_writer::link(new moodle_url('/local/aulasegura/admin/usuario.php', ['id' => $u->id]), s(fullname($u)))
         . html_writer::div(s($u->email), 'small text-muted');
     if ($u->suspended) {
         $celda .= ' ' . html_writer::span(get_string('suspendido', 'local_aulasegura'), 'badge bg-dark');

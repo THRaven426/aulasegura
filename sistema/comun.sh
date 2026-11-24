@@ -71,13 +71,12 @@ conf_valor() {
 
 conf_poner() {
     local clave="$1" valor="$2" fichero="${3:-$AS_CONF}"
-    valor="${valor//\\/\\\\}"
     valor="${valor//\"/}"
-    touch "$fichero"
+    [[ -e "$fichero" ]] || (umask 077; : > "$fichero")
     if grep -q "^${clave}=" "$fichero"; then
         local tmp
         tmp="$(mktemp)"
-        awk -v k="$clave" -v v="$valor" 'BEGIN{FS=OFS="="} $1==k {print k "=\"" v "\""; next} {print}' "$fichero" > "$tmp"
+        K="$clave" V="$valor" awk 'BEGIN{FS=OFS="="} $1==ENVIRON["K"] {print ENVIRON["K"] "=\"" ENVIRON["V"] "\""; next} {print}' "$fichero" > "$tmp"
         cat "$tmp" > "$fichero"
         rm -f "$tmp"
     else
@@ -166,7 +165,6 @@ tls_validar() {
             ok "Cadena de confianza verificada contra las CA del sistema."
         elif openssl verify -CAfile "$cadena" "$cert" >/dev/null 2>&1; then
             ok "Cadena verificada con la CA aportada (CA interna)."
-            AS_TLS_CA_INTERNA=1
         else
             aviso "No se pudo verificar la cadena con los intermedios aportados."
             return 1
@@ -203,18 +201,21 @@ tls_instalar() {
 }
 
 tls_desde_pfx() {
-    local pfx="$1" clave_pfx="$2" destino="$3"
+    local pfx="$1" destino="$3"
+    export AS_PFX_CLAVE="$2"
     install -d -m 0700 "$destino"
-    openssl pkcs12 -in "$pfx" -passin "pass:$clave_pfx" -nokeys -clcerts -out "$destino/cert.pem" 2>/dev/null \
-        || openssl pkcs12 -legacy -in "$pfx" -passin "pass:$clave_pfx" -nokeys -clcerts -out "$destino/cert.pem" 2>/dev/null \
-        || return 1
-    openssl pkcs12 -in "$pfx" -passin "pass:$clave_pfx" -nocerts -nodes -out "$destino/clave.pem" 2>/dev/null \
-        || openssl pkcs12 -legacy -in "$pfx" -passin "pass:$clave_pfx" -nocerts -nodes -out "$destino/clave.pem" 2>/dev/null \
-        || return 1
-    openssl pkcs12 -in "$pfx" -passin "pass:$clave_pfx" -nokeys -cacerts -out "$destino/cadena.pem" 2>/dev/null \
-        || openssl pkcs12 -legacy -in "$pfx" -passin "pass:$clave_pfx" -nokeys -cacerts -out "$destino/cadena.pem" 2>/dev/null \
+    openssl pkcs12 -in "$pfx" -passin env:AS_PFX_CLAVE -nokeys -clcerts -out "$destino/cert.pem" 2>/dev/null \
+        || openssl pkcs12 -legacy -in "$pfx" -passin env:AS_PFX_CLAVE -nokeys -clcerts -out "$destino/cert.pem" 2>/dev/null \
+        || { unset AS_PFX_CLAVE; return 1; }
+    openssl pkcs12 -in "$pfx" -passin env:AS_PFX_CLAVE -nocerts -nodes -out "$destino/clave-pfx.pem" 2>/dev/null \
+        || openssl pkcs12 -legacy -in "$pfx" -passin env:AS_PFX_CLAVE -nocerts -nodes -out "$destino/clave-pfx.pem" 2>/dev/null \
+        || { unset AS_PFX_CLAVE; return 1; }
+    openssl pkcs12 -in "$pfx" -passin env:AS_PFX_CLAVE -nokeys -cacerts -out "$destino/cadena.pem" 2>/dev/null \
+        || openssl pkcs12 -legacy -in "$pfx" -passin env:AS_PFX_CLAVE -nokeys -cacerts -out "$destino/cadena.pem" 2>/dev/null \
         || true
-    openssl pkey -in "$destino/clave.pem" -out "$destino/clave.pem" 2>/dev/null
+    unset AS_PFX_CLAVE
+    openssl pkey -in "$destino/clave-pfx.pem" -out "$destino/clave.pem" 2>/dev/null || return 1
+    rm -f "$destino/clave-pfx.pem"
     chmod 0600 "$destino"/*.pem
     return 0
 }

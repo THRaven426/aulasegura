@@ -79,7 +79,7 @@ class conversor {
 
     protected function registrar(string $ref): ?string {
         $ruta = $this->paquete->ficheros[$ref] ?? $this->paquete->resolver($ref);
-        if ($ruta === null) {
+        if ($ruta === null || !in_array(\core_text::strtolower(pathinfo($ruta, PATHINFO_EXTENSION)), paquete::MEDIA, true)) {
             return null;
         }
         $nombre = clean_filename(basename($ruta));
