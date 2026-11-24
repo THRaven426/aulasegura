@@ -229,11 +229,17 @@ orden_copia() {
 
 orden_restaurar() {
     local origen="${1:?Indica el directorio de la copia}"
+    local copia="$origen"
     [[ -f "$origen/SHA256SUMS" ]] || error "No parece una copia de Aula Segura."
     (cd "$origen" && sha256sum -c --quiet SHA256SUMS) || error "La copia no supera la verificación de integridad."
     if ls "$origen"/*.gpg >/dev/null 2>&1; then
-        local f
-        for f in "$origen"/*.gpg; do gpg --batch --yes -o "${f%.gpg}" -d "$f" || error "No se pudo descifrar $f."; done
+        local f claro
+        claro="$(mktemp -d -p /var/tmp aulasegura-restaurar.XXXXXX)"
+        trap 'rm -rf "'"$claro"'"' EXIT
+        for f in "$origen"/*.gpg; do
+            gpg --batch -o "$claro/$(basename "${f%.gpg}")" -d "$f" || error "No se pudo descifrar $f."
+        done
+        origen="$claro"
     fi
     if [[ "${2:-}" != "--si" ]]; then
         preguntar_si "Se sustituirán la base de datos y los ficheros actuales. ¿Continuar?" n || exit 1
@@ -254,8 +260,8 @@ orden_restaurar() {
     moodle_cli admin/cli/purge_caches.php
     moodle_cli admin/cli/maintenance.php --disable >/dev/null
     con_systemd && systemctl start aulasegura-cron.timer || true
-    registrar "restaurar $origen"
-    ok "Restaurado desde $origen. Los ficheros anteriores quedan en $AS_DATOS.anterior"
+    registrar "restaurar $copia"
+    ok "Restaurado desde $copia. Los ficheros anteriores quedan en $AS_DATOS.anterior"
 }
 
 orden_actualizar() {

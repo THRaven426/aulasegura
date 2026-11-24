@@ -18,12 +18,18 @@ if (!$rol) {
 }
 $sistema = context_system::instance();
 $buscar = function(string $id) use ($DB) {
-    $u = $DB->get_record_select('user', 'deleted = 0 AND (LOWER(email) = LOWER(?) OR LOWER(username) = LOWER(?))', [$id, $id],
-        '*', IGNORE_MULTIPLE);
-    if (!$u) {
+    $usuarios = $DB->get_records_select('user', 'deleted = 0 AND (LOWER(email) = LOWER(?) OR LOWER(username) = LOWER(?))',
+        [$id, $id]);
+    if (!$usuarios) {
         cli_error('Usuario no encontrado: ' . $id . '. Debe haber iniciado sesión al menos una vez o estar sincronizado desde Entra ID.');
     }
-    return $u;
+    if (count($usuarios) > 1) {
+        $usuarios = array_filter($usuarios, fn($u) => core_text::strtolower($u->username) === core_text::strtolower($id));
+    }
+    if (count($usuarios) !== 1) {
+        cli_error('Hay varias cuentas que coinciden con ' . $id . ': indica el nombre de usuario exacto.');
+    }
+    return reset($usuarios);
 };
 \core\session\manager::set_user(get_admin());
 if ($opciones['anadir'] !== '') {

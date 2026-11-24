@@ -410,9 +410,10 @@ tareas() {
     install -d -m 0755 "$AS_RAIZ/lib"
     install -m 0644 "$DIR_REPO/sistema/comun.sh" "$AS_RAIZ/lib/comun.sh"
     install -d -m 0750 "${COPIAS_DIR:-/var/backups/aulasegura}"
-    local u
+    local u cron="$AS_MOODLE/admin/cli/cron.php"
+    [[ -f "$cron" ]] || cron="$AS_MOODLE/public/admin/cli/cron.php"
     for u in aulasegura-cron.service aulasegura-cron.timer aulasegura-copia.service aulasegura-copia.timer; do
-        sed -e "s|@MOODLE@|$AS_MOODLE|g" "$DIR_REPO/sistema/plantillas/$u" > "/etc/systemd/system/$u"
+        sed -e "s|@CRON@|$cron|g" "$DIR_REPO/sistema/plantillas/$u" > "/etc/systemd/system/$u"
     done
     local remoto=""
     if [[ -n "${SYSLOG_REMOTO:-}" ]]; then
@@ -437,7 +438,7 @@ tareas() {
         systemctl enable --now fail2ban >/dev/null 2>&1 || true
         systemctl enable --now chrony >/dev/null 2>&1 || true
     else
-        aviso "Sin systemd: programa «php $AS_MOODLE/admin/cli/cron.php» cada minuto y «aulasegura copia» a diario."
+        aviso "Sin systemd: programa «php $cron» cada minuto y «aulasegura copia» a diario."
     fi
     if [[ "${ANTIVIRUS,,}" =~ ^(si|sí|yes)$ ]]; then
         servicio stop clamav-freshclam || true
