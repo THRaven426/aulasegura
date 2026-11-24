@@ -130,6 +130,7 @@ preguntas() {
     preguntar SUBIDA_MB "Tamaño máximo de subida en MB (vídeos)" "1024"
     preguntar ANTIVIRUS "Analizar ficheros subidos con ClamAV (si/no)" "si"
     preguntar IDIOMA "Idioma (es/ca/gl/eu/en)" "es"
+    [[ "$IDIOMA" =~ ^[a-z]{2,3}(_[a-z0-9]+)*$ ]] || error "Idioma no válido."
     preguntar ZONA_HORARIA "Zona horaria" "Europe/Madrid"
 }
 
@@ -237,11 +238,12 @@ base_de_datos() {
     BD_NOMBRE="aulasegura"
     BD_USUARIO="aulasegura"
     BD_CLAVE="$(clave_aleatoria 40 alfanumerica)"
+    local orden=create
     if sudo -u postgres psql -p "$PGPORT" -qtAc "select 1 from pg_roles where rolname='$BD_USUARIO'" | grep -q 1; then
-        sudo -u postgres psql -p "$PGPORT" -qc "alter role $BD_USUARIO with login password '$BD_CLAVE'" >/dev/null
-    else
-        sudo -u postgres psql -p "$PGPORT" -qc "create role $BD_USUARIO with login password '$BD_CLAVE'" >/dev/null
+        orden=alter
     fi
+    printf "%s role %s with login password '%s';\n" "$orden" "$BD_USUARIO" "$BD_CLAVE" \
+        | sudo -u postgres psql -p "$PGPORT" -q -v ON_ERROR_STOP=1 >/dev/null
     if ! sudo -u postgres psql -p "$PGPORT" -qtAc "select 1 from pg_database where datname='$BD_NOMBRE'" | grep -q 1; then
         sudo -u postgres createdb -p "$PGPORT" -E UTF8 -T template0 -O "$BD_USUARIO" "$BD_NOMBRE"
     fi
@@ -405,9 +407,10 @@ tareas() {
     install -d -m 0755 "$AS_RAIZ/lib"
     install -m 0644 "$DIR_REPO/sistema/comun.sh" "$AS_RAIZ/lib/comun.sh"
     install -d -m 0750 "${COPIAS_DIR:-/var/backups/aulasegura}"
-    local u
+    local u cron="$AS_MOODLE/admin/cli/cron.php"
+    [[ -f "$cron" ]] || cron="$AS_MOODLE/public/admin/cli/cron.php"
     for u in aulasegura-cron.service aulasegura-cron.timer aulasegura-copia.service aulasegura-copia.timer; do
-        sed -e "s|@MOODLE@|$AS_MOODLE|g" "$DIR_REPO/sistema/plantillas/$u" > "/etc/systemd/system/$u"
+        sed -e "s|@CRON@|$cron|g" "$DIR_REPO/sistema/plantillas/$u" > "/etc/systemd/system/$u"
     done
     local remoto=""
     if [[ -n "${SYSLOG_REMOTO:-}" ]]; then
@@ -433,7 +436,7 @@ tareas() {
         systemctl enable --now fail2ban >/dev/null 2>&1 || true
         systemctl enable --now chrony >/dev/null 2>&1 || true
     else
-        aviso "Sin systemd: programa «php $AS_MOODLE/admin/cli/cron.php» cada minuto y «aulasegura copia» a diario."
+        aviso "Sin systemd: programa «php $cron» cada minuto y «aulasegura copia» a diario."
     fi
     if [[ "${ANTIVIRUS,,}" =~ ^(si|sí|yes)$ ]]; then
         servicio stop clamav-freshclam || true
@@ -466,18 +469,19 @@ cortafuegos() {
 cursos() {
     (( SIN_CURSOS )) && return 0
     titulo "Cursos incluidos"
-    local d
+    local d registro
+    registro="$(mktemp)"
     for d in "$AS_REPO"/cursos/*/; do
         [[ -f "$d/curso.md" ]] || continue
         [[ "$(basename "$d")" == "plantilla" ]] && continue
-        if as_cli importar_curso.php --ruta="$d" --si-existe-omitir >/tmp/aulasegura-import.log 2>&1; then
-            ok "$(sed -n 's/^  titulo *//p' /tmp/aulasegura-import.log | head -n1)"
+        if as_cli importar_curso.php --ruta="$d" --si-existe-omitir >"$registro" 2>&1; then
+            ok "$(sed -n 's/^  titulo *//p' "$registro" | head -n1)"
         else
             aviso "No se pudo importar $(basename "$d"):"
-            sed 's/^/      /' /tmp/aulasegura-import.log >&2
+            sed 's/^/      /' "$registro" >&2
         fi
     done
-    rm -f /tmp/aulasegura-import.log
+    rm -f "$registro"
 }
 
 credenciales() {

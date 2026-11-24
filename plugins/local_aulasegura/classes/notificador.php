@@ -40,7 +40,7 @@ class notificador {
         if (!$emails) {
             throw new \moodle_exception('sindestinatarios', 'local_aulasegura');
         }
-        $dir = make_temp_directory('local_aulasegura');
+        $dir = make_unique_writable_directory(make_temp_directory('local_aulasegura'));
         $ruta = $dir . '/' . certificado::nombre_fichero($cert);
         file_put_contents($ruta, certificado::pdf($cert));
 
@@ -79,7 +79,7 @@ class notificador {
         }
         email_to_user($usuario, \core_user::get_noreply_user(), get_string('notif_copia', 'local_aulasegura', $datos),
             $texto, $html, $ruta, certificado::nombre_fichero($cert));
-        @unlink($ruta);
+        remove_dir($dir);
 
         $registro = (object) [
             'certid' => $cert->id,

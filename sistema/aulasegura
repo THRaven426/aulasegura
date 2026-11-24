@@ -99,7 +99,7 @@ orden_configurar() {
 }
 
 orden_entra() {
-    local tenant cliente secreto
+    local tenant cliente
     tenant="$(conf_valor ENTRA_TENANT)"; cliente="$(conf_valor ENTRA_CLIENTE)"
     info "URI de redirección que debe tener la aplicación: https://$(conf_valor FQDN)/auth/oidc/"
     ENTRA_TENANT=""; ENTRA_CLIENTE=""; ENTRA_SECRETO=""
@@ -127,6 +127,7 @@ orden_certificado() {
 
 orden_idioma() {
     local lang="${1:-es}" zip
+    [[ "$lang" =~ ^[a-z]{2,3}(_[a-z0-9]+)*$ ]] || error "Código de idioma no válido: $lang"
     zip="$(mktemp --suffix=.zip)"
     curl -fsSL --max-time 120 -o "$zip" "https://download.moodle.org/download.php/direct/langpack/5.3/$lang.zip" \
         || error "No se pudo descargar el idioma $lang."
@@ -168,6 +169,8 @@ orden_importar() {
     local ruta="${1:?Indica la carpeta o el .zip del curso}"
     shift
     ruta="$(readlink -f "$ruta")"
+    local nombre
+    nombre="$(basename "$ruta")"
     local tmp=""
     if [[ -d "$ruta" ]]; then
         tmp="$(mktemp -d)"
@@ -183,7 +186,7 @@ orden_importar() {
     local r=0
     as_cli importar_curso.php --ruta="$ruta" "$@" || r=$?
     rm -rf "$tmp"
-    registrar "importar-curso $(basename "${1:-$ruta}") $* resultado=$r"
+    registrar "importar-curso $nombre $* resultado=$r"
     return $r
 }
 
@@ -211,7 +214,8 @@ orden_copia() {
     if [[ -n "$gpg" ]]; then
         local f
         for f in "$destino"/*; do
-            gpg --batch --yes --trust-model always -r "$gpg" -o "$f.gpg" -e "$f" && shred -u "$f"
+            gpg --batch --yes --trust-model always -r "$gpg" -o "$f.gpg" -e "$f" || error "No se pudo cifrar $f con la clave $gpg."
+            shred -u "$f"
         done
     fi
     (cd "$destino" && sha256sum ./* > SHA256SUMS)
@@ -224,11 +228,17 @@ orden_copia() {
 
 orden_restaurar() {
     local origen="${1:?Indica el directorio de la copia}"
+    local copia="$origen"
     [[ -f "$origen/SHA256SUMS" ]] || error "No parece una copia de Aula Segura."
     (cd "$origen" && sha256sum -c --quiet SHA256SUMS) || error "La copia no supera la verificación de integridad."
     if ls "$origen"/*.gpg >/dev/null 2>&1; then
-        local f
-        for f in "$origen"/*.gpg; do gpg --batch -o "${f%.gpg}" -d "$f"; done
+        local f claro
+        claro="$(mktemp -d -p /var/tmp aulasegura-restaurar.XXXXXX)"
+        trap 'rm -rf "'"$claro"'"' EXIT
+        for f in "$origen"/*.gpg; do
+            gpg --batch -o "$claro/$(basename "${f%.gpg}")" -d "$f"
+        done
+        origen="$claro"
     fi
     if [[ "${2:-}" != "--si" ]]; then
         preguntar_si "Se sustituirán la base de datos y los ficheros actuales. ¿Continuar?" n || exit 1
@@ -249,8 +259,8 @@ orden_restaurar() {
     moodle_cli admin/cli/purge_caches.php
     moodle_cli admin/cli/maintenance.php --disable >/dev/null
     con_systemd && systemctl start aulasegura-cron.timer || true
-    registrar "restaurar $origen"
-    ok "Restaurado desde $origen. Los ficheros anteriores quedan en $AS_DATOS.anterior"
+    registrar "restaurar $copia"
+    ok "Restaurado desde $copia. Los ficheros anteriores quedan en $AS_DATOS.anterior"
 }
 
 orden_actualizar() {
