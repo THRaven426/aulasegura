@@ -102,10 +102,9 @@ class certificado {
         if (!$cfg || empty($cfg->activo)) {
             return null;
         }
-        $reinicio = (int) get_user_preferences('local_aulasegura_reinicio_' . $cfg->codigo, 0, $userid);
-        $vigente = self::vigente($userid, $cfg->codigo);
-        if ($vigente && (int) $vigente->fechaemision > $reinicio) {
-            return $vigente;
+        $ultimo = self::ultimo($userid, $cfg->codigo);
+        if ($ultimo && progreso::emitido_tras_reinicio($ultimo, $userid, $cfg->codigo)) {
+            return $ultimo->estado === self::VALIDO ? $ultimo : null;
         }
         $usuario = \core_user::get_user($userid, '*', MUST_EXIST);
         profile_load_custom_fields($usuario);
@@ -372,13 +371,13 @@ class certificado {
         $pdf->SetXY(10, 200);
         $pdf->Cell(277, 5, get_string('pdf_verificar', 'local_aulasegura', $url), 0, 1, 'C');
 
-        if ($c->estado === self::REVOCADO) {
+        if ($c->estado !== self::VALIDO) {
             $pdf->SetTextColor(200, 30, 30);
             $pdf->SetFont($fuente, 'B', 60);
             $pdf->StartTransform();
             $pdf->Rotate(20, 148, 105);
             $pdf->SetXY(10, 92);
-            $pdf->Cell(277, 25, \core_text::strtoupper(get_string('estado_revocado', 'local_aulasegura')), 0, 0, 'C');
+            $pdf->Cell(277, 25, \core_text::strtoupper(get_string('estado_' . $c->estado, 'local_aulasegura')), 0, 0, 'C');
             $pdf->StopTransform();
         }
         return $pdf->Output('', 'S');

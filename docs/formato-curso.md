@@ -75,7 +75,7 @@ Cada encabezado de nivel 1 (`# Título`) inicia una lección, que se convierte e
 :::audio media/podcast.mp3 Título opcional
 ```
 
-Formatos de fichero admitidos: mp4, webm, m4v, mp3, ogg, png, jpg, jpeg, gif, svg, webp, pdf. Para vídeos grandes, comprueba el tamaño máximo de subida configurado en la instalación (1 GB por defecto).
+Formatos de fichero admitidos: mp4, webm, m4v, mp3, ogg, png, jpg, jpeg, gif, webp, pdf (SVG no se admite porque puede contener código ejecutable). Para vídeos grandes, comprueba el tamaño máximo de subida configurado en la instalación (1 GB por defecto).
 
 **Bloques destacados**:
 

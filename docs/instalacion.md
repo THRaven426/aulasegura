@@ -94,7 +94,7 @@ sudo ./instalar.sh --fuentes /ruta/fuentes
 | `/etc/aulasegura/aulasegura.conf` | Configuración (se reaplica con `aulasegura configurar`) |
 | `/etc/aulasegura/secretos.conf` | Contraseñas de BD, SMTP y Entra ID (0640 root:www-data) |
 | `/etc/aulasegura/tls/` | Certificado y clave HTTPS (y versiones anteriores al renovar) |
-| `/var/log/aulasegura/` | Auditoría, operaciones, copias, errores PHP |
+| `/var/log/aulasegura/` | Auditoría, operaciones y copias (propiedad de root; el servidor web no puede escribir aquí). Errores PHP en `php/` |
 | `/var/backups/aulasegura/` | Copias diarias (por defecto) |
 
 ## Idioma

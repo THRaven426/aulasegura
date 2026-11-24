@@ -39,6 +39,7 @@ $condicion = implode(' AND ', $where);
 
 if ($exportar !== '' && in_array($exportar, ['csv', 'excel', 'ods'], true)) {
     require_sesskey();
+    vista::auditar('certificados', $exportar);
     $registros = $DB->get_recordset_select('local_aulasegura_cert', $condicion, $sqlparams, 'fechaemision DESC');
     $columnas = ['codigo' => get_string('codigo', 'local_aulasegura'), 'nombre' => get_string('nombre', 'local_aulasegura'),
         'email' => 'Email', 'departamento' => get_string('departamento', 'local_aulasegura'),
@@ -46,16 +47,18 @@ if ($exportar !== '' && in_array($exportar, ['csv', 'excel', 'ods'], true)) {
         'emision' => get_string('emision', 'local_aulasegura'), 'caducidad' => get_string('caducidad', 'local_aulasegura'),
         'estado' => get_string('estado', 'local_aulasegura'), 'motivo' => get_string('motivo', 'local_aulasegura')];
     \core\dataformat::download_data('aulasegura-certificados-' . date('Ymd'), $exportar, $columnas, $registros, function($c) {
-        return ['codigo' => $c->codigo, 'nombre' => $c->nombre, 'email' => $c->email, 'departamento' => $c->departamento,
-            'curso' => $c->cursocodigo . ' - ' . $c->cursotitulo, 'version' => $c->cursoversion, 'nota' => $c->nota,
+        return ['codigo' => $c->codigo, 'nombre' => vista::celda($c->nombre), 'email' => vista::celda($c->email),
+            'departamento' => vista::celda($c->departamento),
+            'curso' => vista::celda($c->cursocodigo . ' - ' . $c->cursotitulo), 'version' => $c->cursoversion, 'nota' => $c->nota,
             'emision' => date('Y-m-d H:i', (int) $c->fechaemision),
             'caducidad' => $c->fechacaducidad ? date('Y-m-d', (int) $c->fechacaducidad) : '',
-            'estado' => get_string('estado_' . $c->estado, 'local_aulasegura'), 'motivo' => (string) $c->motivo];
+            'estado' => get_string('estado_' . $c->estado, 'local_aulasegura'), 'motivo' => vista::celda($c->motivo)];
     });
     $registros->close();
     die();
 }
 
+vista::auditar('certificados');
 $total = $DB->count_records_select('local_aulasegura_cert', $condicion, $sqlparams);
 $registros = $DB->get_records_select('local_aulasegura_cert', $condicion, $sqlparams, 'fechaemision DESC, id DESC', '*',
     $pagina * $porpagina, $porpagina);
@@ -72,7 +75,7 @@ foreach ([certificado::VALIDO, certificado::CADUCADO, certificado::REVOCADO, cer
     $estados[$e] = get_string('estado_' . $e, 'local_aulasegura');
 }
 echo html_writer::start_tag('form', ['method' => 'get', 'class' => 'row g-2 mb-3 align-items-end']);
-echo html_writer::div(html_writer::empty_tag('input', ['type' => 'search', 'name' => 'q', 'value' => s($texto),
+echo html_writer::div(html_writer::empty_tag('input', ['type' => 'search', 'name' => 'q', 'value' => $texto,
     'class' => 'form-control', 'placeholder' => get_string('buscarcert', 'local_aulasegura')]), 'col-md-4');
 echo html_writer::div(html_writer::select($cursos, 'curso', $codigocurso, ['' => get_string('todoslos', 'local_aulasegura')],
     ['class' => 'form-select custom-select']), 'col-md-3');

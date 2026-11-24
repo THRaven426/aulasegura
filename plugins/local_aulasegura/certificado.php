@@ -7,7 +7,7 @@ use local_aulasegura\certificado;
 $id = required_param('id', PARAM_INT);
 require_login(null, false);
 $cert = certificado::por_id($id);
-if (!$cert) {
+if (!$cert || !certificado::integro($cert)) {
     throw new moodle_exception('certnoexiste', 'local_aulasegura');
 }
 $contexto = context_system::instance();
