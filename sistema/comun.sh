@@ -71,13 +71,12 @@ conf_valor() {
 
 conf_poner() {
     local clave="$1" valor="$2" fichero="${3:-$AS_CONF}"
-    valor="${valor//\\/\\\\}"
     valor="${valor//\"/}"
-    touch "$fichero"
+    [[ -e "$fichero" ]] || (umask 077; : > "$fichero")
     if grep -q "^${clave}=" "$fichero"; then
         local tmp
         tmp="$(mktemp)"
-        awk -v k="$clave" -v v="$valor" 'BEGIN{FS=OFS="="} $1==k {print k "=\"" v "\""; next} {print}' "$fichero" > "$tmp"
+        K="$clave" V="$valor" awk 'BEGIN{FS=OFS="="} $1==ENVIRON["K"] {print ENVIRON["K"] "=\"" ENVIRON["V"] "\""; next} {print}' "$fichero" > "$tmp"
         cat "$tmp" > "$fichero"
         rm -f "$tmp"
     else
@@ -166,7 +165,6 @@ tls_validar() {
             ok "Cadena de confianza verificada contra las CA del sistema."
         elif openssl verify -CAfile "$cadena" "$cert" >/dev/null 2>&1; then
             ok "Cadena verificada con la CA aportada (CA interna)."
-            AS_TLS_CA_INTERNA=1
         else
             aviso "No se pudo verificar la cadena con los intermedios aportados."
             return 1
