@@ -101,10 +101,15 @@ class informe {
         }
         $porcentajes = progreso::porcentajes($courseids);
         $reinicios = [];
+        $cortes = [];
         $prefs = $DB->get_records_select('user_preferences', $DB->sql_like('name', ':n'),
-            ['n' => 'local_aulasegura_reinicio_%'], '', 'id, userid, name, value');
+            ['n' => 'local\\_aulasegura\\_reinicio%'], '', 'id, userid, name, value');
         foreach ($prefs as $p) {
-            $reinicios[$p->userid][substr($p->name, strlen('local_aulasegura_reinicio_'))] = (int) $p->value;
+            if (str_starts_with($p->name, 'local_aulasegura_reiniciocert_')) {
+                $cortes[$p->userid][substr($p->name, strlen('local_aulasegura_reiniciocert_'))] = (int) $p->value;
+            } else if (str_starts_with($p->name, 'local_aulasegura_reinicio_')) {
+                $reinicios[$p->userid][substr($p->name, strlen('local_aulasegura_reinicio_'))] = (int) $p->value;
+            }
         }
         foreach ($userids as $uid) {
             foreach ($cursos as $cfg) {
@@ -113,12 +118,14 @@ class informe {
                 if (empty($matriculado[$uid][$cfg->courseid]) && !$cert) {
                     continue;
                 }
-                $reinicio = $reinicios[$uid][$cfg->codigo] ?? 0;
-                if ($cert && (int) $cert->fechaemision > $reinicio && $cert->estado === certificado::VALIDO) {
+                $tras = $cert && (isset($cortes[$uid][$cfg->codigo])
+                    ? (int) $cert->id > $cortes[$uid][$cfg->codigo]
+                    : (int) $cert->fechaemision > ($reinicios[$uid][$cfg->codigo] ?? 0));
+                if ($tras && $cert->estado === certificado::VALIDO) {
                     $estado = progreso::COMPLETADO;
-                } else if ($cert && (int) $cert->fechaemision > $reinicio && $cert->estado === certificado::CADUCADO) {
+                } else if ($tras && $cert->estado === certificado::CADUCADO) {
                     $estado = progreso::CADUCADO;
-                } else if ($cert && (int) $cert->fechaemision > $reinicio && $cert->estado === certificado::REVOCADO) {
+                } else if ($tras && $cert->estado === certificado::REVOCADO) {
                     $estado = progreso::REVOCADO;
                 } else {
                     $estado = $porc > 0 ? progreso::ENCURSO : progreso::PENDIENTE;

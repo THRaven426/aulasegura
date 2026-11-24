@@ -34,8 +34,8 @@ if ($datos = $form->get_data()) {
 }
 echo $OUTPUT->header();
 echo vista::pestanas('certificados');
-echo $OUTPUT->heading(get_string('revocarcert', 'local_aulasegura', (object) ['codigo' => $cert->codigo,
-    'nombre' => $cert->nombre, 'curso' => $cert->cursotitulo]), 4);
+echo $OUTPUT->heading(get_string('revocarcert', 'local_aulasegura', (object) ['codigo' => s($cert->codigo),
+    'nombre' => s($cert->nombre), 'curso' => s($cert->cursotitulo)]), 4);
 echo $OUTPUT->notification(get_string('revocaraviso', 'local_aulasegura'), 'warning', false);
 $form->display();
 echo $OUTPUT->footer();

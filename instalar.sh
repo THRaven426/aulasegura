@@ -238,9 +238,9 @@ base_de_datos() {
     BD_USUARIO="aulasegura"
     BD_CLAVE="$(clave_aleatoria 40 alfanumerica)"
     if sudo -u postgres psql -p "$PGPORT" -qtAc "select 1 from pg_roles where rolname='$BD_USUARIO'" | grep -q 1; then
-        sudo -u postgres psql -p "$PGPORT" -qc "alter role $BD_USUARIO with login password '$BD_CLAVE'" >/dev/null
+        sudo -u postgres psql -p "$PGPORT" -q >/dev/null <<<"alter role $BD_USUARIO with login password '$BD_CLAVE'"
     else
-        sudo -u postgres psql -p "$PGPORT" -qc "create role $BD_USUARIO with login password '$BD_CLAVE'" >/dev/null
+        sudo -u postgres psql -p "$PGPORT" -q >/dev/null <<<"create role $BD_USUARIO with login password '$BD_CLAVE'"
     fi
     if ! sudo -u postgres psql -p "$PGPORT" -qtAc "select 1 from pg_database where datname='$BD_NOMBRE'" | grep -q 1; then
         sudo -u postgres createdb -p "$PGPORT" -E UTF8 -T template0 -O "$BD_USUARIO" "$BD_NOMBRE"
@@ -258,6 +258,8 @@ codigo() {
     install -d -m 0755 "$AS_REPO"
     cp -a "$DIR_REPO/." "$AS_REPO/"
     rm -rf "$AS_REPO/.git"
+    chown -R root:root "$AS_REPO"
+    chmod -R go-w "$AS_REPO"
     if [[ -n "$FUENTES" ]]; then
         [[ -d "$FUENTES/moodle" && -d "$FUENTES/o365" ]] || error "En $FUENTES deben existir moodle/ y o365/."
         rm -rf "$AS_MOODLE" "$AS_RAIZ/o365"
@@ -307,12 +309,12 @@ permisos_codigo() {
 datos_y_config() {
     titulo "Datos y config.php"
     install -d -m 2770 -o "$AS_USUARIO_WEB" -g "$AS_USUARIO_WEB" "$AS_DATOS"
-    install -d -m 0750 -o "$AS_USUARIO_WEB" -g adm "$AS_LOG"
+    permisos_registros
     local clave_act
     clave_act="$(clave_aleatoria 32 alfanumerica)"
-    sed -e "s|@BD_NOMBRE@|$BD_NOMBRE|" -e "s|@BD_USUARIO@|$BD_USUARIO|" -e "s|@BD_CLAVE@|$BD_CLAVE|" -e "s|@BD_PUERTO@|$BD_PUERTO|" \
+    (umask 077; sed -e "s|@BD_NOMBRE@|$BD_NOMBRE|" -e "s|@BD_USUARIO@|$BD_USUARIO|" -e "s|@BD_CLAVE@|$BD_CLAVE|" -e "s|@BD_PUERTO@|$BD_PUERTO|" \
         -e "s|@FQDN@|$FQDN|" -e "s|@DATOS@|$AS_DATOS|" -e "s|@CLAVE_ACTUALIZACION@|$clave_act|" \
-        "$DIR_REPO/sistema/plantillas/config.php" > "$AS_MOODLE/config.php"
+        "$DIR_REPO/sistema/plantillas/config.php" > "$AS_MOODLE/config.php")
     chown root:"$AS_USUARIO_WEB" "$AS_MOODLE/config.php"
     chmod 0440 "$AS_MOODLE/config.php"
     conf_poner CLAVE_ACTUALIZACION "$clave_act" "$AS_SECRETOS"
@@ -323,13 +325,14 @@ datos_y_config() {
 idioma() {
     local lang="${IDIOMA:-es}"
     [[ "$lang" == "en" ]] && return 0
+    idioma_valido "$lang"
     local destino="$AS_DATOS/lang"
     install -d -m 2770 -o "$AS_USUARIO_WEB" -g "$AS_USUARIO_WEB" "$destino"
     local zip
     zip="$(mktemp --suffix=.zip)"
     if [[ -n "$FUENTES" && -f "$FUENTES/idioma/$lang.zip" ]]; then
         cp "$FUENTES/idioma/$lang.zip" "$zip"
-    elif ! curl -fsSL --max-time 120 -o "$zip" "https://download.moodle.org/download.php/direct/langpack/5.3/$lang.zip"; then
+    elif ! curl -fsSL --proto '=https' --max-time 120 -o "$zip" "https://download.moodle.org/download.php/direct/langpack/5.3/$lang.zip"; then
         rm -f "$zip"
         aviso "No se pudo descargar el paquete de idioma «$lang»; se instala uno mínimo (Moodle mostrará parte en inglés)."
         aviso "Cuando haya conexión: Administración del sitio > Idioma > Paquetes de idioma, o «aulasegura idioma $lang»."
@@ -348,7 +351,7 @@ EOF
         chown -R "$AS_USUARIO_WEB:$AS_USUARIO_WEB" "$destino"
         return 0
     fi
-    sudo -u "$AS_USUARIO_WEB" unzip -qo "$zip" -d "$destino"
+    idioma_desde_zip "$zip" "$lang" || { rm -f "$zip"; error "El paquete de idioma «$lang» no es válido."; }
     rm -f "$zip"
     ok "Paquete de idioma «$lang» instalado"
 }
@@ -361,9 +364,11 @@ instalar_moodle() {
     [[ -f "$AS_DATOS/lang/$lang/langconfig.php" || "$lang" == "en" ]] || lang="en"
     info "Creando la base de datos de Moodle (tarda unos minutos)..."
     moodle_cli admin/cli/install_database.php --agree-license --lang="$lang" \
-        --adminuser="$ADMIN_USUARIO" --adminpass="$ADMIN_CLAVE" --adminemail="$ADMIN_EMAIL" \
+        --adminuser="$ADMIN_USUARIO" --adminpass="$(clave_aleatoria 32)" --adminemail="$ADMIN_EMAIL" \
         --fullname="$ORGANIZACION" --shortname="$NOMBRE_CORTO" --supportemail="$EMAIL_SOPORTE" \
         > "$AS_LOG/instalacion-moodle.log" 2>&1 || { tail -n 30 "$AS_LOG/instalacion-moodle.log"; error "Falló la instalación de Moodle."; }
+    printf '%s\n' "$ADMIN_CLAVE" | moodle_cli admin/cli/reset_password.php --username="$ADMIN_USUARIO" --ignore-password-policy >/dev/null \
+        || error "No se pudo fijar la contraseña de la cuenta local de seguridad."
     ok "Moodle instalado (registro en $AS_LOG/instalacion-moodle.log)"
     info "Aplicando configuración de seguridad e imagen corporativa..."
     as_cli configurar.php
@@ -417,8 +422,7 @@ tareas() {
     touch "$AS_LOG/auditoria.log"
     chown syslog:adm "$AS_LOG/auditoria.log" 2>/dev/null || true
     chmod 0640 "$AS_LOG/auditoria.log"
-    chmod 0750 "$AS_LOG"
-    chown "$AS_USUARIO_WEB":adm "$AS_LOG"
+    permisos_registros
     sed -e "s|@RETENCION@|${REGISTROS_DIAS:-730}|g" "$DIR_REPO/sistema/plantillas/logrotate.conf" > /etc/logrotate.d/aulasegura
     servicio restart rsyslog || aviso "No se pudo reiniciar rsyslog."
     if con_systemd; then
@@ -466,18 +470,19 @@ cortafuegos() {
 cursos() {
     (( SIN_CURSOS )) && return 0
     titulo "Cursos incluidos"
-    local d
+    local d registro
+    registro="$(mktemp)"
     for d in "$AS_REPO"/cursos/*/; do
         [[ -f "$d/curso.md" ]] || continue
         [[ "$(basename "$d")" == "plantilla" ]] && continue
-        if as_cli importar_curso.php --ruta="$d" --si-existe-omitir >/tmp/aulasegura-import.log 2>&1; then
-            ok "$(sed -n 's/^  titulo *//p' /tmp/aulasegura-import.log | head -n1)"
+        if as_cli importar_curso.php --ruta="$d" --si-existe-omitir >"$registro" 2>&1; then
+            ok "$(sed -n 's/^  titulo *//p' "$registro" | head -n1)"
         else
             aviso "No se pudo importar $(basename "$d"):"
-            sed 's/^/      /' /tmp/aulasegura-import.log >&2
+            sed 's/^/      /' "$registro" >&2
         fi
     done
-    rm -f /tmp/aulasegura-import.log
+    rm -f "$registro"
 }
 
 credenciales() {

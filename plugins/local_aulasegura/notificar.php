@@ -16,7 +16,7 @@ if (!$cert || (int) $cert->userid !== (int) $USER->id) {
     throw new moodle_exception('certnoexiste', 'local_aulasegura');
 }
 $cfg = curso::por_curso((int) $cert->courseid);
-if (!$cfg || empty($cfg->notificar) || $cert->estado !== certificado::VALIDO) {
+if (!$cfg || empty($cfg->notificar) || $cert->estado !== certificado::VALIDO || !certificado::integro($cert)) {
     redirect($volver, get_string('nonotificable', 'local_aulasegura'), null, \core\output\notification::NOTIFY_WARNING);
 }
 

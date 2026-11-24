@@ -187,6 +187,7 @@ $string['privacy:metadata:notif:ip'] = 'Dirección IP desde la que se envió.';
 $string['privacy:metadata:notif:timecreated'] = 'Fecha de envío.';
 $string['privacy:metadata:notif:userid'] = 'Usuario que envió la notificación.';
 $string['privacy:metadata:preferencia'] = 'Fecha en que el usuario reinició un curso repetible.';
+$string['privacy:metadata:preferenciacert'] = 'Último certificado emitido antes de que el usuario reiniciara un curso repetible.';
 $string['procesar'] = 'Procesar';
 $string['puesto'] = 'Puesto';
 $string['reiniciado'] = 'Progreso reiniciado. Puedes volver a hacer el curso.';

@@ -89,6 +89,7 @@ orden_configurar() {
         linea="local5.*    action(type=\"omfwd\" target=\"${remoto%:*}\" port=\"${remoto##*:}\" protocol=\"tcp\" queue.type=\"LinkedList\" queue.filename=\"aulasegura_fwd\" queue.saveOnShutdown=\"on\" action.resumeRetryCount=\"-1\")"
     fi
     sed -e "s|@REMOTO@|$linea|" "$pl/rsyslog.conf" > /etc/rsyslog.d/30-aulasegura.conf
+    permisos_registros
     sed -e "s|@RETENCION@|$retencion|g" "$pl/logrotate.conf" > /etc/logrotate.d/aulasegura
     nginx -t >/dev/null 2>&1 || { nginx -t; error "La configuración de nginx generada no es válida."; }
     servicio reload nginx || true
@@ -99,7 +100,7 @@ orden_configurar() {
 }
 
 orden_entra() {
-    local tenant cliente secreto
+    local tenant cliente
     tenant="$(conf_valor ENTRA_TENANT)"; cliente="$(conf_valor ENTRA_CLIENTE)"
     info "URI de redirección que debe tener la aplicación: https://$(conf_valor FQDN)/auth/oidc/"
     ENTRA_TENANT=""; ENTRA_CLIENTE=""; ENTRA_SECRETO=""
@@ -127,11 +128,11 @@ orden_certificado() {
 
 orden_idioma() {
     local lang="${1:-es}" zip
+    idioma_valido "$lang"
     zip="$(mktemp --suffix=.zip)"
-    curl -fsSL --max-time 120 -o "$zip" "https://download.moodle.org/download.php/direct/langpack/5.3/$lang.zip" \
-        || error "No se pudo descargar el idioma $lang."
-    rm -rf "$AS_DATOS/lang/$lang"
-    sudo -u "$AS_USUARIO_WEB" unzip -qo "$zip" -d "$AS_DATOS/lang"
+    curl -fsSL --proto '=https' --max-time 120 -o "$zip" "https://download.moodle.org/download.php/direct/langpack/5.3/$lang.zip" \
+        || { rm -f "$zip"; error "No se pudo descargar el idioma $lang."; }
+    idioma_desde_zip "$zip" "$lang" || { rm -f "$zip"; error "El paquete de idioma $lang no es válido."; }
     rm -f "$zip"
     moodle_cli admin/cli/purge_caches.php
     registrar "idioma $lang"
@@ -151,7 +152,7 @@ orden_clave_local() {
     local usuario clave
     usuario="$(conf_valor ADMIN_USUARIO)"
     clave="$(clave_aleatoria 32)"
-    moodle_cli admin/cli/reset_password.php --username="$usuario" --password="$clave" --ignore-password-policy >/dev/null
+    printf '%s\n' "$clave" | moodle_cli admin/cli/reset_password.php --username="$usuario" --ignore-password-policy >/dev/null
     registrar "clave-local $usuario"
     info "Nueva contraseña de «$usuario»: $clave"
     info "Guárdala en el gestor de secretos; no se volverá a mostrar."
@@ -166,6 +167,8 @@ orden_mfa_restablecer() {
 
 orden_importar() {
     local ruta="${1:?Indica la carpeta o el .zip del curso}"
+    local origen
+    origen="$(basename "$ruta")"
     shift
     ruta="$(readlink -f "$ruta")"
     local tmp=""
@@ -183,7 +186,7 @@ orden_importar() {
     local r=0
     as_cli importar_curso.php --ruta="$ruta" "$@" || r=$?
     rm -rf "$tmp"
-    registrar "importar-curso $(basename "${1:-$ruta}") $* resultado=$r"
+    registrar "importar-curso $origen $* resultado=$r"
     return $r
 }
 
@@ -211,7 +214,9 @@ orden_copia() {
     if [[ -n "$gpg" ]]; then
         local f
         for f in "$destino"/*; do
-            gpg --batch --yes --trust-model always -r "$gpg" -o "$f.gpg" -e "$f" && shred -u "$f"
+            gpg --batch --yes --trust-model always -r "$gpg" -o "$f.gpg" -e "$f" \
+                || { rm -rf "$destino"; error "Copia: falló el cifrado GPG con la clave $gpg; se descarta la copia sin cifrar."; }
+            shred -u "$f"
         done
     fi
     (cd "$destino" && sha256sum ./* > SHA256SUMS)
@@ -228,7 +233,7 @@ orden_restaurar() {
     (cd "$origen" && sha256sum -c --quiet SHA256SUMS) || error "La copia no supera la verificación de integridad."
     if ls "$origen"/*.gpg >/dev/null 2>&1; then
         local f
-        for f in "$origen"/*.gpg; do gpg --batch -o "${f%.gpg}" -d "$f"; done
+        for f in "$origen"/*.gpg; do gpg --batch --yes -o "${f%.gpg}" -d "$f" || error "No se pudo descifrar $f."; done
     fi
     if [[ "${2:-}" != "--si" ]]; then
         preguntar_si "Se sustituirán la base de datos y los ficheros actuales. ¿Continuar?" n || exit 1
@@ -268,6 +273,8 @@ orden_actualizar() {
         rm -rf "$AS_REPO.nuevo"
         cp -a "$repo" "$AS_REPO.nuevo"
         rm -rf "$AS_REPO.nuevo/.git"
+        chown -R root:root "$AS_REPO.nuevo"
+        chmod -R go-w "$AS_REPO.nuevo"
         rm -rf "$AS_REPO"
         mv "$AS_REPO.nuevo" "$AS_REPO"
         install -m 0750 "$AS_REPO/sistema/aulasegura" /usr/local/sbin/aulasegura

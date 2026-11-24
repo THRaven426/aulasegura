@@ -16,6 +16,16 @@ class vista {
         certificado::SUSTITUIDO => 'text-bg-secondary',
     ];
 
+    public static function celda($valor): string {
+        $valor = (string) $valor;
+        return preg_match('/^[=+\-@\t\r]/', $valor) ? "'" . $valor : $valor;
+    }
+
+    public static function auditar(string $pagina, string $exportar = ''): void {
+        event\panel_consultado::create(['context' => \context_system::instance(),
+            'other' => ['pagina' => $pagina, 'exportar' => $exportar]])->trigger();
+    }
+
     public static function estado(string $estado): string {
         $clase = self::CLASES[$estado] ?? 'text-bg-secondary';
         return \html_writer::span(get_string('estado_' . $estado, 'local_aulasegura'), 'badge ' . $clase);

@@ -12,12 +12,20 @@ class progreso {
     const CADUCADO = 'caducado';
     const REVOCADO = 'revocado';
 
-    public static function completado(int $userid, int $courseid, string $codigo): bool {
+    public static function reinicio(int $userid, string $codigo): int {
         global $DB;
-        $reinicio = (int) get_user_preferences('local_aulasegura_reinicio_' . $codigo, 0, $userid);
-        $sql = "SELECT COUNT(1) FROM {course_completions}
-                 WHERE userid = ? AND course = ? AND timecompleted IS NOT NULL AND timecompleted >= ?";
-        return $DB->count_records_sql($sql, [$userid, $courseid, $reinicio]) > 0;
+        return (int) $DB->get_field('user_preferences', 'value',
+            ['userid' => $userid, 'name' => 'local_aulasegura_reinicio_' . $codigo]);
+    }
+
+    public static function emitido_tras_reinicio(\stdClass $cert, int $userid, string $codigo): bool {
+        global $DB;
+        $corte = $DB->get_field('user_preferences', 'value',
+            ['userid' => $userid, 'name' => 'local_aulasegura_reiniciocert_' . $codigo]);
+        if ($corte !== false) {
+            return (int) $cert->id > (int) $corte;
+        }
+        return (int) $cert->fechaemision > self::reinicio($userid, $codigo);
     }
 
     public static function actividades_completas(int $userid, int $courseid): array {
@@ -69,13 +77,13 @@ class progreso {
 
     public static function estado(int $userid, \stdClass $cfg): array {
         $cert = certificado::ultimo($userid, $cfg->codigo);
-        $reinicio = (int) get_user_preferences('local_aulasegura_reinicio_' . $cfg->codigo, 0, $userid);
+        $tras = $cert && self::emitido_tras_reinicio($cert, $userid, $cfg->codigo);
         [$hechas, $total] = self::actividades_completas($userid, $cfg->courseid);
         $porcentaje = $total > 0 ? (int) round(100 * $hechas / $total) : 0;
-        if ($cert && $cert->estado === certificado::VALIDO && (int) $cert->fechaemision > $reinicio) {
+        if ($tras && $cert->estado === certificado::VALIDO) {
             return ['estado' => self::COMPLETADO, 'cert' => $cert, 'porcentaje' => 100];
         }
-        if ($cert && (int) $cert->fechaemision > $reinicio && $hechas === 0) {
+        if ($tras && $hechas === 0) {
             if ($cert->estado === certificado::CADUCADO) {
                 return ['estado' => self::CADUCADO, 'cert' => $cert, 'porcentaje' => 0];
             }
@@ -145,6 +153,9 @@ class progreso {
         $DB->delete_records('course_completion_crit_compl', ['userid' => $userid, 'course' => $courseid]);
         \cache::make('core', 'completion')->delete($userid . '_' . $courseid);
         \cache::make('core', 'coursecompletion')->delete($userid . '_' . $courseid);
+        $corte = (int) $DB->get_field_sql('SELECT MAX(id) FROM {' . certificado::TABLA . '} WHERE userid = ? AND cursocodigo = ?',
+            [$userid, $cfg->codigo]);
+        set_user_preference('local_aulasegura_reiniciocert_' . $cfg->codigo, $corte, $userid);
         set_user_preference('local_aulasegura_reinicio_' . $cfg->codigo, time(), $userid);
         event\progreso_reiniciado::create([
             'objectid' => $cfg->id,

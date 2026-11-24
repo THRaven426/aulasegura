@@ -18,20 +18,23 @@ $sql = "SELECT n.id, n.destinatarios, n.comentario, n.ip, n.timecreated, c.codig
 
 if ($exportar !== '' && in_array($exportar, ['csv', 'excel', 'ods'], true)) {
     require_sesskey();
+    vista::auditar('notificaciones', $exportar);
     $rs = $DB->get_recordset_sql($sql);
     $columnas = ['fecha' => get_string('fecha', 'local_aulasegura'), 'nombre' => get_string('nombre', 'local_aulasegura'),
         'email' => 'Email', 'curso' => get_string('curso', 'local_aulasegura'), 'certificado' => get_string('codigo', 'local_aulasegura'),
         'destinatarios' => get_string('destinatarios', 'local_aulasegura'), 'comentario' => get_string('comentario', 'local_aulasegura'),
         'ip' => 'IP'];
     \core\dataformat::download_data('aulasegura-notificaciones-' . date('Ymd'), $exportar, $columnas, $rs, function($n) {
-        return ['fecha' => date('Y-m-d H:i', (int) $n->timecreated), 'nombre' => $n->nombre, 'email' => $n->email,
-            'curso' => $n->cursocodigo, 'certificado' => $n->codigo, 'destinatarios' => $n->destinatarios,
-            'comentario' => (string) $n->comentario, 'ip' => (string) $n->ip];
+        return ['fecha' => date('Y-m-d H:i', (int) $n->timecreated), 'nombre' => vista::celda($n->nombre),
+            'email' => vista::celda($n->email), 'curso' => $n->cursocodigo, 'certificado' => $n->codigo,
+            'destinatarios' => vista::celda($n->destinatarios), 'comentario' => vista::celda($n->comentario),
+            'ip' => (string) $n->ip];
     });
     $rs->close();
     die();
 }
 
+vista::auditar('notificaciones');
 $total = $DB->count_records('local_aulasegura_notif');
 $registros = $DB->get_records_sql($sql, [], $pagina * $porpagina, $porpagina);
 
