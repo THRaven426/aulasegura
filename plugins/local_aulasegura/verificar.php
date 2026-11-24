@@ -19,9 +19,9 @@ $PAGE->set_title(get_string('verificar', 'local_aulasegura'));
 $PAGE->set_heading(get_string('verificar', 'local_aulasegura'));
 
 echo $OUTPUT->header();
-echo html_writer::tag('p', get_string('verificar_intro', 'local_aulasegura', marca::organizacion()));
+echo html_writer::tag('p', get_string('verificar_intro', 'local_aulasegura', s(marca::organizacion())));
 echo html_writer::start_tag('form', ['method' => 'get', 'action' => $PAGE->url->out(false), 'class' => 'd-flex gap-2 mb-4']);
-echo html_writer::empty_tag('input', ['type' => 'text', 'name' => 'codigo', 'value' => s($codigo), 'class' => 'form-control',
+echo html_writer::empty_tag('input', ['type' => 'text', 'name' => 'codigo', 'value' => $codigo, 'class' => 'form-control',
     'placeholder' => 'AS-XXXX-XXXX-XXXX', 'maxlength' => 20, 'autocomplete' => 'off', 'aria-label' => get_string('codigo', 'local_aulasegura')]);
 echo html_writer::empty_tag('input', ['type' => 'submit', 'value' => get_string('verificarboton', 'local_aulasegura'),
     'class' => 'btn btn-primary']);

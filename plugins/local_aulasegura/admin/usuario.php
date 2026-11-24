@@ -27,7 +27,7 @@ if ($reiniciar && confirm_sesskey()) {
 
 echo $OUTPUT->header();
 echo vista::pestanas('usuarios');
-echo $OUTPUT->heading(fullname($usuario), 3);
+echo $OUTPUT->heading(s(fullname($usuario)), 3);
 $datos = new html_table();
 $datos->attributes['class'] = 'generaltable table-sm w-auto';
 $datos->data = [

@@ -307,8 +307,8 @@ class constructor {
         $form = new \stdClass();
         $form->category = $categoria->id . ',' . $categoria->contextid;
         $form->name = \core_text::substr(sprintf('%02d · %s', $numero, strip_tags(markdown_to_html(strtok($texto, "\n")))), 0, 255);
-        $form->questiontext = ['text' => markdown_to_html($texto), 'format' => FORMAT_HTML];
-        $form->generalfeedback = ['text' => $retro !== '' ? markdown_to_html($retro) : '', 'format' => FORMAT_HTML];
+        $form->questiontext = ['text' => purify_html(markdown_to_html($texto)), 'format' => FORMAT_HTML];
+        $form->generalfeedback = ['text' => $retro !== '' ? purify_html(markdown_to_html($retro)) : '', 'format' => FORMAT_HTML];
         $form->defaultmark = 1;
         $form->penalty = 0;
         $form->status = \core_question\local\bank\question_version_status::QUESTION_STATUS_READY;
