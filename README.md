@@ -65,6 +65,7 @@ Después:
 | [docs/operacion.md](docs/operacion.md) | Uso diario, comando `aulasegura`, copias, actualizaciones, incidencias |
 | [docs/ENS-ALTA.md](docs/ENS-ALTA.md) | Correspondencia con las medidas del ENS (categoría ALTA) y evidencias |
 | [docs/arquitectura.md](docs/arquitectura.md) | Componentes, datos que se tratan, flujos |
+| [CHANGELOG.md](CHANGELOG.md) | Cambios de cada versión y cómo actualizar desde la anterior |
 
 ## Estructura del repositorio
 
