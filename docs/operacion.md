@@ -62,6 +62,38 @@ Todas las órdenes se ejecutan como root (`sudo aulasegura ...`) y quedan regist
 - **Aula Segura**: `sudo aulasegura actualizar --repo /ruta/al/repositorio/nuevo`.
 - Tras actualizar: `sudo aulasegura comprobar` y `sudo aulasegura prueba`.
 
+## Actualizar desde la 1.0.0
+
+El comando `aulasegura` de la 1.0.0 no sabe preparar la clave de sellado de certificados ni descargar Moodle
+por commit fijado, así que la primera actualización se hace con el comando nuevo. Una sola vez, en cada
+servidor con la 1.0.0:
+
+```bash
+# 1. Descargar la versión nueva (o descomprimir el .tar.gz de la release)
+sudo git clone --branch v1.0.1 --depth 1 https://github.com/THRaven426/aulasegura.git /root/aulasegura-1.0.1
+
+# 2. Instalar el comando nuevo y sus funciones comunes
+sudo install -m 0750 /root/aulasegura-1.0.1/sistema/aulasegura /usr/local/sbin/aulasegura
+sudo install -m 0644 /root/aulasegura-1.0.1/sistema/comun.sh /opt/aulasegura/lib/comun.sh
+
+# 3. Clave pública GPG de las copias (ahora obligatoria; sáltalo si ya tenías COPIAS_GPG)
+sudo aulasegura copia-clave /ruta/clave-publica.asc
+
+# 4. Actualizar (copia previa cifrada, Moodle y plugins en sus commits fijados, migración de certificados)
+sudo aulasegura actualizar --repo /root/aulasegura-1.0.1
+
+# 5. Reaplicar la configuración y comprobar
+sudo aulasegura configurar
+sudo aulasegura comprobar
+sudo aulasegura prueba
+```
+
+No ejecutes `aulasegura actualizar` con el comando de la 1.0.0: se detendría en la migración de certificados
+por falta de la clave de sellado. Si ya ha pasado, haz los pasos 2, 3 y 4: la migración se puede repetir.
+La clave de sellado queda en `/etc/aulasegura/sello.key` y entra en las copias; los certificados emitidos
+con la 1.0.0 que tenían un sello válido se vuelven a sellar con ella.
+
+
 ## Registros
 
 | Registro | Contenido |
