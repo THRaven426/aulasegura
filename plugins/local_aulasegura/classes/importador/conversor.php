@@ -57,7 +57,7 @@ class conversor {
         if (trim($texto) === '') {
             return '';
         }
-        $html = markdown_to_html($texto);
+        $html = purify_html(markdown_to_html($texto));
         $html = preg_replace_callback('/\b(src|href)="([^"]+)"/u', function($m) {
             $ref = html_entity_decode($m[2]);
             if (preg_match('#^(https?:|mailto:|\#)#i', $ref)) {
@@ -68,7 +68,7 @@ class conversor {
             }
             $nombre = $this->registrar($ref);
             if ($nombre === null) {
-                return $m[0];
+                return '';
             }
             return $m[1] . '="@@PLUGINFILE@@/' . rawurlencode($nombre) . '"';
         }, $html);
@@ -79,7 +79,7 @@ class conversor {
 
     protected function registrar(string $ref): ?string {
         $ruta = $this->paquete->ficheros[$ref] ?? $this->paquete->resolver($ref);
-        if ($ruta === null) {
+        if ($ruta === null || !in_array(strtolower(pathinfo($ruta, PATHINFO_EXTENSION)), paquete::MEDIA, true)) {
             return null;
         }
         $nombre = clean_filename(basename($ruta));
@@ -91,7 +91,7 @@ class conversor {
         $cabecera = $titulo !== '' ? '<p class="font-weight-bold fw-bold mb-1">' . s($titulo) . '</p>' : '';
         if (preg_match('#^https?://#i', $ref)) {
             $url = s($ref);
-            if (preg_match('#(youtube\.com|youtu\.be|vimeo\.com)#i', $ref)) {
+            if (!preg_match('#^https://#i', $ref) || preg_match('#(youtube\.com|youtu\.be|vimeo\.com)#i', $ref)) {
                 return '<div class="aulasegura-video mb-3">' . $cabecera . '<a href="' . $url . '">' . $url . '</a></div>';
             }
             return '<div class="aulasegura-video mb-3">' . $cabecera
