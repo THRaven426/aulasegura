@@ -34,5 +34,12 @@ $CFG->disableupdateautodeploy = true;
 $CFG->disableonclickaddoninstall = true;
 $CFG->disableupdatenotifications = false;
 $CFG->site_is_public = false;
+$CFG->cookiehttponly = true;
+$CFG->cookiesecure = true;
+$CFG->forcelogin = true;
+$CFG->enablewebservices = false;
+$CFG->enablemobilewebservice = false;
+$CFG->allowframembedding = false;
+$CFG->preventscheduledtaskchanges = true;
 
 require_once(__DIR__ . '/lib/setup.php');

@@ -42,7 +42,7 @@ class audiencia {
         return $resultado;
     }
 
-    public static function sincronizar_curso(?\stdClass $cfg): array {
+    public static function sincronizar_curso(?\stdClass $cfg, bool $proteger = false): array {
         global $DB, $CFG;
         require_once($CFG->dirroot . '/cohort/lib.php');
         $resultado = ['altas' => 0, 'bajas' => 0];
@@ -56,7 +56,17 @@ class audiencia {
             cohort_add_member($cfg->cohortid, $userid);
             $resultado['altas']++;
         }
-        foreach (array_diff_key($actuales, $objetivo) as $userid) {
+        $bajas = array_diff_key($actuales, $objetivo);
+        if ($proteger && !empty($cfg->activo) && count($bajas) > max(10, (int) ceil(count($actuales) * 0.2))) {
+            $aviso = 'Aula Segura: se omiten ' . count($bajas) . ' bajas en ' . $cfg->codigo
+                . ' (más del 20 % de ' . count($actuales) . '); revisa la sincronización con Entra ID o guarda el curso desde el panel.';
+            error_log($aviso);
+            if (CLI_SCRIPT) {
+                mtrace($aviso);
+            }
+            $bajas = [];
+        }
+        foreach ($bajas as $userid) {
             cohort_remove_member($cfg->cohortid, $userid);
             $resultado['bajas']++;
         }
@@ -66,7 +76,7 @@ class audiencia {
     public static function sincronizar_todo(): array {
         $total = ['altas' => 0, 'bajas' => 0];
         foreach (curso::todos(false) as $cfg) {
-            $r = self::sincronizar_curso(curso::por_curso($cfg->courseid));
+            $r = self::sincronizar_curso(curso::por_curso($cfg->courseid), true);
             $total['altas'] += $r['altas'];
             $total['bajas'] += $r['bajas'];
         }

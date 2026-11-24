@@ -7,7 +7,7 @@ Todas las órdenes se ejecutan como root (`sudo aulasegura ...`) y quedan regist
 | Orden | Para qué |
 |---|---|
 | `estado` | Versión, usuarios, cursos, certificados, servicios, certificado HTTPS y última copia |
-| `comprobar` | Revisión de controles ENS (ver [ENS-ALTA.md](ENS-ALTA.md)). Devuelve código 1 si alguno falla, apto para monitorización |
+| `comprobar` | Revisión de controles ENS (ver [ENS-ALTA.md](ENS-ALTA.md)): configuración de Moodle, sello de todos los certificados, copias recientes y cifradas, permisos del código, certificado HTTPS, cortafuegos, auditd, fail2ban, tareas y antivirus. Devuelve código 1 si alguno falla, apto para monitorización |
 | `registros [n]` | Últimas líneas de la auditoría |
 | `configurar` | Reaplica `/etc/aulasegura/aulasegura.conf` tras editarlo: Moodle, nginx, PHP, rsyslog y logrotate |
 | `entra` | Cambia los datos de Entra ID (p. ej. secreto renovado) |
@@ -19,7 +19,8 @@ Todas las órdenes se ejecutan como root (`sudo aulasegura ...`) y quedan regist
 | `importar-curso RUTA` | Importa un paquete (`--validar`, `--modo=nueva_version`, `--modo=reemplazar`) |
 | `exportar-plantilla DIR` | Copia la plantilla de curso y su documentación |
 | `copia` | Copia de seguridad inmediata |
-| `restaurar DIR` | Restaura una copia (antes hace otra del estado actual) |
+| `restaurar DIR` | Restaura una copia (antes hace otra del estado actual). Rechaza copias que no superen la suma de comprobación o que contengan enlaces o ficheros especiales; la base de datos se restaura con el usuario de la aplicación, no como superusuario |
+| `copia-clave FICHERO.asc` | Cambia la clave pública GPG con la que se cifran las copias |
 | `actualizar [--repo DIR]` | Copia previa, mantenimiento, actualización de Moodle, plugins y Aula Segura, y salida de mantenimiento |
 | `mantenimiento on/off` | Modo mantenimiento |
 | `cron` | Ejecuta las tareas programadas ahora |
@@ -30,14 +31,14 @@ Todas las órdenes se ejecutan como root (`sudo aulasegura ...`) y quedan regist
 | Rol | Quién | Puede |
 |---|---|---|
 | Administrador del sitio | Cuenta local de seguridad (y quien designéis) | Todo, incluida la configuración de Moodle |
-| Gestor de formación | Personal de formación o seguridad (`aulasegura gestor --anadir`) | Panel, cursos, importar, revocar, reiniciar progreso. **No** puede cambiar la configuración del sitio, los roles ni suplantar usuarios |
+| Gestor de formación | Personal de formación o seguridad (`aulasegura gestor --anadir`) | Panel, preparar e importar cursos, revocar, reiniciar progreso. **No** puede cambiar la configuración del sitio, los roles, las cohortes ni los datos de los usuarios, suplantar, borrar cursos ni restaurar copias de Moodle |
 | Usuario | Todo el personal sincronizado desde Entra ID | Hacer sus cursos, descargar sus certificados y notificar la finalización |
 
 ## Tareas habituales
 
 **Ver quién tiene formación pendiente**: Panel > Usuarios > filtro «Con formación pendiente» y, si hace falta, por departamento. Exporta a Excel o CSV.
 
-**Una persona solicita un acceso**: le pedís que pulse «Notificar finalización» en *Mi formación*. Recibiréis un correo con el certificado en PDF y un enlace de verificación. También podéis comprobar cualquier código en `https://<fqdn>/local/aulasegura/verificar.php`.
+**Una persona solicita un acceso**: le pedís que pulse «Notificar finalización» en *Mi formación*. Recibiréis un correo con el certificado en PDF y un enlace de verificación. También podéis comprobar cualquier código en `https://<fqdn>/local/aulasegura/verificar.php`. Sin iniciar sesión, la página sólo muestra las iniciales del titular (minimización de datos); con sesión iniciada muestra el nombre completo.
 
 **Una persona agota los intentos**: en la evaluación del curso, *Excepciones de usuario* para darle más intentos, o Panel > Usuarios > ficha > *Reiniciar progreso*.
 
@@ -48,14 +49,16 @@ Todas las órdenes se ejecutan como root (`sudo aulasegura ...`) y quedan regist
 ## Copias de seguridad
 
 - Diarias a las 02:40 (timer `aulasegura-copia.timer`) en `COPIAS_DIR` (por defecto `/var/backups/aulasegura`), con retención `COPIAS_DIAS`.
-- Contenido: volcado de PostgreSQL, ficheros de `moodledata` (sin cachés) y configuración (`/etc/aulasegura` y `config.php`), con `SHA256SUMS`.
-- Si se indica `COPIAS_GPG`, cada fichero se cifra con esa clave pública y se borra el original.
+- Contenido: volcado de PostgreSQL, ficheros de `moodledata` (sin cachés) y configuración (`/etc/aulasegura`, que incluye la clave de sellado de certificados, y `config.php`), con `SHA256SUMS`.
+- **Siempre cifradas** con la clave pública GPG de `COPIAS_GPG`. Se cifran al vuelo: nunca se escribe en disco una copia sin cifrar. Si no hay clave válida, la copia falla y `aulasegura comprobar` lo marca. La clave privada se guarda **fuera del servidor** (custodia del responsable de seguridad); sólo se importa temporalmente para restaurar.
+- Cambiar la clave: `sudo aulasegura copia-clave /ruta/clave-publica.asc` (o la huella de una clave ya importada).
+- La restauración repone también la clave de sellado de la copia, para que los certificados sigan verificándose en un servidor nuevo.
 - **Saca las copias del servidor** (montaje de red, sistema de copias corporativo) y **prueba la restauración** periódicamente en un servidor de preproducción: `aulasegura restaurar DIR`.
 
 ## Actualizaciones
 
 - **Sistema operativo**: actualizaciones de seguridad automáticas (`unattended-upgrades`).
-- **Moodle y plugins**: `sudo aulasegura actualizar`. Sigue la rama LTS `MOODLE_503_STABLE`, que recibe correcciones de seguridad hasta octubre de 2029. Moodle publica avisos de seguridad; la plataforma notifica en *Administración del sitio > Notificaciones* cuando hay versión nueva.
+- **Moodle y plugins**: las versiones están fijadas por commit en `sistema/comun.sh` (`AS_COMMIT_MOODLE`, `AS_COMMIT_O365`) y se comprueban al descargar: si el código recibido no es exactamente ese commit, no se instala. Para pasar a una versión nueva de Moodle 5.3 LTS (correcciones de seguridad hasta octubre de 2029) se actualizan esos valores en el repositorio, se prueba en preproducción y se aplica con `sudo aulasegura actualizar --repo ...`. Los paquetes de idioma se comprueban con las sumas que publica Moodle.
 - **Aula Segura**: `sudo aulasegura actualizar --repo /ruta/al/repositorio/nuevo`.
 - Tras actualizar: `sudo aulasegura comprobar` y `sudo aulasegura prueba`.
 
@@ -65,11 +68,12 @@ Todas las órdenes se ejecutan como root (`sudo aulasegura ...`) y quedan regist
 |---|---|
 | `/var/log/aulasegura/auditoria.log` | Una línea JSON por evento: inicios de sesión (correctos y fallidos), MFA, cambios de configuración, altas y cambios de usuarios, roles, cursos, certificados emitidos/revocados/descargados, notificaciones, consultas al panel |
 | `/var/log/aulasegura/operaciones.log` | Órdenes `aulasegura` ejecutadas y por quién |
-| `/var/log/nginx/aulasegura-*.log` | Accesos y errores web |
+| `/var/log/nginx/aulasegura/*.log` | Accesos y errores web |
+| `/var/log/aulasegura/php/` | Errores de PHP |
 | Registros de Moodle | *Administración > Informes > Registros*, retención configurable (730 días por defecto) |
-| auditd | Cambios en `/etc/aulasegura`, `config.php`, código del plugin, nginx y PHP (`ausearch -k aulasegura_config`) |
+| auditd | Cambios en `/etc/aulasegura` y `config.php` (`ausearch -k aulasegura_config`), en el código (`aulasegura_codigo`), nginx y PHP (`aulasegura_web`), systemd, sudoers, cuentas y SSH; órdenes ejecutadas por el servidor web (`aulasegura_exec_web`) |
 
-Para enviarlo todo a un SIEM: pon `SYSLOG_REMOTO="siem.empresa.local:514"` en `/etc/aulasegura/aulasegura.conf` y ejecuta `sudo aulasegura configurar`. El reenvío usa TCP con cola en disco; si vuestro SIEM exige TLS, define el reenvío con `gtls` en un fichero propio de `/etc/rsyslog.d/` (el `30-aulasegura.conf` se regenera con cada `configurar`).
+Para enviarlo todo a un SIEM: pon `SYSLOG_REMOTO="siem.empresa.local:514"` en `/etc/aulasegura/aulasegura.conf` y ejecuta `sudo aulasegura configurar`. El reenvío usa TCP con cola en disco (máximo 1 GB). Para cifrarlo con TLS, añade `SYSLOG_CA="/ruta/ca-siem.pem"` con la CA que firma el certificado del SIEM: rsyslog verificará el nombre del servidor. No edites `30-aulasegura.conf`: se regenera con cada `configurar`.
 
 ## Certificado HTTPS
 

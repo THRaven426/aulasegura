@@ -26,23 +26,70 @@ class certificado {
         return $codigo;
     }
 
+    const FIRMA_VERSION = 2;
+    const FICHERO_CLAVE = '/etc/aulasegura/sello.key';
+
+    public static function fichero_clave(): string {
+        global $CFG;
+        return !empty($CFG->local_aulasegura_sello) ? (string) $CFG->local_aulasegura_sello : self::FICHERO_CLAVE;
+    }
+
     public static function secreto(): string {
-        $secreto = (string) get_config('local_aulasegura', 'secreto');
-        if (strlen($secreto) < 32) {
-            $secreto = bin2hex(random_bytes(32));
-            set_config('secreto', $secreto, 'local_aulasegura');
+        static $secreto = null;
+        if ($secreto === null) {
+            $ruta = self::fichero_clave();
+            $leido = is_readable($ruta) ? trim((string) file_get_contents($ruta)) : '';
+            if (!preg_match('/^[0-9a-f]{64,}$/', $leido)) {
+                throw new \moodle_exception('sinclavesello', 'local_aulasegura', '', $ruta);
+            }
+            $secreto = $leido;
         }
         return $secreto;
     }
 
     public static function firma(\stdClass $c): string {
-        $campos = [$c->codigo, $c->userid, $c->cursocodigo, $c->cursoversion, $c->cursotitulo, $c->nombre,
-            $c->email, $c->duracion, $c->nota, $c->fechaemision, $c->fechacaducidad];
-        return hash_hmac('sha256', implode('|', $campos), self::secreto());
+        $campos = [
+            'codigo' => (string) $c->codigo,
+            'userid' => (int) $c->userid,
+            'courseid' => (int) $c->courseid,
+            'cursocodigo' => (string) $c->cursocodigo,
+            'cursoversion' => (int) $c->cursoversion,
+            'cursotitulo' => (string) $c->cursotitulo,
+            'nombre' => (string) $c->nombre,
+            'email' => (string) $c->email,
+            'departamento' => (string) ($c->departamento ?? ''),
+            'puesto' => (string) ($c->puesto ?? ''),
+            'duracion' => (int) $c->duracion,
+            'nota' => (int) $c->nota,
+            'fechaemision' => (int) $c->fechaemision,
+            'fechacaducidad' => (int) $c->fechacaducidad,
+            'estado' => (string) $c->estado,
+            'motivo' => (string) ($c->motivo ?? ''),
+            'revocadopor' => (int) ($c->revocadopor ?? 0),
+            'fecharevocacion' => (int) ($c->fecharevocacion ?? 0),
+        ];
+        return hash_hmac('sha256', 'aulasegura-v' . self::FIRMA_VERSION . "\n" . json_encode($campos, JSON_UNESCAPED_UNICODE),
+            self::secreto());
     }
 
     public static function integro(\stdClass $c): bool {
-        return hash_equals((string) $c->firma, self::firma($c));
+        if ((int) ($c->firmaversion ?? 1) !== self::FIRMA_VERSION) {
+            return false;
+        }
+        return hash_equals(self::firma($c), (string) $c->firma);
+    }
+
+    public static function firma_legada(\stdClass $c, string $secreto): string {
+        $campos = [$c->codigo, $c->userid, $c->cursocodigo, $c->cursoversion, $c->cursotitulo, $c->nombre,
+            $c->email, $c->duracion, $c->nota, $c->fechaemision, $c->fechacaducidad];
+        return hash_hmac('sha256', implode('|', $campos), $secreto);
+    }
+
+    protected static function actualizar_sellado(\stdClass $c): void {
+        global $DB;
+        $c->firma = self::firma($c);
+        $c->firmaversion = self::FIRMA_VERSION;
+        $DB->update_record(self::TABLA, $c);
     }
 
     public static function por_id(int $id): ?\stdClass {
@@ -78,7 +125,7 @@ class certificado {
         return $DB->get_records(self::TABLA, ['userid' => $userid], 'fechaemision DESC, id DESC');
     }
 
-    public static function nota(int $userid, int $courseid): int {
+    public static function nota(int $userid, int $courseid): ?float {
         global $DB, $CFG;
         require_once($CFG->dirroot . '/mod/quiz/lib.php');
         $cuestionarios = $DB->get_records('quiz', ['course' => $courseid]);
@@ -88,23 +135,42 @@ class certificado {
                 continue;
             }
             $mejor = quiz_get_best_grade($q, $userid);
-            if ($mejor !== null) {
-                $notas[] = ((float) $mejor / (float) $q->grade) * 100;
+            if ($mejor === null) {
+                return null;
             }
+            $notas[] = ((float) $mejor / (float) $q->grade) * 100;
         }
-        return $notas ? (int) round(array_sum($notas) / count($notas)) : 100;
+        return $notas ? array_sum($notas) / count($notas) : null;
     }
 
     public static function emitir(int $userid, int $courseid): ?\stdClass {
-        global $DB, $CFG;
-        require_once($CFG->dirroot . '/user/profile/lib.php');
         $cfg = curso::por_curso($courseid);
         if (!$cfg || empty($cfg->activo)) {
             return null;
         }
+        $cerrojo = \core\lock\lock_config::get_lock_factory('local_aulasegura')
+            ->get_lock('emitir_' . $userid . '_' . $cfg->codigo, 60);
+        if (!$cerrojo) {
+            throw new \moodle_exception('locktimeout');
+        }
+        try {
+            return self::emitir_sin_cerrojo($userid, $courseid, $cfg);
+        } finally {
+            $cerrojo->release();
+        }
+    }
+
+    protected static function emitir_sin_cerrojo(int $userid, int $courseid, \stdClass $cfg): ?\stdClass {
+        global $DB, $CFG;
+        require_once($CFG->dirroot . '/user/profile/lib.php');
         $ultimo = self::ultimo($userid, $cfg->codigo);
         if ($ultimo && progreso::emitido_tras_reinicio($ultimo, $userid, $cfg->codigo)) {
             return $ultimo->estado === self::VALIDO ? $ultimo : null;
+        }
+        [$hechas, $total] = progreso::actividades_completas($userid, $courseid);
+        $nota = self::nota($userid, $courseid);
+        if ($total === 0 || $hechas < $total || $nota === null || $nota + 0.0001 < (float) $cfg->notaminima) {
+            return null;
         }
         $usuario = \core_user::get_user($userid, '*', MUST_EXIST);
         profile_load_custom_fields($usuario);
@@ -118,7 +184,7 @@ class certificado {
             'cursotitulo' => \core_text::substr(format_string($course->fullname, true, ['escape' => false]), 0, 255),
             'cursoversion' => (int) $cfg->version,
             'duracion' => (int) $cfg->duracion,
-            'nota' => self::nota($userid, $courseid),
+            'nota' => min(100, (int) round($nota)),
             'nombre' => \core_text::substr(fullname($usuario), 0, 255),
             'email' => \core_text::substr((string) $usuario->email, 0, 100),
             'departamento' => \core_text::substr((string) $usuario->department, 0, 255),
@@ -133,9 +199,14 @@ class certificado {
             'timemodified' => $ahora,
         ];
         $c->firma = self::firma($c);
+        $c->firmaversion = self::FIRMA_VERSION;
         $transaccion = $DB->start_delegated_transaction();
-        $DB->set_field_select(self::TABLA, 'estado', self::SUSTITUIDO,
-            'userid = ? AND cursocodigo = ? AND estado = ?', [$userid, $cfg->codigo, self::VALIDO]);
+        $anteriores = $DB->get_records(self::TABLA, ['userid' => $userid, 'cursocodigo' => $cfg->codigo, 'estado' => self::VALIDO]);
+        foreach ($anteriores as $anterior) {
+            $anterior->estado = self::SUSTITUIDO;
+            $anterior->timemodified = $ahora;
+            self::actualizar_sellado($anterior);
+        }
         $c->id = $DB->insert_record(self::TABLA, $c);
         $transaccion->allow_commit();
         event\certificado_emitido::create([
@@ -164,7 +235,7 @@ class certificado {
         $clave = !empty($cfg->notificar) ? 'msg_emitido_cuerpo_notificar' : 'msg_emitido_cuerpo';
         $mensaje->fullmessage = get_string($clave, 'local_aulasegura', $datos);
         $mensaje->fullmessageformat = FORMAT_PLAIN;
-        $mensaje->fullmessagehtml = text_to_html($mensaje->fullmessage, false, false, true);
+        $mensaje->fullmessagehtml = text_to_html(s($mensaje->fullmessage), false, false, true);
         $mensaje->smallmessage = $mensaje->subject;
         $mensaje->notification = 1;
         $mensaje->contexturl = $url->out(false);
@@ -188,7 +259,7 @@ class certificado {
         $c->revocadopor = $USER->id;
         $c->fecharevocacion = time();
         $c->timemodified = time();
-        $DB->update_record(self::TABLA, $c);
+        self::actualizar_sellado($c);
         event\certificado_revocado::create([
             'objectid' => $c->id,
             'context' => \context_system::instance(),
@@ -203,7 +274,9 @@ class certificado {
         $vencidos = $DB->get_records_select(self::TABLA, 'estado = ? AND fechacaducidad > 0 AND fechacaducidad < ?',
             [self::VALIDO, $ahora]);
         foreach ($vencidos as $c) {
-            $DB->update_record(self::TABLA, (object) ['id' => $c->id, 'estado' => self::CADUCADO, 'timemodified' => $ahora]);
+            $c->estado = self::CADUCADO;
+            $c->timemodified = $ahora;
+            self::actualizar_sellado($c);
             self::avisar_caducidad($c, true);
         }
         $dias = max(0, (int) get_config('local_aulasegura', 'aviso_dias'));
@@ -236,7 +309,7 @@ class certificado {
         $mensaje->subject = get_string($caducado ? 'msg_caducado_asunto' : 'msg_porcaducar_asunto', 'local_aulasegura', $datos);
         $mensaje->fullmessage = get_string($caducado ? 'msg_caducado_cuerpo' : 'msg_porcaducar_cuerpo', 'local_aulasegura', $datos);
         $mensaje->fullmessageformat = FORMAT_PLAIN;
-        $mensaje->fullmessagehtml = text_to_html($mensaje->fullmessage, false, false, true);
+        $mensaje->fullmessagehtml = text_to_html(s($mensaje->fullmessage), false, false, true);
         $mensaje->smallmessage = $mensaje->subject;
         $mensaje->notification = 1;
         $mensaje->contexturl = $url->out(false);

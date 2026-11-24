@@ -9,6 +9,8 @@ class paquete {
     const CLAVES = ['codigo', 'titulo', 'categoria', 'version', 'duracion', 'repetible', 'validez_meses', 'audiencia',
         'notificar', 'destinatarios', 'notificar_responsable', 'nota_minima', 'intentos', 'preguntas', 'autor'];
     const MEDIA = ['mp4', 'webm', 'm4v', 'mp3', 'ogg', 'png', 'jpg', 'jpeg', 'gif', 'webp', 'pdf'];
+    const MAX_ENTRADAS = 2000;
+    const MAX_BYTES = 4294967296;
     const BLOQUES = ['aviso', 'importante', 'consejo', 'ejemplo', 'nota'];
     const TITULOS_CUESTIONARIO = ['cuestionario', 'evaluacion', 'evaluación', 'evaluación final', 'evaluacion final', 'test'];
 
@@ -36,6 +38,17 @@ class paquete {
     public static function desde_zip(string $zip): self {
         $destino = make_request_directory();
         $packer = get_file_packer('application/zip');
+        $contenido = $packer->list_files($zip);
+        $total = 0;
+        foreach ($contenido ?: [] as $entrada) {
+            $total += $entrada->is_directory ? 0 : (int) $entrada->size;
+        }
+        if (is_array($contenido) && (count($contenido) > self::MAX_ENTRADAS || $total > self::MAX_BYTES)) {
+            $p = new self();
+            $p->errores[] = get_string('imp_zipgrande', 'local_aulasegura',
+                (object) ['entradas' => self::MAX_ENTRADAS, 'mb' => self::MAX_BYTES / 1048576]);
+            return $p;
+        }
         $resultado = $packer->extract_to_pathname($zip, $destino);
         if (!$resultado) {
             $p = new self();
@@ -188,8 +201,10 @@ class paquete {
         if ($intentos < 0 || $intentos > 10) {
             $this->errores[] = get_string('imp_intentos', 'local_aulasegura');
         }
-        if ((int) $this->meta('validez_meses', 0) < 0) {
+        if ((int) $this->meta('validez_meses', 0) < 0 || (int) $this->meta('validez_meses', 0) > 120) {
             $this->errores[] = get_string('imp_validez', 'local_aulasegura');
+        } else if ((int) $this->meta('validez_meses', 0) > 0 && !self::si_no($this->meta('repetible', 'no'))) {
+            $this->errores[] = get_string('imp_validezrepetible', 'local_aulasegura');
         }
         $audiencia = trim((string) $this->meta('audiencia', 'todos'));
         if (!in_array(\core_text::strtolower($audiencia), ['todos', 'voluntario'], true)

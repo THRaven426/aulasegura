@@ -41,7 +41,8 @@ Cursos
   exportar-plantilla DIR      copia la plantilla de curso a DIR
 
 Mantenimiento
-  copia                       copia de seguridad (base de datos, ficheros y configuración)
+  copia                       copia cifrada con GPG (base de datos, ficheros y configuración)
+  copia-clave FICHERO|HUELLA  fija la clave pública GPG con la que se cifran las copias
   restaurar DIR [--si]        restaura una copia (hace antes una copia del estado actual)
   actualizar [--repo DIR]     actualiza Moodle, plugins y Aula Segura (con copia previa)
   mantenimiento on|off        modo mantenimiento
@@ -71,30 +72,12 @@ orden_estado() {
 }
 
 orden_configurar() {
-    local pl="$AS_REPO/sistema/plantillas" fqdn subida remoto retencion hijos
-    fqdn="$(conf_valor FQDN)"
-    subida="$(conf_valor SUBIDA_MB)"; subida="${subida:-1024}"
-    remoto="$(conf_valor SYSLOG_REMOTO)"
-    retencion="$(conf_valor REGISTROS_DIAS)"; retencion="${retencion:-730}"
-    hijos=$(( $(awk '/MemTotal/ {print int($2/1024)}' /proc/meminfo) / 120 ))
-    (( hijos < 8 )) && hijos=8
-    (( hijos > 60 )) && hijos=60
-    sed -e "s|@HIJOS@|$hijos|" -e "s|@SUBIDA@|$subida|g" "$pl/php-fpm.conf" > "/etc/php/$AS_PHPV/fpm/pool.d/aulasegura.conf"
-    sed -e "s|@FQDN@|$fqdn|g" -e "s|@MOODLE@|$AS_MOODLE|g" -e "s|@TLS@|$AS_TLS|g" -e "s|@DATOS@|$AS_DATOS|g" \
-        -e "s|@SUBIDA@|$(( subida + 16 ))|g" "$pl/nginx.conf" > /etc/nginx/sites-available/aulasegura
-    [[ -s /proc/net/if_inet6 ]] || sed -i '/listen \[::\]/d' /etc/nginx/sites-available/aulasegura
-    install -m 0644 "$pl/nginx-php.conf" /etc/nginx/snippets/aulasegura-php.conf
-    local linea=""
-    if [[ -n "$remoto" ]]; then
-        linea="local5.*    action(type=\"omfwd\" target=\"${remoto%:*}\" port=\"${remoto##*:}\" protocol=\"tcp\" queue.type=\"LinkedList\" queue.filename=\"aulasegura_fwd\" queue.saveOnShutdown=\"on\" action.resumeRetryCount=\"-1\")"
-    fi
-    sed -e "s|@REMOTO@|$linea|" "$pl/rsyslog.conf" > /etc/rsyslog.d/30-aulasegura.conf
-    permisos_registros
-    sed -e "s|@RETENCION@|$retencion|g" "$pl/logrotate.conf" > /etc/logrotate.d/aulasegura
-    nginx -t >/dev/null 2>&1 || { nginx -t; error "La configuración de nginx generada no es válida."; }
+    conf_cargar
+    plantillas_aplicar
     servicio reload nginx || true
     servicio reload "php$AS_PHPV-fpm" || servicio restart "php$AS_PHPV-fpm" || true
     servicio restart rsyslog || true
+    [[ "${ANTIVIRUS,,}" =~ ^(si|sí|yes)$ ]] && { servicio restart clamav-daemon || true; }
     as_cli configurar.php
     registrar "configurar"
 }
@@ -130,8 +113,7 @@ orden_idioma() {
     local lang="${1:-es}" zip
     idioma_valido "$lang"
     zip="$(mktemp --suffix=.zip)"
-    curl -fsSL --proto '=https' --max-time 120 -o "$zip" "https://download.moodle.org/download.php/direct/langpack/5.3/$lang.zip" \
-        || { rm -f "$zip"; error "No se pudo descargar el idioma $lang."; }
+    idioma_descargar "$lang" "$zip" || { rm -f "$zip"; error "No se pudo descargar o verificar el idioma $lang."; }
     idioma_desde_zip "$zip" "$lang" || { rm -f "$zip"; error "El paquete de idioma $lang no es válido."; }
     rm -f "$zip"
     moodle_cli admin/cli/purge_caches.php
@@ -203,28 +185,88 @@ orden_copia() {
     dir="$(conf_valor COPIAS_DIR)"; dir="${dir:-/var/backups/aulasegura}"
     dias="$(conf_valor COPIAS_DIAS)"; dias="${dias:-30}"
     gpg="$(conf_valor COPIAS_GPG)"
+    [[ -n "$gpg" ]] || error "Las copias deben cifrarse y no hay clave GPG: sudo aulasegura copia-clave RUTA.asc"
+    printf 'prueba' | gpg --batch --trust-model always -r "$gpg" -e >/dev/null 2>&1 \
+        || error "La clave GPG $gpg no permite cifrar: sudo aulasegura copia-clave RUTA.asc"
     marca="$(date +%Y%m%d-%H%M%S)"
     destino="$dir/$marca"
     install -d -m 0700 "$destino"
-    sudo -u postgres pg_dump -p "$(conf_valor BD_PUERTO || true)" -Fc aulasegura > "$destino/basedatos.dump"
-    tar -C "$(dirname "$AS_DATOS")" --exclude='moodledata/cache' --exclude='moodledata/localcache' \
-        --exclude='moodledata/sessions' --exclude='moodledata/temp' --exclude='moodledata/trashdir' \
-        --exclude='moodledata/lock' -czf "$destino/moodledata.tar.gz" "$(basename "$AS_DATOS")"
-    tar -C / -czf "$destino/configuracion.tar.gz" etc/aulasegura "${AS_MOODLE#/}/config.php"
-    if [[ -n "$gpg" ]]; then
-        local f
-        for f in "$destino"/*; do
-            gpg --batch --yes --trust-model always -r "$gpg" -o "$f.gpg" -e "$f" \
-                || { rm -rf "$destino"; error "Copia: falló el cifrado GPG con la clave $gpg; se descarta la copia sin cifrar."; }
-            shred -u "$f"
-        done
-    fi
+    local cifrar=(gpg --batch --yes --trust-model always -r "$gpg" -e -o)
+    {
+        sudo -u postgres pg_dump -p "$(conf_valor BD_PUERTO || true)" -Fc aulasegura | "${cifrar[@]}" "$destino/basedatos.dump.gpg" \
+        && tar -C "$(dirname "$AS_DATOS")" --exclude='moodledata/cache' --exclude='moodledata/localcache' \
+            --exclude='moodledata/sessions' --exclude='moodledata/temp' --exclude='moodledata/trashdir' \
+            --exclude='moodledata/lock' -czf - "$(basename "$AS_DATOS")" | "${cifrar[@]}" "$destino/moodledata.tar.gz.gpg" \
+        && tar -C / -czf - etc/aulasegura "${AS_MOODLE#/}/config.php" | "${cifrar[@]}" "$destino/configuracion.tar.gz.gpg"
+    } || { rm -rf "$destino"; error "Copia: falló la copia o el cifrado con la clave $gpg; se descarta."; }
     (cd "$destino" && sha256sum ./* > SHA256SUMS)
     chmod 0600 "$destino"/*
     find "$dir" -maxdepth 1 -mindepth 1 -type d -name '20*' -mtime +"$dias" -exec rm -rf {} + 2>/dev/null || true
     printf '%s copia %s %s\n' "$(date -Is)" "$destino" "$(du -sh "$destino" | cut -f1)" >> "$AS_LOG/copias.log"
     registrar "copia $destino"
     ok "Copia en $destino ($(du -sh "$destino" | cut -f1))"
+}
+
+orden_copia_clave() {
+    local origen="${1:?Indica el fichero .asc con la clave pública o su huella}"
+    COPIAS_GPG=""
+    copias_gpg_preparar "$origen" || error "No se ha cambiado la clave de las copias."
+    conf_poner COPIAS_GPG "$COPIAS_GPG"
+    registrar "copia-clave $COPIAS_GPG"
+    ok "Las copias se cifrarán con la clave $COPIAS_GPG."
+}
+
+comprobar_linea() {
+    if [[ "$3" == "0" ]]; then
+        printf '  [ OK ] %-10s %s\n' "$1" "$2"
+    else
+        printf '  [FALLA] %-10s %s\n' "$1" "$2"
+        COMPROBAR_R=1
+    fi
+}
+
+orden_comprobar() {
+    local gpg permisos dir escribible
+    COMPROBAR_R=0
+    as_cli comprobar.php "$@" || COMPROBAR_R=$?
+    [[ " $* " == *" --json "* ]] && return $COMPROBAR_R
+    gpg="$(conf_valor COPIAS_GPG)"
+    if [[ -n "$gpg" ]] && printf 'prueba' | gpg --batch --trust-model always -r "$gpg" -e >/dev/null 2>&1; then
+        comprobar_linea mp.info.6 "Copias cifradas con GPG ($gpg)" 0
+    else
+        comprobar_linea mp.info.6 "Copias cifradas con GPG (sin clave válida: aulasegura copia-clave)" 1
+    fi
+    if [[ -n "$gpg" ]] && gpg --batch --list-secret-keys "$gpg" >/dev/null 2>&1; then
+        comprobar_linea mp.info.6 "La clave privada de las copias no debe estar en el servidor" 1
+    fi
+    dir="$(conf_valor COPIAS_DIR)"; dir="${dir:-/var/backups/aulasegura}"
+    [[ -n "$(find "$dir" -maxdepth 2 -mindepth 2 -name SHA256SUMS -mtime -2 2>/dev/null | head -n1)" ]]
+    comprobar_linea mp.info.6 "Copia completa en las últimas 48 horas ($dir)" $?
+    permisos="$(stat -c '%U:%G %a' "$AS_ETC/sello.key" 2>/dev/null || echo ausente)"
+    [[ "$permisos" == "root:$AS_USUARIO_WEB 440" ]]
+    comprobar_linea mp.com.3 "Clave de sellado protegida ($permisos)" $?
+    escribible="$(sudo -u "$AS_USUARIO_WEB" find "$AS_MOODLE" "$AS_REPO" "$AS_ETC" -writable -print -quit 2>/dev/null)"
+    [[ -z "$escribible" ]]
+    comprobar_linea op.exp.2 "El servidor web no puede modificar código ni configuración${escribible:+ ($escribible)}" $?
+    openssl x509 -checkend 2592000 -noout -in "$AS_TLS/fullchain.pem" >/dev/null 2>&1
+    comprobar_linea mp.com.2 "Certificado HTTPS válido al menos 30 días más" $?
+    if con_systemd; then
+        LC_ALL=C ufw status 2>/dev/null | grep -q '^Status: active'
+        comprobar_linea mp.com.1 "Cortafuegos activo" $?
+        systemctl is-active --quiet auditd && auditctl -l 2>/dev/null | grep -q aulasegura_codigo
+        comprobar_linea op.exp.8 "auditd activo con las reglas de Aula Segura" $?
+        systemctl is-active --quiet fail2ban
+        comprobar_linea op.acc.5 "fail2ban activo" $?
+        systemctl is-active --quiet aulasegura-cron.timer && systemctl is-active --quiet aulasegura-copia.timer
+        comprobar_linea op.exp.3 "Tareas programadas y copias diarias activas" $?
+        local antivirus
+        antivirus="$(conf_valor ANTIVIRUS)"
+        if [[ "${antivirus,,}" =~ ^(si|sí|yes)$ ]]; then
+            systemctl is-active --quiet clamav-daemon
+            comprobar_linea op.exp.6 "Antivirus activo" $?
+        fi
+    fi
+    return $COMPROBAR_R
 }
 
 orden_restaurar() {
@@ -241,22 +283,46 @@ orden_restaurar() {
         done
         origen="$claro"
     fi
+    [[ -f "$origen/basedatos.dump" && -f "$origen/moodledata.tar.gz" ]] || error "La copia está incompleta."
+    tar -tvzf "$origen/moodledata.tar.gz" | awk '$1 !~ /^[-d]/ {m=1} END {exit m}' \
+        || error "La copia de ficheros contiene enlaces o ficheros especiales; no se restaura."
+    if [[ -f "$origen/configuracion.tar.gz" ]]; then
+        tar -tvzf "$origen/configuracion.tar.gz" | awk '$1 !~ /^[-d]/ {m=1} END {exit m}' \
+            || error "La copia de configuración contiene enlaces o ficheros especiales; no se restaura."
+    fi
     if [[ "${2:-}" != "--si" ]]; then
         preguntar_si "Se sustituirán la base de datos y los ficheros actuales. ¿Continuar?" n || exit 1
     fi
     orden_copia
     moodle_cli admin/cli/maintenance.php --enable >/dev/null
     con_systemd && systemctl stop aulasegura-cron.timer || true
-    sudo -u postgres pg_restore -p "$(conf_valor BD_PUERTO || true)" --clean --if-exists --no-owner --role=aulasegura -d aulasegura < "$origen/basedatos.dump" \
+    PGPASSWORD="$(conf_valor BD_CLAVE "$AS_SECRETOS")" pg_restore -h 127.0.0.1 -p "$(conf_valor BD_PUERTO || true)" -U aulasegura \
+        --clean --if-exists --no-owner --no-privileges --exit-on-error -d aulasegura < "$origen/basedatos.dump" \
         || error "Falló la restauración de la base de datos. El sitio queda en mantenimiento; hay copia previa del estado anterior."
     rm -rf "$AS_DATOS.restaurando"
-    mkdir -p "$AS_DATOS.restaurando"
-    tar -C "$AS_DATOS.restaurando" -xzf "$origen/moodledata.tar.gz"
+    install -d -m 0700 -o "$AS_USUARIO_WEB" -g "$AS_USUARIO_WEB" "$AS_DATOS.restaurando"
+    sudo -u "$AS_USUARIO_WEB" tar -C "$AS_DATOS.restaurando" --no-same-owner --no-same-permissions -xzf - < "$origen/moodledata.tar.gz" \
+        || error "No se pudieron extraer los ficheros de la copia."
+    [[ -d "$AS_DATOS.restaurando/$(basename "$AS_DATOS")" ]] || error "La copia no contiene $(basename "$AS_DATOS")."
+    chmod -R u+rwX,g+rwX,o-rwx "$AS_DATOS.restaurando"
+    chmod 2770 "$AS_DATOS.restaurando/$(basename "$AS_DATOS")"
     rm -rf "$AS_DATOS.anterior"
     mv "$AS_DATOS" "$AS_DATOS.anterior"
     mv "$AS_DATOS.restaurando/$(basename "$AS_DATOS")" "$AS_DATOS"
-    rmdir "$AS_DATOS.restaurando"
-    chown -R "$AS_USUARIO_WEB:$AS_USUARIO_WEB" "$AS_DATOS"
+    rm -rf "$AS_DATOS.restaurando"
+    if [[ -f "$origen/configuracion.tar.gz" ]] && tar -tzf "$origen/configuracion.tar.gz" etc/aulasegura/sello.key >/dev/null 2>&1; then
+        local sello
+        sello="$(mktemp)"
+        tar -xzOf "$origen/configuracion.tar.gz" etc/aulasegura/sello.key > "$sello"
+        if [[ "$(wc -l < "$sello")" -gt 1 ]] || ! grep -Eqx '[0-9a-f]{64,}' "$sello"; then
+            aviso "La clave de sellado de la copia no es válida; se conserva la actual."
+        elif ! cmp -s "$sello" "$AS_ETC/sello.key"; then
+            [[ -f "$AS_ETC/sello.key" ]] && cp -p "$AS_ETC/sello.key" "$AS_ETC/sello.key.$(date +%Y%m%d%H%M%S)"
+            install -m 0440 -o root -g "$AS_USUARIO_WEB" "$sello" "$AS_ETC/sello.key"
+            aviso "Se ha restaurado la clave de sellado de certificados de la copia."
+        fi
+        rm -f "$sello"
+    fi
     moodle_cli admin/cli/purge_caches.php
     moodle_cli admin/cli/maintenance.php --disable >/dev/null
     con_systemd && systemctl start aulasegura-cron.timer || true
@@ -285,18 +351,17 @@ orden_actualizar() {
         mv "$AS_REPO.nuevo" "$AS_REPO"
         install -m 0750 "$AS_REPO/sistema/aulasegura" /usr/local/sbin/aulasegura
         install -m 0644 "$AS_REPO/sistema/comun.sh" "$AS_RAIZ/lib/comun.sh"
+        source "$AS_RAIZ/lib/comun.sh"
         ok "Aula Segura $(cat "$AS_REPO/VERSION")"
     fi
     if [[ -d "$AS_MOODLE/.git" ]]; then
-        git -C "$AS_MOODLE" fetch -q --depth 1 origin "$AS_RAMA_MOODLE"
-        git -C "$AS_MOODLE" reset -q --hard FETCH_HEAD
+        git_fijado "$AS_URL_MOODLE" "$AS_REF_MOODLE" "$AS_COMMIT_MOODLE" "$AS_MOODLE"
         git -C "$AS_MOODLE" clean -qfd -e config.php -e vendor -e public/auth/oidc -e public/local/o365 \
             -e public/local/aulasegura -e public/mod/quiz/accessrule/aulasegura
         ok "Moodle $(git -C "$AS_MOODLE" log -1 --format='%h %cs')"
     fi
     if [[ -d "$AS_RAIZ/o365/.git" ]]; then
-        git -C "$AS_RAIZ/o365" fetch -q --depth 1 origin "$AS_RAMA_O365"
-        git -C "$AS_RAIZ/o365" reset -q --hard FETCH_HEAD
+        git_fijado "$AS_URL_O365" "" "$AS_COMMIT_O365" "$AS_RAIZ/o365"
         ok "Plugins Microsoft $(git -C "$AS_RAIZ/o365" log -1 --format='%h %cs')"
     fi
     local pub="$AS_MOODLE/public"
@@ -306,14 +371,15 @@ orden_actualizar() {
     cp -a "$AS_REPO/plugins/local_aulasegura" "$pub/local/aulasegura"
     cp -a "$AS_REPO/plugins/quizaccess_aulasegura" "$pub/mod/quiz/accessrule/aulasegura"
     (cd "$AS_MOODLE" && COMPOSER_ALLOW_SUPERUSER=1 COMPOSER_HOME=/root/.composer \
-        composer install --no-dev --classmap-authoritative --no-interaction -q)
-    chown -R root:"$AS_USUARIO_WEB" "$AS_MOODLE"
-    find "$AS_MOODLE" -type d -exec chmod 0750 {} +
-    find "$AS_MOODLE" -type f -exec chmod 0640 {} +
-    chmod 0440 "$AS_MOODLE/config.php"
+        composer install --no-dev --classmap-authoritative --no-interaction --no-plugins --no-scripts -q)
+    permisos_codigo
+    conf_cargar
+    plantillas_aplicar
     moodle_cli admin/cli/upgrade.php --non-interactive
     as_cli configurar.php
+    servicio reload nginx || true
     servicio reload "php$AS_PHPV-fpm" || true
+    servicio restart rsyslog || true
     moodle_cli admin/cli/maintenance.php --disable >/dev/null
     con_systemd && systemctl start aulasegura-cron.timer || true
     trap - ERR
@@ -340,7 +406,7 @@ main() {
     case "$orden" in
         -h|--ayuda|ayuda) uso ;;
         estado) es_root; orden_estado ;;
-        comprobar) es_root; as_cli comprobar.php ;;
+        comprobar) es_root; orden_comprobar "$@" ;;
         registros) es_root; orden_registros "$@" ;;
         configurar) es_root; orden_configurar ;;
         entra) es_root; orden_entra ;;
@@ -352,6 +418,7 @@ main() {
         importar-curso) es_root; orden_importar "$@" ;;
         exportar-plantilla) es_root; orden_exportar_plantilla "$@" ;;
         copia) es_root; orden_copia ;;
+        copia-clave) es_root; orden_copia_clave "$@" ;;
         restaurar) es_root; orden_restaurar "$@" ;;
         actualizar) es_root; orden_actualizar "$@" ;;
         mantenimiento) es_root; orden_mantenimiento "$@" ;;

@@ -76,8 +76,26 @@ class curso {
             $registro->id = $DB->insert_record(self::TABLA, $registro);
         }
         self::preparar_matriculacion($registro);
+        self::sincronizar_nota_minima((int) $registro->courseid, (int) $registro->notaminima);
         audiencia::sincronizar_curso(self::por_curso($registro->courseid));
         return self::por_curso($registro->courseid);
+    }
+
+    public static function sincronizar_nota_minima(int $courseid, int $notaminima): void {
+        global $DB, $CFG;
+        require_once($CFG->libdir . '/gradelib.php');
+        foreach ($DB->get_records('quiz', ['course' => $courseid]) as $q) {
+            $item = \grade_item::fetch(['courseid' => $courseid, 'itemtype' => 'mod', 'itemmodule' => 'quiz',
+                'iteminstance' => $q->id, 'itemnumber' => 0]);
+            if (!$item || (float) $item->grademax <= 0) {
+                continue;
+            }
+            $aprobado = round((float) $item->grademax * $notaminima / 100, 5);
+            if (abs((float) $item->gradepass - $aprobado) > 0.00001) {
+                $item->gradepass = $aprobado;
+                $item->update('local_aulasegura');
+            }
+        }
     }
 
     public static function destinatarios(?string $texto): array {

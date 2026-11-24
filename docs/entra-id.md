@@ -27,9 +27,10 @@ El script:
 - Crea la aplicación «Aula Segura - Formación» (sólo cuentas de la organización) con la URI de redirección `https://<fqdn>/auth/oidc/`.
 - Concede los permisos mínimos y el consentimiento de administrador:
   - Delegados: `openid`, `profile`, `email`, `offline_access`, `User.Read` (inicio de sesión).
-  - De aplicación: `User.Read.All`, `Directory.Read.All` (sincronizar usuarios, departamento y responsable; sólo lectura).
-- Si se indica `-GrupoUsuarios`, exige asignación: sólo los miembros de ese grupo pueden entrar.
-- Crea un secreto con caducidad (`-MesesSecreto`, 12 por defecto).
+  - De aplicación: sólo `User.Read.All` (sincronizar usuarios, departamento y responsable; sólo lectura). Si la aplicación tenía otros permisos de aplicación de Graph (por ejemplo `Directory.Read.All` de versiones anteriores), se retiran.
+- `-GrupoUsuarios` es obligatorio: la aplicación exige asignación y sólo pueden entrar los miembros de ese grupo y del de administradores. Los invitados (B2B) no entran salvo que alguien los añada a esos grupos.
+- Crea un secreto con caducidad (`-MesesSecreto`, 12 por defecto) y **retira los secretos anteriores**. Para cambiarlo sin cortar el acceso, ejecútalo con `-ConservarSecretosAnteriores`, aplica el nuevo con `sudo aulasegura entra` y vuelve a ejecutarlo sin esa opción.
+- Si hay varias aplicaciones con el mismo nombre, se detiene: indica cuál con `-AppId`.
 - Crea dos directivas de **acceso condicional** para esta aplicación: MFA y reautenticación cada 18 h para usuarios y cada 4 h para el grupo de administradores. Se crean en **modo sólo informe**; revísalas en los registros de inicio de sesión y actívalas con `-EstadoDirectivas enabled`.
 - Muestra el ID del inquilino, el ID de la aplicación y el secreto.
 
@@ -39,7 +40,7 @@ Si ya tenéis una directiva global de MFA con esas frecuencias, podéis no crear
 
 1. **Registros de aplicaciones > Nuevo registro**. Cuentas sólo de este directorio. URI de redirección *Web*: `https://<fqdn>/auth/oidc/`.
 2. **Certificados y secretos > Nuevo secreto de cliente**. Anota el valor y su caducidad.
-3. **Permisos de API > Microsoft Graph**: los delegados y de aplicación indicados arriba. **Conceder consentimiento de administrador**.
+3. **Permisos de API > Microsoft Graph**: los delegados y el de aplicación (`User.Read.All`) indicados arriba. **Conceder consentimiento de administrador**.
 4. **Aplicaciones empresariales > (la aplicación) > Propiedades**: «¿Se requiere asignación?» = Sí, y en *Usuarios y grupos* añade el grupo de personal.
 5. **Acceso condicional > Nueva directiva**: aplicación = Aula Segura, conceder = requerir MFA, sesión = frecuencia de inicio de sesión (18 h usuarios, 4 h administradores).
 

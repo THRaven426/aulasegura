@@ -9,8 +9,10 @@ AS_CONF="$AS_ETC/aulasegura.conf"
 AS_SECRETOS="$AS_ETC/secretos.conf"
 AS_TLS="$AS_ETC/tls"
 AS_LOG="${AS_LOG:-/var/log/aulasegura}"
-AS_RAMA_MOODLE="${AS_RAMA_MOODLE:-MOODLE_503_STABLE}"
-AS_RAMA_O365="${AS_RAMA_O365:-MOODLE_503_STABLE}"
+AS_REF_MOODLE="${AS_REF_MOODLE:-}"
+AS_COMMIT_MOODLE="${AS_COMMIT_MOODLE:-5fdb0b5b1abfd8d1d084c616fd35d141db8ab27a}"
+AS_COMMIT_O365="${AS_COMMIT_O365:-510cef2cbc098a295b7b30a360dafe0463a9187d}"
+AS_HUELLA_PGDG="B97B0AFCAA1A47F044F244A07FCC7D46ACCC4CF8"
 AS_URL_MOODLE="${AS_URL_MOODLE:-https://github.com/moodle/moodle.git}"
 AS_URL_O365="${AS_URL_O365:-https://github.com/microsoft/o365-moodle.git}"
 AS_PHP="${AS_PHP:-/usr/bin/php}"
@@ -200,14 +202,173 @@ tls_instalar() {
     mv "$AS_TLS/clave.pem.nuevo" "$AS_TLS/clave.pem"
 }
 
+copias_gpg_preparar() {
+    local origen="$1" huella
+    [[ -n "$origen" ]] || { aviso "Las copias deben cifrarse: indica la clave pública GPG (fichero .asc o huella)."; return 1; }
+    if [[ -f "$origen" ]]; then
+        huella="$(gpg --batch --with-colons --import-options show-only --import "$origen" 2>/dev/null | awk -F: '$1=="fpr"{print $10; exit}')"
+        [[ -n "$huella" ]] || { aviso "$origen no contiene una clave pública GPG."; return 1; }
+        gpg --batch --quiet --import "$origen" 2>/dev/null || { aviso "No se pudo importar $origen."; return 1; }
+    else
+        huella="$(gpg --batch --with-colons --list-keys "$origen" 2>/dev/null | awk -F: '$1=="fpr"{print $10; exit}')"
+        [[ -n "$huella" ]] || { aviso "No hay ninguna clave pública GPG «$origen» en el anillo de root."; return 1; }
+    fi
+    if ! printf 'prueba' | gpg --batch --trust-model always -r "$huella" -e >/dev/null 2>&1; then
+        aviso "La clave $huella no sirve para cifrar (¿caducada o revocada?)."
+        return 1
+    fi
+    if gpg --batch --list-secret-keys "$huella" >/dev/null 2>&1; then
+        aviso "La clave privada $huella está en este servidor: guárdala fuera y bórrala de aquí (gpg --delete-secret-keys)."
+    fi
+    COPIAS_GPG="$huella"
+}
+
+permisos_codigo() {
+    chown -R root:"$AS_USUARIO_WEB" "$AS_MOODLE"
+    find "$AS_MOODLE" -type d -exec chmod 0750 {} +
+    find "$AS_MOODLE" -type f -exec chmod 0640 {} +
+    find "$AS_MOODLE" -name '*.sh' -type f -exec chmod 0750 {} +
+    [[ -f "$AS_MOODLE/config.php" ]] && chmod 0440 "$AS_MOODLE/config.php"
+    return 0
+}
+
+conf_validar() {
+    local -A re=(
+        [FQDN]='^[A-Za-z0-9]([A-Za-z0-9.-]{0,251}[A-Za-z0-9])?$'
+        [SUBIDA_MB]='^[0-9]{1,5}$'
+        [REGISTROS_DIAS]='^[0-9]{1,5}$'
+        [COPIAS_DIAS]='^[0-9]{1,4}$'
+        [SESION_HORAS]='^[0-9]{1,2}$'
+        [SMTP_PUERTO]='^([0-9]{1,5})?$'
+        [SYSLOG_REMOTO]='^([A-Za-z0-9.-]+:[0-9]{1,5})?$'
+        [SYSLOG_CA]='^(/[A-Za-z0-9._/-]+)?$'
+        [COPIAS_DIR]='^/[A-Za-z0-9._/-]+$'
+    )
+    local k v
+    for k in "${!re[@]}"; do
+        v="${!k-}"
+        [[ -z "$v" && "$k" != "FQDN" && "$k" != "COPIAS_DIR" ]] && continue
+        [[ "$v" =~ ${re[$k]} ]] || error "Valor no válido en la configuración: $k=$v"
+    done
+}
+
+conf_cargar() {
+    local k
+    for k in FQDN SUBIDA_MB REGISTROS_DIAS COPIAS_DIAS COPIAS_DIR SESION_HORAS SMTP_PUERTO SYSLOG_REMOTO SYSLOG_CA ANTIVIRUS; do
+        printf -v "$k" '%s' "$(conf_valor "$k")"
+    done
+    SUBIDA_MB="${SUBIDA_MB:-1024}"; REGISTROS_DIAS="${REGISTROS_DIAS:-730}"
+    COPIAS_DIAS="${COPIAS_DIAS:-30}"; COPIAS_DIR="${COPIAS_DIR:-/var/backups/aulasegura}"
+    conf_validar
+}
+
+plantillas_aplicar() {
+    local pl="$AS_REPO/sistema/plantillas" hijos memoria cron linea=""
+    conf_validar
+    memoria="$(awk '/MemTotal/ {print int($2/1024)}' /proc/meminfo)"
+    hijos=$(( (memoria - 2500) / 200 ))
+    (( hijos < 8 )) && hijos=8
+    (( hijos > 60 )) && hijos=60
+    sed -e "s|@HIJOS@|$hijos|" -e "s|@SUBIDA@|${SUBIDA_MB:-1024}|g" "$pl/php-fpm.conf" > "/etc/php/$AS_PHPV/fpm/pool.d/aulasegura.conf"
+    rm -f "/etc/php/$AS_PHPV/fpm/pool.d/www.conf"
+    install -m 0644 "$pl/php-cli.ini" "/etc/php/$AS_PHPV/cli/conf.d/90-aulasegura.ini"
+    install -d -m 0750 -o root -g adm /var/log/nginx/aulasegura
+    sed -e "s|@FQDN@|$FQDN|g" -e "s|@MOODLE@|$AS_MOODLE|g" -e "s|@TLS@|$AS_TLS|g" -e "s|@DATOS@|$AS_DATOS|g" \
+        -e "s|@SUBIDA@|$(( ${SUBIDA_MB:-1024} + 16 ))|g" "$pl/nginx.conf" > /etc/nginx/sites-available/aulasegura
+    [[ -s /proc/net/if_inet6 ]] || sed -i '/listen \[::\]/d' /etc/nginx/sites-available/aulasegura
+    install -m 0644 "$pl/nginx-php.conf" /etc/nginx/snippets/aulasegura-php.conf
+    ln -sf /etc/nginx/sites-available/aulasegura /etc/nginx/sites-enabled/aulasegura
+    if [[ -n "${SYSLOG_REMOTO:-}" ]]; then
+        local host="${SYSLOG_REMOTO%:*}" puerto="${SYSLOG_REMOTO##*:}" tls=""
+        if [[ -n "${SYSLOG_CA:-}" ]]; then
+            [[ -r "$SYSLOG_CA" ]] || error "No se puede leer SYSLOG_CA=$SYSLOG_CA"
+            install -m 0644 "$SYSLOG_CA" "$AS_ETC/syslog-ca.pem"
+            linea="global(DefaultNetstreamDriverCAFile=\"$AS_ETC/syslog-ca.pem\")\n"
+            tls=" StreamDriver=\"gtls\" StreamDriverMode=\"1\" StreamDriverAuthMode=\"x509/name\" StreamDriverPermittedPeers=\"$host\""
+        fi
+        linea+="local5.*    action(type=\"omfwd\" target=\"$host\" port=\"$puerto\" protocol=\"tcp\"$tls queue.type=\"LinkedList\" queue.filename=\"aulasegura_fwd\" queue.maxDiskSpace=\"1g\" queue.saveOnShutdown=\"on\" action.resumeRetryCount=\"-1\")"
+    fi
+    sed -e "s|@REMOTO@|$linea|" "$pl/rsyslog.conf" > /etc/rsyslog.d/30-aulasegura.conf
+    sed -e "s|@RETENCION@|${REGISTROS_DIAS:-730}|g" "$pl/logrotate.conf" > /etc/logrotate.d/aulasegura
+    permisos_registros
+    sello_asegurar
+    cron="$AS_MOODLE/admin/cli/cron.php"
+    [[ -f "$cron" ]] || cron="$AS_MOODLE/public/admin/cli/cron.php"
+    if con_systemd; then
+        local u
+        for u in aulasegura-cron.service aulasegura-cron.timer aulasegura-copia.service aulasegura-copia.timer aulasegura-aviso@.service; do
+            sed -e "s|@CRON@|$cron|g" -e "s|@USUARIO_WEB@|$AS_USUARIO_WEB|g" -e "s|@PHP@|$AS_PHP|g" "$pl/$u" > "/etc/systemd/system/$u"
+        done
+        systemctl daemon-reload
+        if command -v auditctl >/dev/null; then
+            sed -e "s|@MOODLE@|$AS_MOODLE|g" "$pl/auditd.rules" > /etc/audit/rules.d/aulasegura.rules
+            augenrules --load >/dev/null 2>&1 || aviso "No se pudieron cargar las reglas de auditd."
+        fi
+    fi
+    antivirus_ajustar
+    nginx -t >/dev/null 2>&1 || { nginx -t; error "La configuración de nginx generada no es válida."; }
+}
+
+antivirus_ajustar() {
+    [[ "${ANTIVIRUS,,}" =~ ^(si|sí|yes)$ && -f /etc/clamav/clamd.conf ]] || return 0
+    local limite=$(( ${SUBIDA_MB:-1024} + 16 )) k
+    for k in StreamMaxLength MaxFileSize MaxScanSize; do
+        sed -i "/^$k /d" /etc/clamav/clamd.conf
+        echo "$k ${limite}M" >> /etc/clamav/clamd.conf
+    done
+    sed -i '/^AlertExceedsMax /d' /etc/clamav/clamd.conf
+    echo "AlertExceedsMax true" >> /etc/clamav/clamd.conf
+    id -nG clamav 2>/dev/null | grep -qw "$AS_USUARIO_WEB" || usermod -aG "$AS_USUARIO_WEB" clamav
+}
+
+sello_asegurar() {
+    local clave="$AS_ETC/sello.key"
+    if [[ ! -s "$clave" ]]; then
+        (umask 077; openssl rand -hex 32 > "$clave.nuevo")
+        mv "$clave.nuevo" "$clave"
+    fi
+    chown root:"$AS_USUARIO_WEB" "$clave"
+    chmod 0440 "$clave"
+}
+
 permisos_registros() {
     install -d -m 0751 -o root -g adm "$AS_LOG"
     chown root:adm "$AS_LOG"
     chmod 0751 "$AS_LOG"
     install -d -m 0750 -o "$AS_USUARIO_WEB" -g adm "$AS_LOG/php"
     if [[ -f "$AS_LOG/php-error.log" && ! -e "$AS_LOG/php/php-error.log" ]]; then
-        mv "$AS_LOG/php-error.log" "$AS_LOG/php/php-error.log"
-        chown "$AS_USUARIO_WEB":adm "$AS_LOG/php/php-error.log"
+        chown -h "$AS_USUARIO_WEB":adm "$AS_LOG/php-error.log"
+        sudo -u "$AS_USUARIO_WEB" mv -n "$AS_LOG/php-error.log" "$AS_LOG/php/php-error.log" 2>/dev/null || rm -f "$AS_LOG/php-error.log"
+    fi
+}
+
+git_fijado() {
+    local url="$1" ref="$2" commit="$3" destino="$4"
+    [[ "$commit" =~ ^[0-9a-f]{40}$ ]] || error "Commit no válido para $url: $commit"
+    if [[ ! -d "$destino/.git" ]]; then
+        rm -rf "$destino"
+        git init -q "$destino"
+        git -C "$destino" remote add origin "$url"
+    fi
+    git -C "$destino" -c protocol.version=2 fetch -q --depth 1 origin "${ref:-$commit}" \
+        || git -C "$destino" -c protocol.version=2 fetch -q --depth 1 origin "$commit" \
+        || error "No se pudo descargar $url ($ref $commit)."
+    git -C "$destino" checkout -q --force --detach FETCH_HEAD
+    [[ "$(git -C "$destino" rev-parse HEAD)" == "$commit" ]] \
+        || error "$url: la versión descargada ($(git -C "$destino" rev-parse HEAD)) no es la esperada ($commit). No se instala."
+}
+
+idioma_descargar() {
+    local lang="$1" zip="$2" esperado
+    idioma_valido "$lang"
+    esperado="$(curl -fsSL --proto '=https' --max-time 60 "https://download.moodle.org/langpack/5.3/languages.md5" \
+        | awk -F, -v l="$lang" '$1==l {print $2; exit}')" || true
+    [[ "$esperado" =~ ^[0-9a-f]{32}$ ]] || { aviso "No se pudo obtener la suma de comprobación del idioma «$lang»."; return 1; }
+    curl -fsSL --proto '=https' --max-time 120 -o "$zip" "https://download.moodle.org/download.php/direct/langpack/5.3/$lang.zip" \
+        || return 1
+    if [[ "$(md5sum "$zip" | cut -d' ' -f1)" != "$esperado" ]]; then
+        aviso "El paquete de idioma «$lang» no coincide con la suma publicada por Moodle; se descarta."
+        return 1
     fi
 }
 
@@ -216,16 +377,22 @@ idioma_valido() {
 }
 
 idioma_desde_zip() {
-    local zip="$1" lang="$2" stage
+    local zip="$1" lang="$2" stage r=0
     idioma_valido "$lang"
     stage="$(mktemp -d)"
-    unzip -qo "$zip" -d "$stage" || { rm -rf "$stage"; return 1; }
-    [[ -d "$stage/$lang" ]] || { rm -rf "$stage"; return 1; }
-    install -d -m 2770 -o "$AS_USUARIO_WEB" -g "$AS_USUARIO_WEB" "$AS_DATOS/lang"
-    rm -rf "$AS_DATOS/lang/$lang"
-    cp -r "$stage/$lang" "$AS_DATOS/lang/$lang"
-    chown -R "$AS_USUARIO_WEB:$AS_USUARIO_WEB" "$AS_DATOS/lang/$lang"
+    if ! unzip -qo "$zip" -d "$stage" || [[ ! -d "$stage/$lang" ]] \
+            || find "$stage/$lang" ! -type f ! -type d | grep -q .; then
+        rm -rf "$stage"
+        return 1
+    fi
+    chmod -R u=rwX,g=rX,o=rX "$stage/$lang"
+    tar -C "$stage" -cf - "$lang" | sudo -u "$AS_USUARIO_WEB" sh -c '
+        set -e; umask 007; d="$1"; l="$2"
+        mkdir -p "$d"; rm -rf "$d/.$l.nuevo"; mkdir "$d/.$l.nuevo"
+        tar -C "$d/.$l.nuevo" --no-same-owner --no-same-permissions -xf -
+        rm -rf "$d/$l"; mv "$d/.$l.nuevo/$l" "$d/$l"; rmdir "$d/.$l.nuevo"' _ "$AS_DATOS/lang" "$lang" || r=1
     rm -rf "$stage"
+    return $r
 }
 
 tls_desde_pfx() {

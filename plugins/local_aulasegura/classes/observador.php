@@ -15,7 +15,7 @@ class observador {
         try {
             progreso::comprobar_finalizacion($userid, $courseid);
         } catch (\Throwable $e) {
-            debugging('local_aulasegura: ' . $e->getMessage(), DEBUG_DEVELOPER);
+            self::registrar_fallo($e, $userid, $courseid);
         }
     }
 
@@ -28,12 +28,24 @@ class observador {
         try {
             certificado::emitir($userid, $courseid);
         } catch (\Throwable $e) {
-            debugging('local_aulasegura: ' . $e->getMessage(), DEBUG_DEVELOPER);
+            self::registrar_fallo($e, $userid, $courseid);
         }
     }
 
+    protected static function registrar_fallo(\Throwable $e, int $userid, int $courseid): void {
+        error_log('local_aulasegura: no se pudo emitir el certificado (usuario ' . $userid . ', curso ' . $courseid . '): '
+            . $e->getMessage());
+        debugging('local_aulasegura: ' . $e->getMessage(), DEBUG_DEVELOPER);
+    }
+
     public static function curso_eliminado(\core\event\course_deleted $evento): void {
-        global $DB;
+        global $DB, $CFG;
+        require_once($CFG->dirroot . '/cohort/lib.php');
+        $cfg = $DB->get_record(curso::TABLA, ['courseid' => $evento->objectid]);
         $DB->delete_records(curso::TABLA, ['courseid' => $evento->objectid]);
+        if ($cfg && $cfg->cohortid && !$DB->record_exists(curso::TABLA, ['cohortid' => $cfg->cohortid])
+                && ($cohorte = $DB->get_record('cohort', ['id' => $cfg->cohortid]))) {
+            cohort_delete_cohort($cohorte);
+        }
     }
 }

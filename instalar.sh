@@ -68,9 +68,13 @@ comprobaciones() {
 cargar_respuestas() {
     if [[ -n "$CONFIG_ENTRADA" ]]; then
         [[ -r "$CONFIG_ENTRADA" ]] || error "No se puede leer $CONFIG_ENTRADA"
-        set -a
+        local propietario permisos
+        propietario="$(stat -L -c %u "$CONFIG_ENTRADA")"
+        permisos="$(stat -L -c %a "$CONFIG_ENTRADA")"
+        [[ "$propietario" == "0" && $(( 8#$permisos & 8#022 )) -eq 0 ]] \
+            || error "$CONFIG_ENTRADA debe ser de root y no modificable por otros (chown root: y chmod 600)."
+        (( (8#$permisos & 8#044) == 0 )) || aviso "$CONFIG_ENTRADA contiene secretos y es legible por otros usuarios: chmod 600."
         source "$CONFIG_ENTRADA"
-        set +a
         AS_NO_INTERACTIVO=1
     fi
 }
@@ -123,14 +127,24 @@ preguntas() {
     titulo "Operación"
     preguntar SESION_HORAS "Horas máximas de sesión inactiva" "8"
     preguntar REGISTROS_DIAS "Días de retención de registros" "730"
-    preguntar SYSLOG_REMOTO "Servidor syslog/SIEM remoto host:puerto (TCP; vacío para ninguno)" ""
+    preguntar SYSLOG_REMOTO "Servidor syslog/SIEM remoto host:puerto (vacío para ninguno)" ""
+    if [[ -n "$SYSLOG_REMOTO" ]]; then
+        preguntar SYSLOG_CA "Certificado de la CA del SIEM para enviar por TLS (PEM; vacío: TCP sin cifrar, no recomendado)" ""
+    fi
     preguntar COPIAS_DIR "Directorio de copias de seguridad" "/var/backups/aulasegura"
     preguntar COPIAS_DIAS "Días de retención de copias" "30"
-    preguntar COPIAS_GPG "Huella o correo de la clave GPG para cifrar copias (vacío: sin cifrar)" ""
+    info "Las copias se cifran siempre con una clave pública GPG cuya clave privada se guarda fuera del servidor."
+    while :; do
+        preguntar COPIAS_GPG "Clave pública GPG para cifrar copias (ruta a un .asc o huella ya importada)" ""
+        copias_gpg_preparar "$COPIAS_GPG" && break
+        [[ "${AS_NO_INTERACTIVO:-0}" == "1" ]] && error "COPIAS_GPG no es una clave pública GPG válida."
+        COPIAS_GPG=""
+    done
     preguntar SUBIDA_MB "Tamaño máximo de subida en MB (vídeos)" "1024"
     preguntar ANTIVIRUS "Analizar ficheros subidos con ClamAV (si/no)" "si"
     preguntar IDIOMA "Idioma (es/ca/gl/eu/en)" "es"
     preguntar ZONA_HORARIA "Zona horaria" "Europe/Madrid"
+    conf_validar
 }
 
 guardar_configuracion() {
@@ -151,7 +165,7 @@ guardar_configuracion() {
     local k
     for k in FQDN ORGANIZACION NOMBRE_CORTO LOGO FAVICON COLOR FIRMANTE_NOMBRE FIRMANTE_CARGO ADMIN_USUARIO ADMIN_EMAIL \
              EMAIL_SOPORTE NOREPLY SMTP_HOST SMTP_PUERTO SMTP_SEGURIDAD SMTP_USUARIO ENTRA_TENANT ENTRA_CLIENTE \
-             SESION_HORAS REGISTROS_DIAS SYSLOG_REMOTO COPIAS_DIR COPIAS_DIAS COPIAS_GPG SUBIDA_MB ANTIVIRUS IDIOMA \
+             SESION_HORAS REGISTROS_DIAS SYSLOG_REMOTO SYSLOG_CA COPIAS_DIR COPIAS_DIAS COPIAS_GPG SUBIDA_MB ANTIVIRUS IDIOMA \
              ZONA_HORARIA; do
         conf_poner "$k" "${!k:-}" "$AS_CONF"
     done
@@ -177,11 +191,31 @@ repositorio_postgresql() {
     install -d /usr/share/postgresql-common/pgdg
     curl -fsSL https://www.postgresql.org/media/keys/ACCC4CF8.asc -o /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc \
         || error "No se pudo descargar la clave del repositorio de PostgreSQL."
-    local codigo
+    local codigo huella
+    huella="$(gpg --batch --show-keys --with-colons /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc 2>/dev/null | awk -F: '$1 == "fpr" {print $10; exit}')"
+    if [[ "$huella" != "$AS_HUELLA_PGDG" ]]; then
+        rm -f /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc
+        error "La clave descargada del repositorio de PostgreSQL no tiene la huella esperada ($AS_HUELLA_PGDG)."
+    fi
     codigo="$(. /etc/os-release && echo "$VERSION_CODENAME")"
     echo "deb [signed-by=/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc] https://apt.postgresql.org/pub/repos/apt ${codigo}-pgdg main" \
         > /etc/apt/sources.list.d/pgdg.list
+    cat > /etc/apt/apt.conf.d/51aulasegura-pgdg <<EOF
+Unattended-Upgrade::Origins-Pattern {
+    "origin=apt.postgresql.org,codename=${codigo}-pgdg";
+};
+EOF
     apt-get update -qq
+}
+
+fuente_verificada() {
+    local dir="$1" commit="$2" head
+    [[ -d "$dir/.git" ]] || error "$dir debe ser un clon de git para verificar la versión (ver docs/instalacion.md)."
+    head="$(git -c safe.directory="$dir" -C "$dir" rev-parse HEAD 2>/dev/null)"
+    [[ "$head" == "$commit" ]] || error "$dir está en $head y la versión verificada es $commit. No se instala."
+    git -c safe.directory="$dir" -C "$dir" diff --quiet HEAD -- \
+        && [[ -z "$(git -c safe.directory="$dir" -C "$dir" ls-files --others --exclude-standard)" ]] \
+        || error "$dir tiene ficheros modificados o añadidos respecto al commit $commit. No se instala."
 }
 
 paquetes() {
@@ -196,6 +230,7 @@ paquetes() {
     if [[ "${ANTIVIRUS,,}" =~ ^(si|sí|yes)$ ]]; then
         lista+=(clamav clamav-daemon)
     fi
+    [[ -n "${SYSLOG_CA:-}" ]] && lista+=(rsyslog-gnutls)
     if con_systemd; then
         lista+=(ufw fail2ban auditd chrony)
     fi
@@ -253,6 +288,8 @@ base_de_datos() {
 
 codigo() {
     titulo "Código de la aplicación"
+    [[ "$(readlink -f "$DIR_REPO")" != "$(readlink -f "$AS_REPO")" ]] \
+        || error "Ejecuta el instalador desde una copia del repositorio fuera de $AS_REPO."
     install -d -m 0755 "$AS_RAIZ"
     rm -rf "$AS_REPO"
     install -d -m 0755 "$AS_REPO"
@@ -262,27 +299,26 @@ codigo() {
     chmod -R go-w "$AS_REPO"
     if [[ -n "$FUENTES" ]]; then
         [[ -d "$FUENTES/moodle" && -d "$FUENTES/o365" ]] || error "En $FUENTES deben existir moodle/ y o365/."
+        fuente_verificada "$FUENTES/moodle" "$AS_COMMIT_MOODLE"
+        fuente_verificada "$FUENTES/o365" "$AS_COMMIT_O365"
         rm -rf "$AS_MOODLE" "$AS_RAIZ/o365"
         install -d "$AS_MOODLE" "$AS_RAIZ/o365"
         cp -a "$FUENTES/moodle/." "$AS_MOODLE/"
         cp -a "$FUENTES/o365/." "$AS_RAIZ/o365/"
         ok "Moodle y plugins copiados desde $FUENTES"
     else
-        if [[ ! -d "$AS_MOODLE/.git" ]]; then
-            rm -rf "$AS_MOODLE"
-            info "Descargando Moodle ($AS_RAMA_MOODLE)..."
-            git clone -q --depth 1 -b "$AS_RAMA_MOODLE" "$AS_URL_MOODLE" "$AS_MOODLE"
-        fi
+        info "Descargando Moodle 5.3 (commit ${AS_COMMIT_MOODLE:0:12})..."
+        git_fijado "$AS_URL_MOODLE" "$AS_REF_MOODLE" "$AS_COMMIT_MOODLE" "$AS_MOODLE"
         rm -rf "$AS_RAIZ/o365"
-        info "Descargando plugins de Microsoft 365 ($AS_RAMA_O365)..."
-        git clone -q --depth 1 -b "$AS_RAMA_O365" "$AS_URL_O365" "$AS_RAIZ/o365"
+        info "Descargando plugins de Microsoft 365 (commit ${AS_COMMIT_O365:0:12})..."
+        git_fijado "$AS_URL_O365" "" "$AS_COMMIT_O365" "$AS_RAIZ/o365"
         ok "Moodle $(git -C "$AS_MOODLE" log -1 --format=%h) y plugins Microsoft $(git -C "$AS_RAIZ/o365" log -1 --format=%h)"
     fi
     instalar_plugins
     if [[ ! -f "$AS_MOODLE/vendor/autoload.php" ]]; then
         info "Instalando dependencias PHP de Moodle (composer)..."
         (cd "$AS_MOODLE" && COMPOSER_ALLOW_SUPERUSER=1 COMPOSER_HOME=/root/.composer \
-            composer install --no-dev --classmap-authoritative --no-interaction -q)
+            composer install --no-dev --classmap-authoritative --no-interaction --no-plugins --no-scripts -q)
     fi
     permisos_codigo
     ok "Código en $AS_MOODLE"
@@ -297,28 +333,21 @@ instalar_plugins() {
     cp -a "$AS_REPO/plugins/quizaccess_aulasegura" "$pub/mod/quiz/accessrule/aulasegura"
 }
 
-permisos_codigo() {
-    chown -R root:"$AS_USUARIO_WEB" "$AS_MOODLE"
-    find "$AS_MOODLE" -type d -exec chmod 0750 {} +
-    find "$AS_MOODLE" -type f -exec chmod 0640 {} +
-    find "$AS_MOODLE" -name '*.sh' -type f -exec chmod 0750 {} +
-    [[ -f "$AS_MOODLE/config.php" ]] && chmod 0440 "$AS_MOODLE/config.php"
-    return 0
-}
 
 datos_y_config() {
     titulo "Datos y config.php"
     install -d -m 2770 -o "$AS_USUARIO_WEB" -g "$AS_USUARIO_WEB" "$AS_DATOS"
     permisos_registros
+    sello_asegurar
     local clave_act
     clave_act="$(clave_aleatoria 32 alfanumerica)"
     (umask 077; sed -e "s|@BD_NOMBRE@|$BD_NOMBRE|" -e "s|@BD_USUARIO@|$BD_USUARIO|" -e "s|@BD_CLAVE@|$BD_CLAVE|" -e "s|@BD_PUERTO@|$BD_PUERTO|" \
         -e "s|@FQDN@|$FQDN|" -e "s|@DATOS@|$AS_DATOS|" -e "s|@CLAVE_ACTUALIZACION@|$clave_act|" \
-        "$DIR_REPO/sistema/plantillas/config.php" > "$AS_MOODLE/config.php")
+        "$AS_REPO/sistema/plantillas/config.php" > "$AS_MOODLE/config.php")
     chown root:"$AS_USUARIO_WEB" "$AS_MOODLE/config.php"
     chmod 0440 "$AS_MOODLE/config.php"
     conf_poner CLAVE_ACTUALIZACION "$clave_act" "$AS_SECRETOS"
-    install -m 0644 "$DIR_REPO/sistema/plantillas/php-cli.ini" "/etc/php/$AS_PHPV/cli/conf.d/90-aulasegura.ini"
+    install -m 0644 "$AS_REPO/sistema/plantillas/php-cli.ini" "/etc/php/$AS_PHPV/cli/conf.d/90-aulasegura.ini"
     ok "config.php creado (sólo lectura para el servidor web)"
 }
 
@@ -327,17 +356,17 @@ idioma() {
     [[ "$lang" == "en" ]] && return 0
     idioma_valido "$lang"
     local destino="$AS_DATOS/lang"
-    install -d -m 2770 -o "$AS_USUARIO_WEB" -g "$AS_USUARIO_WEB" "$destino"
+    sudo -u "$AS_USUARIO_WEB" mkdir -p "$destino"
     local zip
     zip="$(mktemp --suffix=.zip)"
     if [[ -n "$FUENTES" && -f "$FUENTES/idioma/$lang.zip" ]]; then
         cp "$FUENTES/idioma/$lang.zip" "$zip"
-    elif ! curl -fsSL --proto '=https' --max-time 120 -o "$zip" "https://download.moodle.org/download.php/direct/langpack/5.3/$lang.zip"; then
+    elif ! idioma_descargar "$lang" "$zip"; then
         rm -f "$zip"
         aviso "No se pudo descargar el paquete de idioma «$lang»; se instala uno mínimo (Moodle mostrará parte en inglés)."
         aviso "Cuando haya conexión: Administración del sitio > Idioma > Paquetes de idioma, o «aulasegura idioma $lang»."
-        install -d -m 2770 -o "$AS_USUARIO_WEB" -g "$AS_USUARIO_WEB" "$destino/$lang"
-        cat > "$destino/$lang/langconfig.php" <<EOF
+        sudo -u "$AS_USUARIO_WEB" mkdir -p "$destino/$lang"
+        sudo -u "$AS_USUARIO_WEB" tee "$destino/$lang/langconfig.php" >/dev/null <<EOF
 <?php
 \$string['thislanguage'] = 'Español - Internacional';
 \$string['thislanguageint'] = 'Spanish - International';
@@ -348,7 +377,6 @@ idioma() {
 \$string['strftimedatefullshort'] = '%d/%m/%Y';
 \$string['strftimedatetimeshort'] = '%d/%m/%Y, %H:%M';
 EOF
-        chown -R "$AS_USUARIO_WEB:$AS_USUARIO_WEB" "$destino"
         return 0
     fi
     idioma_desde_zip "$zip" "$lang" || { rm -f "$zip"; error "El paquete de idioma «$lang» no es válido."; }
@@ -379,21 +407,10 @@ instalar_moodle() {
 
 web() {
     titulo "Servidor web"
-    local hijos
-    hijos=$(( $(awk '/MemTotal/ {print int($2/1024)}' /proc/meminfo) / 120 ))
-    (( hijos < 8 )) && hijos=8
-    (( hijos > 60 )) && hijos=60
-    sed -e "s|@HIJOS@|$hijos|" -e "s|@SUBIDA@|${SUBIDA_MB:-1024}|g" \
-        "$DIR_REPO/sistema/plantillas/php-fpm.conf" > "/etc/php/$AS_PHPV/fpm/pool.d/aulasegura.conf"
-    rm -f "/etc/php/$AS_PHPV/fpm/pool.d/www.conf"
-    sed -e "s|@FQDN@|$FQDN|g" -e "s|@MOODLE@|$AS_MOODLE|g" -e "s|@TLS@|$AS_TLS|g" -e "s|@DATOS@|$AS_DATOS|g" \
-        -e "s|@SUBIDA@|$(( ${SUBIDA_MB:-1024} + 16 ))|g" \
-        "$DIR_REPO/sistema/plantillas/nginx.conf" > /etc/nginx/sites-available/aulasegura
-    install -m 0644 "$DIR_REPO/sistema/plantillas/nginx-php.conf" /etc/nginx/snippets/aulasegura-php.conf
-    if [[ ! -s /proc/net/if_inet6 ]]; then
-        sed -i '/listen \[::\]/d' /etc/nginx/sites-available/aulasegura
-    fi
-    ln -sf /etc/nginx/sites-available/aulasegura /etc/nginx/sites-enabled/aulasegura
+    touch "$AS_LOG/auditoria.log"
+    chown syslog:adm "$AS_LOG/auditoria.log" 2>/dev/null || true
+    chmod 0640 "$AS_LOG/auditoria.log"
+    plantillas_aplicar
     rm -f /etc/nginx/sites-enabled/default
     sed -i 's/^\s*#\?\s*server_tokens .*/\tserver_tokens off;/' /etc/nginx/nginx.conf
     nginx -t >/dev/null 2>&1 || { nginx -t; error "Configuración de nginx no válida."; }
@@ -406,35 +423,15 @@ web() {
 
 tareas() {
     titulo "Tareas programadas, copias y auditoría"
-    install -m 0750 "$DIR_REPO/sistema/aulasegura" /usr/local/sbin/aulasegura
+    install -m 0750 "$AS_REPO/sistema/aulasegura" /usr/local/sbin/aulasegura
     install -d -m 0755 "$AS_RAIZ/lib"
-    install -m 0644 "$DIR_REPO/sistema/comun.sh" "$AS_RAIZ/lib/comun.sh"
+    install -m 0644 "$AS_REPO/sistema/comun.sh" "$AS_RAIZ/lib/comun.sh"
     install -d -m 0750 "${COPIAS_DIR:-/var/backups/aulasegura}"
-    local u cron="$AS_MOODLE/admin/cli/cron.php"
-    [[ -f "$cron" ]] || cron="$AS_MOODLE/public/admin/cli/cron.php"
-    for u in aulasegura-cron.service aulasegura-cron.timer aulasegura-copia.service aulasegura-copia.timer; do
-        sed -e "s|@CRON@|$cron|g" "$DIR_REPO/sistema/plantillas/$u" > "/etc/systemd/system/$u"
-    done
-    local remoto=""
-    if [[ -n "${SYSLOG_REMOTO:-}" ]]; then
-        remoto="local5.*    action(type=\"omfwd\" target=\"${SYSLOG_REMOTO%:*}\" port=\"${SYSLOG_REMOTO##*:}\" protocol=\"tcp\" queue.type=\"LinkedList\" queue.filename=\"aulasegura_fwd\" queue.saveOnShutdown=\"on\" action.resumeRetryCount=\"-1\")"
-    fi
-    sed -e "s|@REMOTO@|$remoto|" "$DIR_REPO/sistema/plantillas/rsyslog.conf" > /etc/rsyslog.d/30-aulasegura.conf
-    touch "$AS_LOG/auditoria.log"
-    chown syslog:adm "$AS_LOG/auditoria.log" 2>/dev/null || true
-    chmod 0640 "$AS_LOG/auditoria.log"
-    permisos_registros
-    sed -e "s|@RETENCION@|${REGISTROS_DIAS:-730}|g" "$DIR_REPO/sistema/plantillas/logrotate.conf" > /etc/logrotate.d/aulasegura
     servicio restart rsyslog || aviso "No se pudo reiniciar rsyslog."
     if con_systemd; then
-        systemctl daemon-reload
         systemctl enable --now aulasegura-cron.timer aulasegura-copia.timer >/dev/null 2>&1
         ok "Cron cada minuto y copia diaria (02:40) con systemd"
-        if command -v auditctl >/dev/null; then
-            sed -e "s|@MOODLE@|$AS_MOODLE|g" "$DIR_REPO/sistema/plantillas/auditd.rules" > /etc/audit/rules.d/aulasegura.rules
-            augenrules --load >/dev/null 2>&1 || aviso "No se pudieron cargar las reglas de auditd."
-            ok "auditd vigila configuración, código y registros"
-        fi
+        command -v auditctl >/dev/null && ok "auditd vigila configuración, código, sistema y ejecuciones del servidor web"
         systemctl enable --now fail2ban >/dev/null 2>&1 || true
         systemctl enable --now chrony >/dev/null 2>&1 || true
     else
@@ -446,7 +443,14 @@ tareas() {
         servicio enable clamav-freshclam || true
         servicio start clamav-freshclam || true
         servicio enable clamav-daemon || true
-        servicio start clamav-daemon || aviso "clamav-daemon no arrancó (necesita firmas)."
+        antivirus_ajustar
+        servicio restart clamav-daemon || aviso "clamav-daemon no arrancó (necesita firmas)."
+        local espera
+        for espera in $(seq 1 60); do
+            [[ -S /var/run/clamav/clamd.ctl ]] && break
+            sleep 1
+        done
+        as_cli configurar.php >/dev/null || aviso "No se pudo volver a aplicar la configuración tras arrancar ClamAV."
     fi
     ok "Auditoría en $AS_LOG/auditoria.log (retención ${REGISTROS_DIAS:-730} días)${SYSLOG_REMOTO:+ y reenvío a $SYSLOG_REMOTO}"
 }
@@ -461,7 +465,7 @@ cortafuegos() {
     ssh_puerto="${ssh_puerto:-22}"
     ufw default deny incoming >/dev/null
     ufw default allow outgoing >/dev/null
-    ufw allow "$ssh_puerto/tcp" comment 'SSH' >/dev/null
+    ufw limit "$ssh_puerto/tcp" comment 'SSH' >/dev/null
     ufw allow 80/tcp comment 'HTTP (redirige a HTTPS)' >/dev/null
     ufw allow 443/tcp comment 'HTTPS' >/dev/null
     ufw --force enable >/dev/null

@@ -83,6 +83,9 @@ class conversor {
             return null;
         }
         $nombre = clean_filename(basename($ruta));
+        if (isset($this->usados[$nombre]) && $this->usados[$nombre] !== $ruta) {
+            $nombre = substr(sha1($ruta), 0, 8) . '-' . $nombre;
+        }
         $this->usados[$nombre] = $ruta;
         return $nombre;
     }
@@ -91,11 +94,15 @@ class conversor {
         $cabecera = $titulo !== '' ? '<p class="font-weight-bold fw-bold mb-1">' . s($titulo) . '</p>' : '';
         if (preg_match('#^https?://#i', $ref)) {
             $url = s($ref);
-            if (!preg_match('#^https://#i', $ref) || preg_match('#(youtube\.com|youtu\.be|vimeo\.com)#i', $ref)) {
+            $host = \core_text::strtolower((string) parse_url($ref, PHP_URL_HOST));
+            $incrustable = preg_match('#^https://#i', $ref)
+                && preg_match('/(^|\.)(sharepoint\.com|microsoftstream\.com)$/', $host);
+            if (!$incrustable) {
                 return '<div class="aulasegura-video mb-3">' . $cabecera . '<a href="' . $url . '">' . $url . '</a></div>';
             }
             return '<div class="aulasegura-video mb-3">' . $cabecera
                 . '<div class="ratio ratio-16x9"><iframe src="' . $url . '" allowfullscreen loading="lazy" '
+                . 'sandbox="allow-scripts allow-same-origin allow-presentation allow-popups" '
                 . 'referrerpolicy="strict-origin-when-cross-origin" title="' . s($titulo ?: 'video') . '"></iframe></div></div>';
         }
         $nombre = $this->registrar($ref);
