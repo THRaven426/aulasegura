@@ -18,6 +18,7 @@ $cursos = informe::cursos_obligatorios();
 
 if ($exportar !== '' && in_array($exportar, ['csv', 'excel', 'ods'], true)) {
     require_sesskey();
+    vista::auditar('usuarios', $exportar);
     $columnas = ['nombre' => get_string('nombre', 'local_aulasegura'), 'email' => 'Email',
         'departamento' => get_string('departamento', 'local_aulasegura'), 'pendientes' => get_string('pendientes', 'local_aulasegura')];
     foreach ($cursos as $cfg) {
@@ -27,7 +28,8 @@ if ($exportar !== '' && in_array($exportar, ['csv', 'excel', 'ods'], true)) {
     $filas = informe::usuarios($texto, $departamento, $filtro);
     $datos = [];
     foreach ($filas as $f) {
-        $d = ['nombre' => fullname($f->usuario), 'email' => $f->usuario->email, 'departamento' => $f->usuario->department,
+        $d = ['nombre' => vista::celda(fullname($f->usuario)), 'email' => vista::celda($f->usuario->email),
+            'departamento' => vista::celda($f->usuario->department),
             'pendientes' => $f->pendientes];
         foreach ($cursos as $cfg) {
             $e = $f->cursos[$cfg->courseid];
@@ -40,6 +42,7 @@ if ($exportar !== '' && in_array($exportar, ['csv', 'excel', 'ods'], true)) {
     die();
 }
 
+vista::auditar('usuarios');
 $total = 0;
 $filas = informe::usuarios($texto, $departamento, $filtro, $pagina * $porpagina, $porpagina, $total);
 
@@ -47,7 +50,7 @@ echo $OUTPUT->header();
 echo vista::pestanas('usuarios');
 
 echo html_writer::start_tag('form', ['method' => 'get', 'class' => 'row g-2 mb-3 align-items-end']);
-echo html_writer::div(html_writer::empty_tag('input', ['type' => 'search', 'name' => 'q', 'value' => s($texto),
+echo html_writer::div(html_writer::empty_tag('input', ['type' => 'search', 'name' => 'q', 'value' => $texto,
     'class' => 'form-control', 'placeholder' => get_string('buscar', 'local_aulasegura')]), 'col-md-4');
 echo html_writer::div(html_writer::select(informe::departamentos(), 'dep', $departamento,
     ['' => get_string('todoslosdepartamentos', 'local_aulasegura')], ['class' => 'form-select custom-select']), 'col-md-3');

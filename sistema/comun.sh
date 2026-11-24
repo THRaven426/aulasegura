@@ -200,22 +200,56 @@ tls_instalar() {
     mv "$AS_TLS/clave.pem.nuevo" "$AS_TLS/clave.pem"
 }
 
+permisos_registros() {
+    install -d -m 0751 -o root -g adm "$AS_LOG"
+    chown root:adm "$AS_LOG"
+    chmod 0751 "$AS_LOG"
+    install -d -m 0750 -o "$AS_USUARIO_WEB" -g adm "$AS_LOG/php"
+    if [[ -f "$AS_LOG/php-error.log" && ! -e "$AS_LOG/php/php-error.log" ]]; then
+        mv "$AS_LOG/php-error.log" "$AS_LOG/php/php-error.log"
+        chown "$AS_USUARIO_WEB":adm "$AS_LOG/php/php-error.log"
+    fi
+}
+
+idioma_valido() {
+    [[ "$1" =~ ^[a-z]{2,3}(_[a-z]+)?$ ]] || error "Código de idioma no válido: $1"
+}
+
+idioma_desde_zip() {
+    local zip="$1" lang="$2" stage
+    idioma_valido "$lang"
+    stage="$(mktemp -d)"
+    unzip -qo "$zip" -d "$stage" || { rm -rf "$stage"; return 1; }
+    [[ -d "$stage/$lang" ]] || { rm -rf "$stage"; return 1; }
+    install -d -m 2770 -o "$AS_USUARIO_WEB" -g "$AS_USUARIO_WEB" "$AS_DATOS/lang"
+    rm -rf "$AS_DATOS/lang/$lang"
+    cp -r "$stage/$lang" "$AS_DATOS/lang/$lang"
+    chown -R "$AS_USUARIO_WEB:$AS_USUARIO_WEB" "$AS_DATOS/lang/$lang"
+    rm -rf "$stage"
+}
+
 tls_desde_pfx() {
     local pfx="$1" destino="$3"
-    export AS_PFX_CLAVE="$2"
     install -d -m 0700 "$destino"
-    openssl pkcs12 -in "$pfx" -passin env:AS_PFX_CLAVE -nokeys -clcerts -out "$destino/cert.pem" 2>/dev/null \
-        || openssl pkcs12 -legacy -in "$pfx" -passin env:AS_PFX_CLAVE -nokeys -clcerts -out "$destino/cert.pem" 2>/dev/null \
-        || { unset AS_PFX_CLAVE; return 1; }
-    openssl pkcs12 -in "$pfx" -passin env:AS_PFX_CLAVE -nocerts -nodes -out "$destino/clave-pfx.pem" 2>/dev/null \
-        || openssl pkcs12 -legacy -in "$pfx" -passin env:AS_PFX_CLAVE -nocerts -nodes -out "$destino/clave-pfx.pem" 2>/dev/null \
-        || { unset AS_PFX_CLAVE; return 1; }
-    openssl pkcs12 -in "$pfx" -passin env:AS_PFX_CLAVE -nokeys -cacerts -out "$destino/cadena.pem" 2>/dev/null \
-        || openssl pkcs12 -legacy -in "$pfx" -passin env:AS_PFX_CLAVE -nokeys -cacerts -out "$destino/cadena.pem" 2>/dev/null \
-        || true
+    export AS_PFX_CLAVE="$2"
+    local r=0
+    {
+        openssl pkcs12 -in "$pfx" -passin env:AS_PFX_CLAVE -nokeys -clcerts -out "$destino/cert.pem" 2>/dev/null \
+            || openssl pkcs12 -legacy -in "$pfx" -passin env:AS_PFX_CLAVE -nokeys -clcerts -out "$destino/cert.pem" 2>/dev/null
+    } && {
+        (umask 077
+        openssl pkcs12 -in "$pfx" -passin env:AS_PFX_CLAVE -nocerts -nodes -out "$destino/clave.pfx.pem" 2>/dev/null \
+            || openssl pkcs12 -legacy -in "$pfx" -passin env:AS_PFX_CLAVE -nocerts -nodes -out "$destino/clave.pfx.pem" 2>/dev/null)
+    } || r=1
+    if (( r == 0 )); then
+        openssl pkcs12 -in "$pfx" -passin env:AS_PFX_CLAVE -nokeys -cacerts -out "$destino/cadena.pem" 2>/dev/null \
+            || openssl pkcs12 -legacy -in "$pfx" -passin env:AS_PFX_CLAVE -nokeys -cacerts -out "$destino/cadena.pem" 2>/dev/null \
+            || true
+        (umask 077; openssl pkey -in "$destino/clave.pfx.pem" -out "$destino/clave.pem" 2>/dev/null) || r=1
+        rm -f "$destino/clave.pfx.pem"
+    fi
     unset AS_PFX_CLAVE
-    openssl pkey -in "$destino/clave-pfx.pem" -out "$destino/clave.pem" 2>/dev/null || return 1
-    rm -f "$destino/clave-pfx.pem"
+    (( r == 0 )) || return 1
     chmod 0600 "$destino"/*.pem
     return 0
 }
@@ -247,7 +281,10 @@ tls_asistente() {
                 preguntar cert "Ruta del certificado (PEM)"
                 preguntar clave "Ruta de la clave privada (PEM, sin contraseña)"
                 preguntar cadena "Ruta de la cadena/intermedios (vacío si el certificado ya la incluye)" ""
-                [[ -r "$cert" && -r "$clave" ]] || { aviso "No se pueden leer los ficheros."; AS_TLS_OPCION=""; AS_TLS_CERT=""; AS_TLS_CLAVE=""; continue; }
+                if [[ ! -r "$cert" || ! -r "$clave" ]]; then
+                    [[ "${AS_NO_INTERACTIVO:-0}" == "1" ]] && error "No se pueden leer $cert o $clave."
+                    aviso "No se pueden leer los ficheros."; AS_TLS_OPCION=""; AS_TLS_CERT=""; AS_TLS_CLAVE=""; continue
+                fi
                 r=0; tls_validar "$cert" "$clave" "$fqdn" "$cadena" || r=$?
                 if (( r == 1 )) || { (( r == 2 )) && ! preguntar_si "¿Continuar sin cadena completa?" n; }; then
                     AS_TLS_OPCION=""; AS_TLS_CERT=""; AS_TLS_CLAVE=""; AS_TLS_CADENA=""
@@ -286,7 +323,9 @@ tls_asistente() {
                 AS_TLS_TIPO="autofirmado"
                 return 0
                 ;;
-            *) AS_TLS_OPCION="" ;;
+            *)
+                [[ "${AS_NO_INTERACTIVO:-0}" == "1" ]] && error "AS_TLS_OPCION no válida: $opcion (1, 2 o 3)."
+                AS_TLS_OPCION="" ;;
         esac
     done
 }

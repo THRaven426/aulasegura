@@ -25,7 +25,11 @@ class observador {
         if ($userid <= 0 || !curso::por_curso($courseid)) {
             return;
         }
-        certificado::emitir($userid, $courseid);
+        try {
+            certificado::emitir($userid, $courseid);
+        } catch (\Throwable $e) {
+            debugging('local_aulasegura: ' . $e->getMessage(), DEBUG_DEVELOPER);
+        }
     }
 
     public static function curso_eliminado(\core\event\course_deleted $evento): void {
