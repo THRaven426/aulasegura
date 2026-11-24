@@ -14,6 +14,7 @@ $CFG->noemailever = true;
 require_once($CFG->dirroot . '/enrol/manual/locallib.php');
 require_once($CFG->dirroot . '/mod/quiz/locallib.php');
 require_once($CFG->libdir . '/completionlib.php');
+require_once($CFG->dirroot . '/completion/completion_completion.php');
 require_once($CFG->dirroot . '/user/lib.php');
 require_once($CFG->dirroot . '/user/profile/lib.php');
 
@@ -129,6 +130,11 @@ $completar = function($user, $cfg, bool $aprobar) use ($DB, $ok) {
 echo "Usuario B suspende la evaluación de VPN: " . $completar($ub, $vpn, false) . "\n";
 $ok(progreso::estado($ub->id, $vpn)['estado'] === progreso::ENCURSO, 'usuario B queda en curso tras suspender');
 $ok(!certificado::vigente($ub->id, $vpn->codigo), 'usuario B sin certificado');
+$ccb = new completion_completion(['userid' => $ub->id, 'course' => $vpn->courseid]);
+$ccb->mark_complete();
+$ok(!certificado::vigente($ub->id, $vpn->codigo), 'marcar el curso como completado sin aprobar no emite certificado');
+$DB->delete_records('course_completions', ['userid' => $ub->id, 'course' => $vpn->courseid]);
+\cache::make('core', 'coursecompletion')->purge();
 
 echo "Usuario A aprueba VPN: " . $completar($ua, $vpn, true) . "\n";
 $e = progreso::estado($ua->id, $vpn);
@@ -160,6 +166,15 @@ $n = notificador::enviar($cert, ['responsable@ejemplo.invalid'], 'Prueba de acep
 \core\session\manager::set_user(get_admin());
 $ok($n === 1, 'notificación enviada a responsable');
 $ok($DB->count_records('local_aulasegura_notif', ['certid' => $cert->id]) === 1, 'notificación registrada');
+$repetida = false;
+try {
+    \core\session\manager::set_user(core_user::get_user($ua->id));
+    notificador::enviar($cert, ['responsable@ejemplo.invalid'], 'Otra vez.');
+} catch (moodle_exception $ex) {
+    $repetida = $ex->errorcode === 'notificacionreciente';
+}
+\core\session\manager::set_user(get_admin());
+$ok($repetida, 'no permite reenviar la notificación de inmediato');
 
 $ok(count(curso::destinatarios('Sistemas <sistemas@ejemplo.invalid>; malo; Seguridad <seguridad@ejemplo.invalid>')) === 2, 'destinatarios válidos filtrados');
 
@@ -167,6 +182,11 @@ $DB->set_field('local_aulasegura_cert', 'fechacaducidad', time() - 10, ['id' => 
 $c2 = certificado::por_id($cert->id);
 $ok(!certificado::integro($c2), 'alterar la caducidad en BD rompe la firma');
 $DB->set_field('local_aulasegura_cert', 'fechacaducidad', $cert->fechacaducidad, ['id' => $cert->id]);
+$DB->set_field('local_aulasegura_cert', 'estado', certificado::REVOCADO, ['id' => $cert->id]);
+$ok(!certificado::integro(certificado::por_id($cert->id)), 'alterar el estado en BD rompe la firma');
+$DB->set_field('local_aulasegura_cert', 'estado', certificado::VALIDO, ['id' => $cert->id]);
+$ok(certificado::integro(certificado::por_id($cert->id)), 'restaurar el estado recupera la firma');
+$ok(\local_aulasegura\vista::iniciales('María José García López') === 'M. J. G. L.', 'verificación pública muestra sólo iniciales');
 
 $luego = $DB->get_record('local_aulasegura_cert', ['id' => $cert->id]);
 $luego->fechacaducidad = time() - 10;
@@ -187,6 +207,8 @@ $ok(count(certificado::del_usuario($ua->id)) === 2, 'historial conserva el certi
 
 certificado::revocar($nuevo->id, 'Prueba de revocación del certificado');
 $ok(certificado::por_id($nuevo->id)->estado === certificado::REVOCADO, 'revocación');
+$ok(certificado::integro(certificado::por_id($nuevo->id)), 'el certificado revocado conserva un sello válido');
+$ok(certificado::integro(certificado::por_id($cert->id)), 'el certificado caducado y sustituido conserva un sello válido');
 $ok(progreso::estado($ua->id, $vpn)['estado'] === progreso::REVOCADO, 'estado revocado');
 progreso::comprobar_finalizacion($ua->id, $vpn->courseid);
 $ok(certificado::vigente($ua->id, $vpn->codigo) === null, 'un certificado revocado no se reemite sin repetir el curso');

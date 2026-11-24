@@ -42,7 +42,21 @@ $comprobar('mp.s.2', 'Servicios web y app móvil desactivados', empty($CFG->enab
 $comprobar('mp.s.2', 'Sin incrustación en marcos de terceros', empty($CFG->allowframembedding));
 $comprobar('op.exp.2', 'Cron sólo por línea de órdenes', !empty($CFG->cronclionly));
 $comprobar('op.exp.2', 'Rutas ejecutables bloqueadas desde la web (preventexecpath)', !empty($CFG->preventexecpath));
-$comprobar('mp.com.3', 'Clave de sellado de certificados generada', strlen((string) get_config('local_aulasegura', 'secreto')) >= 64);
+$smtp = (string) $CFG->smtphosts;
+$comprobar('mp.com.2', 'Correo saliente cifrado (TLS)', $smtp === '' || in_array((string) $CFG->smtpsecure, ['tls', 'ssl'], true)
+    || preg_match('/^(localhost|127\.0\.0\.1)(:\d+)?$/', $smtp), $smtp ?: 'sin SMTP');
+$ficheroclave = \local_aulasegura\certificado::fichero_clave();
+$permisos = is_file($ficheroclave) ? fileperms($ficheroclave) & 0777 : 0;
+$comprobar('mp.com.3', 'Clave de sellado de certificados fuera de la base de datos y protegida',
+    is_readable($ficheroclave) && ($permisos & 0007) === 0 && ($permisos & 0222) === 0
+    && get_config('local_aulasegura', 'secreto') === false, $ficheroclave . ' ' . decoct($permisos));
+$alterados = 0;
+$rs = $DB->get_recordset('local_aulasegura_cert');
+foreach ($rs as $cert) {
+    $alterados += \local_aulasegura\certificado::integro($cert) ? 0 : 1;
+}
+$rs->close();
+$comprobar('mp.info.4', 'Todos los certificados conservan su sello', $alterados === 0, $alterados . ' alterados');
 $ultimo = (int) get_config('tool_task', 'lastcronstart');
 $comprobar('op.exp.2', 'Cron ejecutado en los últimos 10 minutos', $ultimo > time() - 600, $ultimo ? date('c', $ultimo) : 'nunca');
 $debug = (int) $CFG->debug;

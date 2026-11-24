@@ -65,8 +65,10 @@ class curso extends \moodleform {
         if ((int) $data['notaminima'] < 50 || (int) $data['notaminima'] > 100) {
             $e['notaminima'] = get_string('imp_nota', 'local_aulasegura');
         }
-        if ((int) $data['validez'] < 0) {
+        if ((int) $data['validez'] < 0 || (int) $data['validez'] > 120) {
             $e['validez'] = get_string('imp_validez', 'local_aulasegura');
+        } else if ((int) $data['validez'] > 0 && empty($data['repetible'])) {
+            $e['repetible'] = get_string('imp_validezrepetible', 'local_aulasegura');
         }
         if ((int) $data['version'] < 1) {
             $e['version'] = get_string('imp_version', 'local_aulasegura');

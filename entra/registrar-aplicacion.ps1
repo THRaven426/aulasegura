@@ -6,7 +6,9 @@ param(
     [Parameter(Mandatory)] [string] $Fqdn,
     [string] $NombreAplicacion = "Aula Segura - Formación",
     [int] $MesesSecreto = 12,
-    [string] $GrupoUsuarios = "",
+    [Parameter(Mandatory)] [string] $GrupoUsuarios,
+    [string] $AppId = "",
+    [switch] $ConservarSecretosAnteriores,
     [string] $GrupoAdministradores = "",
     [ValidateSet("enabledForReportingButNotEnforced", "enabled", "disabled")]
     [string] $EstadoDirectivas = "enabledForReportingButNotEnforced",
@@ -15,6 +17,8 @@ param(
 )
 
 $ErrorActionPreference = "Stop"
+
+function Escapar-OData([string] $texto) { $texto -replace "'", "''" }
 
 Connect-MgGraph -Scopes "Application.ReadWrite.All", "AppRoleAssignment.ReadWrite.All", "Policy.ReadWrite.ConditionalAccess", "Policy.Read.All", "Group.Read.All", "DelegatedPermissionGrant.ReadWrite.All" -NoWelcome
 $contexto = Get-MgContext
@@ -26,7 +30,7 @@ function Rol-Delegado([string] $valor) { ($graph.Oauth2PermissionScopes | Where-
 function Rol-Aplicacion([string] $valor) { ($graph.AppRoles | Where-Object Value -eq $valor).Id }
 
 $delegados = @("openid", "profile", "email", "offline_access", "User.Read")
-$aplicacion = @("User.Read.All", "Directory.Read.All")
+$aplicacion = @("User.Read.All")
 
 $acceso = @{
     ResourceAppId  = $graphId
@@ -37,7 +41,14 @@ $acceso = @{
 }
 
 $redireccion = "https://$Fqdn/auth/oidc/"
-$app = Get-MgApplication -Filter "displayName eq '$NombreAplicacion'" | Select-Object -First 1
+if ($AppId) {
+    $app = Get-MgApplication -Filter "appId eq '$(Escapar-OData $AppId)'" | Select-Object -First 1
+    if (-not $app) { throw "No existe ninguna aplicación con AppId $AppId" }
+} else {
+    $apps = @(Get-MgApplication -Filter "displayName eq '$(Escapar-OData $NombreAplicacion)'")
+    if ($apps.Count -gt 1) { throw "Hay varias aplicaciones llamadas «$NombreAplicacion»: indica -AppId." }
+    $app = $apps | Select-Object -First 1
+}
 if (-not $app) {
     $app = New-MgApplication -DisplayName $NombreAplicacion -SignInAudience "AzureADMyOrg" `
         -Web @{ RedirectUris = @($redireccion); LogoutUrl = "https://$Fqdn/auth/oidc/logout.php"; ImplicitGrantSettings = @{ EnableIdTokenIssuance = $false; EnableAccessTokenIssuance = $false } } `
@@ -51,17 +62,22 @@ if (-not $app) {
 
 $sp = Get-MgServicePrincipal -Filter "appId eq '$($app.AppId)'"
 if (-not $sp) {
-    $sp = New-MgServicePrincipal -AppId $app.AppId -AppRoleAssignmentRequired:([bool]$GrupoUsuarios)
+    $sp = New-MgServicePrincipal -AppId $app.AppId -AppRoleAssignmentRequired:$true
 }
-if ($GrupoUsuarios) {
-    Update-MgServicePrincipal -ServicePrincipalId $sp.Id -AppRoleAssignmentRequired:$true
-    $g = Get-MgGroup -Filter "displayName eq '$GrupoUsuarios'" | Select-Object -First 1
-    if (-not $g) { throw "No existe el grupo $GrupoUsuarios" }
-    $ya = Get-MgServicePrincipalAppRoleAssignedTo -ServicePrincipalId $sp.Id -All | Where-Object PrincipalId -eq $g.Id
-    if (-not $ya) {
-        New-MgServicePrincipalAppRoleAssignedTo -ServicePrincipalId $sp.Id -PrincipalId $g.Id -ResourceId $sp.Id -AppRoleId ([Guid]::Empty) | Out-Null
-    }
-    Write-Host "Sólo el grupo «$GrupoUsuarios» puede iniciar sesión en la aplicación."
+Update-MgServicePrincipal -ServicePrincipalId $sp.Id -AppRoleAssignmentRequired:$true
+$g = Get-MgGroup -Filter "displayName eq '$(Escapar-OData $GrupoUsuarios)'" | Select-Object -First 1
+if (-not $g) { throw "No existe el grupo $GrupoUsuarios" }
+$ya = Get-MgServicePrincipalAppRoleAssignedTo -ServicePrincipalId $sp.Id -All | Where-Object PrincipalId -eq $g.Id
+if (-not $ya) {
+    New-MgServicePrincipalAppRoleAssignedTo -ServicePrincipalId $sp.Id -PrincipalId $g.Id -ResourceId $sp.Id -AppRoleId ([Guid]::Empty) | Out-Null
+}
+Write-Host "Sólo los miembros del grupo «$GrupoUsuarios» pueden iniciar sesión (los invitados quedan fuera salvo que estén en él)."
+
+$sobrantes = Get-MgServicePrincipalAppRoleAssignment -ServicePrincipalId $sp.Id -All |
+    Where-Object { $_.ResourceId -eq $graph.Id -and ($aplicacion | ForEach-Object { Rol-Aplicacion $_ }) -notcontains $_.AppRoleId }
+foreach ($s in $sobrantes) {
+    Remove-MgServicePrincipalAppRoleAssignment -ServicePrincipalId $sp.Id -AppRoleAssignmentId $s.Id
+    Write-Host "Retirado permiso de aplicación sobrante de Graph: $(($graph.AppRoles | Where-Object Id -eq $s.AppRoleId).Value)"
 }
 
 foreach ($valor in $aplicacion) {
@@ -79,6 +95,19 @@ Write-Host "Consentimiento de administrador concedido (delegados: $($delegados -
 
 $fin = (Get-Date).AddMonths($MesesSecreto)
 $secreto = Add-MgApplicationPassword -ApplicationId $app.Id -PasswordCredential @{ DisplayName = "aulasegura-$(Get-Date -Format yyyyMMdd)"; EndDateTime = $fin }
+$anteriores = @((Get-MgApplication -ApplicationId $app.Id).PasswordCredentials | Where-Object { $_.KeyId -ne $secreto.KeyId })
+if ($ConservarSecretosAnteriores) {
+    if ($anteriores.Count -gt 0) {
+        Write-Host "Se conservan $($anteriores.Count) secretos anteriores. Cuando hayas ejecutado «aulasegura entra», vuelve a lanzar el script sin -ConservarSecretosAnteriores para retirarlos."
+    }
+} else {
+    foreach ($p in $anteriores) {
+        Remove-MgApplicationPassword -ApplicationId $app.Id -KeyId $p.KeyId
+    }
+    if ($anteriores.Count -gt 0) {
+        Write-Host "Retirados $($anteriores.Count) secretos anteriores: el inicio de sesión no funcionará hasta que ejecutes «aulasegura entra» con el nuevo."
+    }
+}
 
 function Directiva([string] $nombre, [hashtable] $usuarios, [int] $horas) {
     $existente = Get-MgIdentityConditionalAccessPolicy -All | Where-Object DisplayName -eq $nombre
@@ -101,10 +130,14 @@ function Directiva([string] $nombre, [hashtable] $usuarios, [int] $horas) {
     Write-Host "Directiva de acceso condicional «$nombre» ($EstadoDirectivas): MFA y reautenticación cada $horas h."
 }
 
-$usuarios = @{ IncludeUsers = @("All") }
+$usuarios = @{ IncludeGroups = @($g.Id) }
 if ($GrupoAdministradores) {
-    $ga = Get-MgGroup -Filter "displayName eq '$GrupoAdministradores'" | Select-Object -First 1
+    $ga = Get-MgGroup -Filter "displayName eq '$(Escapar-OData $GrupoAdministradores)'" | Select-Object -First 1
     if (-not $ga) { throw "No existe el grupo $GrupoAdministradores" }
+    $yaga = Get-MgServicePrincipalAppRoleAssignedTo -ServicePrincipalId $sp.Id -All | Where-Object PrincipalId -eq $ga.Id
+    if (-not $yaga) {
+        New-MgServicePrincipalAppRoleAssignedTo -ServicePrincipalId $sp.Id -PrincipalId $ga.Id -ResourceId $sp.Id -AppRoleId ([Guid]::Empty) | Out-Null
+    }
     $usuarios.ExcludeGroups = @($ga.Id)
     Directiva "Aula Segura - MFA administradores" @{ IncludeGroups = @($ga.Id) } $HorasSesionAdministradores
 }

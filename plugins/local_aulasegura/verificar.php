@@ -39,7 +39,7 @@ if ($codigo !== '') {
         $tabla = new html_table();
         $tabla->attributes['class'] = 'generaltable table-sm';
         $tabla->data = [
-            [get_string('titular', 'local_aulasegura'), s($cert->nombre)],
+            [get_string('titular', 'local_aulasegura'), s(isloggedin() && !isguestuser() ? $cert->nombre : vista::iniciales($cert->nombre))],
             [get_string('curso', 'local_aulasegura'), s($cert->cursotitulo) . ' (v' . (int) $cert->cursoversion . ')'],
             [get_string('emision', 'local_aulasegura'), marca::fecha((int) $cert->fechaemision)],
             [get_string('caducidad', 'local_aulasegura'), (int) $cert->fechacaducidad > 0

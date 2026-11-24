@@ -100,8 +100,33 @@ class progreso {
         return ['estado' => $hechas > 0 ? self::ENCURSO : self::PENDIENTE, 'cert' => $cert, 'porcentaje' => $porcentaje];
     }
 
+    public static function pendientes_de_emitir(): int {
+        global $DB;
+        $sql = "SELECT cc.userid, cc.course
+                  FROM {course_completions} cc
+                  JOIN {local_aulasegura_curso} a ON a.courseid = cc.course AND a.activo = 1
+                  JOIN {user} u ON u.id = cc.userid AND u.deleted = 0
+                 WHERE cc.timecompleted > 0
+                   AND NOT EXISTS (SELECT 1 FROM {local_aulasegura_cert} c
+                                    WHERE c.userid = cc.userid AND c.cursocodigo = a.codigo AND c.fechaemision >= cc.timecompleted)";
+        $n = 0;
+        $rs = $DB->get_recordset_sql($sql);
+        foreach ($rs as $r) {
+            try {
+                if (certificado::emitir((int) $r->userid, (int) $r->course)) {
+                    $n++;
+                }
+            } catch (\Throwable $e) {
+                mtrace('Aula Segura: no se pudo emitir (usuario ' . $r->userid . ', curso ' . $r->course . '): ' . $e->getMessage());
+            }
+        }
+        $rs->close();
+        return $n;
+    }
+
     public static function comprobar_finalizacion(int $userid, int $courseid): void {
-        global $CFG;
+        global $CFG, $DB;
+        require_once($CFG->libdir . '/completionlib.php');
         require_once($CFG->dirroot . '/completion/completion_completion.php');
         $cfg = curso::por_curso($courseid);
         if (!$cfg || empty($cfg->activo)) {
@@ -112,10 +137,14 @@ class progreso {
             return;
         }
         $cc = new \completion_completion(['userid' => $userid, 'course' => $courseid]);
-        if (!$cc->is_complete()) {
-            $cc->mark_complete();
-        } else {
+        if ($cc->is_complete()) {
             certificado::emitir($userid, $courseid);
+            return;
+        }
+        $otroscriterios = $DB->record_exists_select('course_completion_criteria', 'course = ? AND criteriatype <> ?',
+            [$courseid, COMPLETION_CRITERIA_TYPE_ACTIVITY]);
+        if (!$otroscriterios && certificado::nota($userid, $courseid) !== null) {
+            $cc->mark_complete();
         }
     }
 

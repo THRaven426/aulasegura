@@ -177,6 +177,7 @@ set_config('aviso_dias', (int) $v('AVISO_DIAS', '30'), 'local_aulasegura');
 set_config('verificacion_publica', $si('VERIFICACION_PUBLICA') ? 1 : 0, 'local_aulasegura');
 set_config('auditoria_syslog', $si('AUDITORIA_SYSLOG') ? 1 : 0, 'local_aulasegura');
 \local_aulasegura\certificado::secreto();
+unset_config('secreto', 'local_aulasegura');
 
 $paso('Campos de perfil');
 $categoria = $DB->get_record('user_info_category', ['name' => 'Aula Segura']);
@@ -201,20 +202,33 @@ $paso('Rol «Gestor de formación»');
 $rol = $DB->get_record('role', ['shortname' => 'gestorformacion']);
 if (!$rol) {
     $rolid = create_role('Gestor de formación', 'gestorformacion',
-        'Administra cursos, usuarios y certificados de Aula Segura sin ser administrador del sistema.', 'manager');
-    set_role_contextlevels($rolid, [CONTEXT_SYSTEM]);
-    $archetipo = get_default_capabilities('manager');
-    foreach ($archetipo as $cap => $permiso) {
-        assign_capability($cap, $permiso, $rolid, $sistema->id, true);
-    }
+        'Prepara cursos y consulta el estado de la formación y los certificados de Aula Segura. No administra usuarios ni el sistema.',
+        'editingteacher');
 } else {
     $rolid = $rol->id;
+    $DB->set_field('role', 'archetype', 'editingteacher', ['id' => $rolid]);
 }
-foreach (['local/aulasegura:ver', 'local/aulasegura:gestionar', 'local/aulasegura:importar'] as $cap) {
+set_role_contextlevels($rolid, [CONTEXT_SYSTEM]);
+$DB->delete_records('role_capabilities', ['roleid' => $rolid]);
+foreach (get_default_capabilities('editingteacher') as $cap => $permiso) {
+    assign_capability($cap, $permiso, $rolid, $sistema->id, true);
+}
+foreach (['role_allow_assign' => 'roleid', 'role_allow_override' => 'roleid', 'role_allow_switch' => 'roleid'] as $tabla => $campo) {
+    $DB->delete_records($tabla, [$campo => $rolid]);
+}
+foreach (['local/aulasegura:ver', 'local/aulasegura:gestionar', 'local/aulasegura:importar', 'moodle/course:create',
+        'moodle/category:viewcourselist', 'moodle/course:viewhiddencourses', 'moodle/site:viewparticipants',
+        'moodle/user:viewdetails'] as $cap) {
     assign_capability($cap, CAP_ALLOW, $rolid, $sistema->id, true);
 }
-foreach (['moodle/site:config', 'moodle/role:manage', 'moodle/site:configview', 'moodle/user:loginas', 'moodle/site:uploadusers'] as $cap) {
-    assign_capability($cap, CAP_PROHIBIT, $rolid, $sistema->id, true);
+foreach (['moodle/site:config', 'moodle/site:configview', 'moodle/role:manage', 'moodle/role:assign', 'moodle/role:override',
+        'moodle/role:safeoverride', 'moodle/role:switchroles', 'moodle/user:create', 'moodle/user:update', 'moodle/user:delete',
+        'moodle/user:editprofile', 'moodle/user:loginas', 'moodle/site:uploadusers', 'moodle/cohort:manage',
+        'moodle/course:delete', 'moodle/restore:restorecourse', 'moodle/restore:restoreactivity', 'moodle/restore:restoresection',
+        'moodle/restore:uploadfile', 'moodle/course:changecategory'] as $cap) {
+    if (get_capability_info($cap)) {
+        assign_capability($cap, CAP_PROHIBIT, $rolid, $sistema->id, true);
+    }
 }
 $sistema->mark_dirty();
 

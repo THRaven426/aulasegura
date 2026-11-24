@@ -44,6 +44,9 @@ if (is_dir($ruta)) {
     $ficheros = [];
     $it = new RecursiveIteratorIterator(new RecursiveDirectoryIterator(realpath($ruta), FilesystemIterator::SKIP_DOTS));
     foreach ($it as $f) {
+        if ($f->isLink()) {
+            continue;
+        }
         $ficheros[substr($f->getPathname(), strlen(realpath($ruta)) + 1)] = $f->getPathname();
     }
     $packer->archive_to_pathname($ficheros, $zip);

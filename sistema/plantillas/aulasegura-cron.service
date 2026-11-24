@@ -1,12 +1,13 @@
 [Unit]
 Description=Aula Segura - tareas programadas de Moodle
 After=postgresql.service
+OnFailure=aulasegura-aviso@%n.service
 
 [Service]
 Type=oneshot
-User=www-data
-Group=www-data
-ExecStart=/usr/bin/php @CRON@ --keep-alive=0
+User=@USUARIO_WEB@
+Group=@USUARIO_WEB@
+ExecStart=@PHP@ @CRON@ --keep-alive=0
 Nice=5
 NoNewPrivileges=true
 PrivateTmp=true

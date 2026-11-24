@@ -16,6 +16,11 @@ class vista {
         certificado::SUSTITUIDO => 'text-bg-secondary',
     ];
 
+    public static function iniciales(string $nombre): string {
+        $partes = preg_split('/\s+/u', trim($nombre), -1, PREG_SPLIT_NO_EMPTY);
+        return implode(' ', array_map(fn($p) => \core_text::strtoupper(\core_text::substr($p, 0, 1)) . '.', $partes));
+    }
+
     public static function celda($valor): string {
         $valor = (string) $valor;
         return preg_match('/^[=+\-@\t\r]/', $valor) ? "'" . $valor : $valor;
