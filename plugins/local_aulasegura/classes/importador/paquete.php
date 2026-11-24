@@ -8,7 +8,7 @@ class paquete {
 
     const CLAVES = ['codigo', 'titulo', 'categoria', 'version', 'duracion', 'repetible', 'validez_meses', 'audiencia',
         'notificar', 'destinatarios', 'notificar_responsable', 'nota_minima', 'intentos', 'preguntas', 'autor'];
-    const MEDIA = ['mp4', 'webm', 'm4v', 'mp3', 'ogg', 'png', 'jpg', 'jpeg', 'gif', 'svg', 'webp', 'pdf'];
+    const MEDIA = ['mp4', 'webm', 'm4v', 'mp3', 'ogg', 'png', 'jpg', 'jpeg', 'gif', 'webp', 'pdf'];
     const BLOQUES = ['aviso', 'importante', 'consejo', 'ejemplo', 'nota'];
     const TITULOS_CUESTIONARIO = ['cuestionario', 'evaluacion', 'evaluación', 'evaluación final', 'evaluacion final', 'test'];
 

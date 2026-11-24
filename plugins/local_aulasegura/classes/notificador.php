@@ -40,7 +40,7 @@ class notificador {
         if (!$emails) {
             throw new \moodle_exception('sindestinatarios', 'local_aulasegura');
         }
-        $dir = make_temp_directory('local_aulasegura');
+        $dir = make_unique_writable_directory(make_temp_directory('local_aulasegura'));
         $ruta = $dir . '/' . certificado::nombre_fichero($cert);
         file_put_contents($ruta, certificado::pdf($cert));
 
@@ -62,24 +62,26 @@ class notificador {
         $html = text_to_html(s($texto), false, false, true);
 
         $enviados = 0;
-        foreach ($emails as $email) {
-            $destino = \core_user::get_noreply_user();
-            $destino = clone $destino;
-            $destino->id = -10;
-            $destino->email = $email;
-            $destino->firstname = preg_match('/^(.+?)\s*<[^>]+>$/', $validos[$email], $m) && $m[1] !== $email
-                && $m[1] !== get_string('miresponsable', 'local_aulasegura') ? $m[1] : $email;
-            $destino->lastname = '';
-            $destino->mailformat = 1;
-            $destino->emailstop = 0;
-            if (email_to_user($destino, $usuario, $asunto, $texto, $html, $ruta, certificado::nombre_fichero($cert),
-                    false, $usuario->email, fullname($usuario))) {
-                $enviados++;
+        try {
+            foreach ($emails as $email) {
+                $destino = clone \core_user::get_noreply_user();
+                $destino->email = $email;
+                $destino->firstname = preg_match('/^(.+?)\s*<[^>]+>$/', $validos[$email], $m) && $m[1] !== $email
+                    && $m[1] !== get_string('miresponsable', 'local_aulasegura') ? $m[1] : $email;
+                $destino->lastname = '';
+                $destino->mailformat = 1;
+                $destino->emailstop = 0;
+                if (email_to_user($destino, $usuario, $asunto, $texto, $html, $ruta, certificado::nombre_fichero($cert),
+                        false, $usuario->email, fullname($usuario))) {
+                    $enviados++;
+                }
             }
+            email_to_user($usuario, \core_user::get_noreply_user(), get_string('notif_copia', 'local_aulasegura', $datos),
+                $texto, $html, $ruta, certificado::nombre_fichero($cert));
+        } finally {
+            @unlink($ruta);
+            @rmdir($dir);
         }
-        email_to_user($usuario, \core_user::get_noreply_user(), get_string('notif_copia', 'local_aulasegura', $datos),
-            $texto, $html, $ruta, certificado::nombre_fichero($cert));
-        @unlink($ruta);
 
         $registro = (object) [
             'certid' => $cert->id,

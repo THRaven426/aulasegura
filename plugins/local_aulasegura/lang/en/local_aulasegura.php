@@ -187,6 +187,7 @@ $string['privacy:metadata:notif:ip'] = 'IP address it was sent from.';
 $string['privacy:metadata:notif:timecreated'] = 'Date sent.';
 $string['privacy:metadata:notif:userid'] = 'User who sent the notice.';
 $string['privacy:metadata:preferencia'] = 'Date the user restarted a repeatable course.';
+$string['privacy:metadata:preferenciacert'] = 'Last certificate issued before the user restarted a repeatable course.';
 $string['procesar'] = 'Process';
 $string['puesto'] = 'Job title';
 $string['reiniciado'] = 'Progress reset. You can take the course again.';

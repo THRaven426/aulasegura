@@ -47,7 +47,7 @@ class auditoria {
             ];
             if (!empty($datos['other']) && is_array($datos['other'])) {
                 $otros = array_intersect_key($datos['other'], array_flip(['username', 'reason', 'codigo', 'curso', 'motivo',
-                    'name', 'plugin', 'oldvalue', 'newvalue']));
+                    'name', 'plugin', 'oldvalue', 'newvalue', 'pagina', 'exportar']));
                 if ($otros) {
                     $registro['otros'] = $otros;
                 }

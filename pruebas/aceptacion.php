@@ -25,11 +25,20 @@ use local_aulasegura\progreso;
 $ok = function($c, $t) { echo ($c ? "  OK    " : "  FALLA ") . $t . "\n"; if (!$c) { $GLOBALS['fallos'] = ($GLOBALS['fallos'] ?? 0) + 1; } };
 \core\session\manager::set_user(get_admin());
 
-$crear = function($user, $dep, $resp) use ($DB) {
-    if ($u = $DB->get_record('user', ['username' => $user])) {
-        return $u;
+$borrar = function(\stdClass $u) use ($DB) {
+    $certs = $DB->get_fieldset_select('local_aulasegura_cert', 'id', 'userid = ?', [$u->id]);
+    if ($certs) {
+        [$in, $p] = $DB->get_in_or_equal($certs);
+        $DB->delete_records_select('local_aulasegura_notif', "certid $in", $p);
     }
-    $id = user_create_user((object) ['username' => $user, 'password' => 'Prueba-1234567!', 'firstname' => ucfirst($user),
+    $DB->delete_records('local_aulasegura_cert', ['userid' => $u->id]);
+    delete_user($u);
+};
+$crear = function($user, $dep, $resp) use ($DB, $borrar) {
+    if ($u = $DB->get_record('user', ['username' => $user, 'deleted' => 0])) {
+        $borrar($u);
+    }
+    $id = user_create_user((object) ['username' => $user, 'password' => random_string(40) . '-1aA', 'firstname' => ucfirst($user),
         'lastname' => 'Pruebas', 'email' => "$user@ejemplo.local", 'department' => $dep, 'auth' => 'manual',
         'confirmed' => 1, 'mnethostid' => 1]);
     $u = $DB->get_record('user', ['id' => $id]);
@@ -40,6 +49,16 @@ $crear = function($user, $dep, $resp) use ($DB) {
 };
 $ua = $crear('prueba.aceptacion.a', 'Sistemas', 'responsable@ejemplo.invalid');
 $ub = $crear('prueba.aceptacion.b', 'Administración', '');
+$restaurar = null;
+register_shutdown_function(function() use ($borrar, $ua, $ub, &$restaurar) {
+    if ($restaurar) {
+        $restaurar();
+    }
+    foreach ([$ua, $ub] as $u) {
+        $borrar($u);
+    }
+    echo "\nUsuarios de prueba eliminados.\n";
+});
 
 $vpn = curso::vigente($opciones['curso']);
 $pue = curso::vigente($opciones['curso2']);
@@ -59,6 +78,7 @@ foreach ([$vpn, $pue] as $cfgc) {
     }
 }
 $repetibleoriginal = $pue->repetible;
+$restaurar = fn() => $DB->set_field('local_aulasegura_curso', 'repetible', $repetibleoriginal, ['id' => $pue->id]);
 $ok(is_enrolled(context_course::instance($vpn->courseid), $ua->id, '', true), 'usuario de prueba matriculado');
 $ok(progreso::estado($ua->id, $vpn)['estado'] === progreso::PENDIENTE, 'estado inicial pendiente');
 
@@ -121,7 +141,7 @@ $ok($cert && $cert->puesto === 'Técnica de sistemas' && $cert->departamento ===
 $ok($DB->record_exists_select('course_completions', 'userid = ? AND course = ? AND timecompleted IS NOT NULL', [$ua->id, $vpn->courseid]), 'finalización de curso marcada en Moodle');
 
 $razon = $completar($ua, $vpn, true);
-$ok(is_string($razon) && str_contains($razon, 'superado'), 'regla de cuestionario bloquea repetir intento: ' . $razon);
+$ok(is_string($razon) && $razon === get_string('superadorepetible', 'quizaccess_aulasegura'), 'regla de cuestionario bloquea repetir intento: ' . $razon);
 
 $pdf = certificado::pdf($cert);
 $ok(strlen($pdf) > 5000 && str_starts_with($pdf, '%PDF'), 'PDF generado (' . strlen($pdf) . ' bytes)');
@@ -154,6 +174,8 @@ $luego->firma = certificado::firma($luego);
 $DB->update_record('local_aulasegura_cert', $luego);
 certificado::caducar_vencidos();
 $ok(certificado::por_id($cert->id)->estado === certificado::CADUCADO, 'tarea de caducidad marca caducado');
+progreso::comprobar_finalizacion($ua->id, $vpn->courseid);
+$ok(certificado::vigente($ua->id, $vpn->codigo) === null, 'un certificado caducado no se reemite sin repetir el curso');
 $ok(progreso::estado($ua->id, $vpn)['estado'] === progreso::CADUCADO, 'estado del usuario A: caducado');
 $ok(progreso::puede_repetir($ua->id, $vpn), 'curso repetible: puede repetir');
 progreso::reiniciar($ua->id, $vpn->courseid);
@@ -166,24 +188,17 @@ $ok(count(certificado::del_usuario($ua->id)) === 2, 'historial conserva el certi
 certificado::revocar($nuevo->id, 'Prueba de revocación del certificado');
 $ok(certificado::por_id($nuevo->id)->estado === certificado::REVOCADO, 'revocación');
 $ok(progreso::estado($ua->id, $vpn)['estado'] === progreso::REVOCADO, 'estado revocado');
+progreso::comprobar_finalizacion($ua->id, $vpn->courseid);
+$ok(certificado::vigente($ua->id, $vpn->codigo) === null, 'un certificado revocado no se reemite sin repetir el curso');
 
 $DB->set_field('local_aulasegura_curso', 'repetible', 0, ['id' => $pue->id]);
 $pue = curso::por_curso($pue->courseid);
 echo "Usuario A aprueba Puesto seguro (no repetible): " . $completar($ua, $pue, true) . "\n";
 $ok(!progreso::puede_repetir($ua->id, $pue), 'no repetible: no puede repetir');
 $razon = $completar($ua, $pue, true);
-$ok(is_string($razon) && str_contains($razon, 'No se puede repetir'), 'bloqueo de nuevo intento: ' . $razon);
+$ok(is_string($razon) && $razon === get_string('superado', 'quizaccess_aulasegura'), 'bloqueo de nuevo intento: ' . $razon);
 $DB->set_field('local_aulasegura_curso', 'repetible', $repetibleoriginal, ['id' => $pue->id]);
 $ok(count(\local_aulasegura\informe::resumen_cursos()) >= 2, 'resumen de cursos');
 
-foreach ([$ua, $ub] as $u) {
-    $certs = $DB->get_fieldset_select('local_aulasegura_cert', 'id', 'userid = ?', [$u->id]);
-    if ($certs) {
-        [$in, $p] = $DB->get_in_or_equal($certs);
-        $DB->delete_records_select('local_aulasegura_notif', "certid $in", $p);
-    }
-    $DB->delete_records('local_aulasegura_cert', ['userid' => $u->id]);
-    delete_user($u);
-}
-echo "\nUsuarios de prueba eliminados.\nFallos: " . ($GLOBALS['fallos'] ?? 0) . "\n";
+echo "\nFallos: " . ($GLOBALS['fallos'] ?? 0) . "\n";
 exit(empty($GLOBALS['fallos']) ? 0 : 1);
