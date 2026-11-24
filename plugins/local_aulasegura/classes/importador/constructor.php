@@ -44,6 +44,7 @@ class constructor {
         $version = (int) $p->meta('version', 1);
         $existente = curso::vigente($codigo);
         $acciones = [];
+        $archivar = null;
         if ($existente && $DB->record_exists('course', ['id' => $existente->courseid])) {
             $actividad = self::tiene_actividad($existente->courseid);
             if ($modo === self::CREAR) {
@@ -60,16 +61,10 @@ class constructor {
                     throw new \moodle_exception('imp_versionmenor', 'local_aulasegura', '', (object) [
                         'nueva' => $version, 'actual' => $existente->version]);
                 }
+                $archivar = $existente;
                 $antiguo = get_course($existente->courseid);
-                $DB->update_record('course', (object) [
-                    'id' => $antiguo->id,
-                    'visible' => 0,
-                    'shortname' => \core_text::substr($codigo . '-v' . $existente->version . '-' . $antiguo->id, 0, 255),
-                    'fullname' => \core_text::substr($antiguo->fullname . ' (v' . $existente->version . ')', 0, 254),
-                ]);
-                curso::guardar((object) ['courseid' => $antiguo->id, 'activo' => 0]);
-                rebuild_course_cache($antiguo->id, true);
-                $acciones[] = get_string('imp_archivado', 'local_aulasegura', $existente->version);
+                $DB->set_field('course', 'shortname',
+                    \core_text::substr($codigo . '-v' . $existente->version . '-' . $antiguo->id, 0, 255), ['id' => $antiguo->id]);
             }
         } else if ($existente) {
             $DB->delete_records(curso::TABLA, ['id' => $existente->id]);
@@ -101,11 +96,26 @@ class constructor {
             'visible' => 1,
         ]);
         try {
-            return self::rellenar($p, $course, $conversor, $codigo, $version, $zip, $acciones);
+            $resultado = self::rellenar($p, $course, $conversor, $codigo, $version, $zip, $acciones);
         } catch (\Throwable $e) {
             delete_course($course->id, false);
+            if ($archivar) {
+                $DB->set_field('course', 'shortname', $codigo, ['id' => $archivar->courseid]);
+            }
             throw $e;
         }
+        if ($archivar) {
+            $antiguo = get_course($archivar->courseid);
+            $DB->update_record('course', (object) [
+                'id' => $antiguo->id,
+                'visible' => 0,
+                'fullname' => \core_text::substr($antiguo->fullname . ' (v' . $archivar->version . ')', 0, 254),
+            ]);
+            curso::guardar((object) ['courseid' => $antiguo->id, 'activo' => 0]);
+            rebuild_course_cache($antiguo->id, true);
+            $resultado['acciones'][] = get_string('imp_archivado', 'local_aulasegura', $archivar->version);
+        }
+        return $resultado;
     }
 
     protected static function rellenar(paquete $p, \stdClass $course, conversor $conversor, string $codigo, int $version,
@@ -257,9 +267,12 @@ class constructor {
         }
         foreach (['during', 'immediately', 'open', 'closed'] as $momento) {
             $ver = $momento !== 'during';
-            foreach (['attempt', 'correctness', 'maxmarks', 'marks', 'specificfeedback', 'generalfeedback',
-                    'overallfeedback'] as $campo) {
+            foreach (['attempt', 'maxmarks', 'marks', 'overallfeedback'] as $campo) {
                 $info->{$campo . $momento} = $ver ? 1 : 0;
+            }
+            $solocerrado = $momento === 'closed';
+            foreach (['correctness', 'specificfeedback', 'generalfeedback'] as $campo) {
+                $info->{$campo . $momento} = $solocerrado ? 1 : 0;
             }
             $info->{'rightanswer' . $momento} = 0;
         }

@@ -1,0 +1,6 @@
+[Unit]
+Description=Aula Segura - aviso de fallo de %i
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/logger -t aulasegura-operacion -p local5.err "FALLO del servicio %i: revisa journalctl -u %i"

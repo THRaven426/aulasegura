@@ -7,6 +7,7 @@ defined('MOODLE_INTERNAL') || die();
 class notificador {
 
     const TABLA = 'local_aulasegura_notif';
+    const ESPERA = 600;
 
     public static function opciones(\stdClass $cert, \stdClass $cfg, \stdClass $usuario): array {
         global $CFG;
@@ -39,6 +40,9 @@ class notificador {
         $emails = array_values(array_intersect(array_map('core_text::strtolower', $emails), array_keys($validos)));
         if (!$emails) {
             throw new \moodle_exception('sindestinatarios', 'local_aulasegura');
+        }
+        if ($DB->record_exists_select(self::TABLA, 'certid = ? AND timecreated > ?', [$cert->id, time() - self::ESPERA])) {
+            throw new \moodle_exception('notificacionreciente', 'local_aulasegura', '', self::ESPERA / MINSECS);
         }
         $dir = make_unique_writable_directory(make_temp_directory('local_aulasegura'));
         $ruta = $dir . '/' . certificado::nombre_fichero($cert);

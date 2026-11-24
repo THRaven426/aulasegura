@@ -1,7 +1,20 @@
 -w /etc/aulasegura/ -p wa -k aulasegura_config
 -w @MOODLE@/config.php -p wa -k aulasegura_config
--w @MOODLE@/public/local/aulasegura/ -p wa -k aulasegura_codigo
+-w @MOODLE@/ -p wa -k aulasegura_codigo
+-w /opt/aulasegura/lib/ -p wa -k aulasegura_codigo
+-w /opt/aulasegura/repo/ -p wa -k aulasegura_codigo
+-w /usr/local/sbin/aulasegura -p wa -k aulasegura_codigo
 -w /etc/nginx/ -p wa -k aulasegura_web
 -w /etc/php/ -p wa -k aulasegura_web
--w /usr/local/sbin/aulasegura -p wa -k aulasegura_codigo
--w /var/log/aulasegura/ -p wa -k aulasegura_registros
+-w /etc/systemd/system/ -p wa -k aulasegura_systemd
+-w /etc/rsyslog.d/ -p wa -k aulasegura_registros
+-w /etc/logrotate.d/ -p wa -k aulasegura_registros
+-w /etc/audit/ -p wa -k aulasegura_auditoria
+-w /var/log/aulasegura/auditoria.log -p a -k aulasegura_registros
+-w /etc/sudoers -p wa -k aulasegura_privilegios
+-w /etc/sudoers.d/ -p wa -k aulasegura_privilegios
+-w /etc/passwd -p wa -k aulasegura_identidades
+-w /etc/shadow -p wa -k aulasegura_identidades
+-w /etc/group -p wa -k aulasegura_identidades
+-w /etc/ssh/sshd_config -p wa -k aulasegura_ssh
+-a always,exit -F arch=b64 -S execve -F euid=33 -k aulasegura_exec_web

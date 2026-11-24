@@ -20,7 +20,7 @@ Este documento sirve para dos cosas:
 | **mp.eq.1 / mp.eq.2 / mp.eq.3** (puesto despejado, bloqueo, portátiles) | Contenido del curso de puesto seguro | Certificados `PUE-EQUIPOS` |
 | **op.exp.7 Gestión de incidentes** | Ambos cursos enseñan a reconocer y notificar incidentes | Certificados |
 
-Integridad de las evidencias: cada certificado lleva un sello HMAC-SHA256 sobre sus datos (titular, curso, versión, nota, fechas) con una clave propia de la instalación. Cualquier modificación en la base de datos se detecta al verificarlo. Las revocaciones quedan registradas con usuario, fecha y motivo, y no se borran certificados al repetir cursos: el historial se conserva.
+Integridad de las evidencias: cada certificado lleva un sello HMAC-SHA256 sobre todos sus datos (titular, correo, departamento, puesto, curso, versión, nota, fechas, estado y datos de revocación) con una clave propia de la instalación guardada fuera de la base de datos (`/etc/aulasegura/sello.key`, 0440 root:www-data). Quien sólo tenga acceso a la base de datos o a un volcado no puede falsificar ni «des-revocar» certificados; si falta la clave, la plataforma no emite ni verifica en lugar de generar otra. Cualquier modificación en la base de datos se detecta al verificarlo. Las revocaciones quedan registradas con usuario, fecha y motivo, y no se borran certificados al repetir cursos: el historial se conserva.
 
 ## 2. Medidas de la plataforma como sistema
 
@@ -31,7 +31,7 @@ Columna «Organización»: lo que hay que aportar o decidir fuera de la platafor
 | Medida | Implementación | Evidencia | Organización |
 |---|---|---|---|
 | **op.acc.1 Identificación** | Identificadores únicos de Entra ID; sin invitados, sin autorregistro, acceso sólo autenticado (`forcelogin`); una única cuenta local nominativa de seguridad | `aulasegura comprobar`; *Administración > Usuarios* | Procedimiento de altas y bajas (ya existente en el AD) |
-| **op.acc.2 Requisitos de acceso** | Permisos por rol de Moodle; el rol «Gestor de formación» no puede cambiar configuración, roles ni suplantar | *Administración > Usuarios > Permisos > Definir roles* | Designar gestores |
+| **op.acc.2 Requisitos de acceso** | Permisos por rol de Moodle; el rol «Gestor de formación» parte de los permisos de profesor (preparar cursos) más el panel de Aula Segura; tiene prohibido cambiar configuración, roles, cohortes o datos de usuarios, suplantar, borrar cursos y restaurar copias de Moodle | *Administración > Usuarios > Permisos > Definir roles* | Designar gestores |
 | **op.acc.3 Segregación de funciones** | Administrador del sitio ≠ gestor de formación ≠ usuario | `aulasegura gestor --listar` | |
 | **op.acc.4 Gestión de derechos** | Altas, cambios y suspensiones automáticas desde Entra ID (cuentas deshabilitadas en el AD se suspenden en la plataforma) | Tarea de sincronización y registros | |
 | **op.acc.6 Mecanismo de autenticación (usuarios de la organización)** | Usuarios: OpenID Connect contra Entra ID con **MFA por acceso condicional** y reautenticación cada 18 h (4 h administradores). Cuenta local: contraseña aleatoria de 32 caracteres, política de 14 caracteres con complejidad, bloqueo tras 5 fallos, **TOTP obligatorio** (se fuerza su registro antes de poder usar la plataforma). Caducidad de sesión por inactividad ≤ 8 h | Directivas de acceso condicional (exportación JSON); `aulasegura comprobar`; auditoría de inicios de sesión y MFA | Crear y activar las directivas de acceso condicional; custodiar la contraseña local en el gestor de secretos |
@@ -42,19 +42,19 @@ Columna «Organización»: lo que hay que aportar o decidir fuera de la platafor
 |---|---|---|---|
 | **op.exp.1 Inventario de activos** | Componentes y versiones en `aulasegura estado` y en esta documentación | | Incluir el servidor en el inventario |
 | **op.exp.2 Configuración de seguridad** | Bastionado aplicado por el instalador y reaplicable (`aulasegura configurar`): servicios web y app móvil desactivados, funciones innecesarias desactivadas, cron sólo por CLI, rutas ejecutables bloqueadas, código de sólo lectura para el servidor web, depuración desactivada, cabeceras HTTP de seguridad, cortafuegos | `aulasegura comprobar` | Bastionado del sistema operativo según vuestras guías (CCN-STIC) |
-| **op.exp.3 Gestión de la configuración de seguridad** | Configuración en un único fichero versionable (`/etc/aulasegura/aulasegura.conf`); auditd vigila cambios en configuración y código; Moodle registra cada cambio de ajustes | `ausearch -k aulasegura_config`; *Informes > Cambios de configuración* | |
+| **op.exp.3 Gestión de la configuración de seguridad** | Configuración en un único fichero versionable (`/etc/aulasegura/aulasegura.conf`); Moodle y los plugins de Microsoft se instalan y actualizan sólo en commits fijados y verificados; auditd vigila cambios en configuración, código, nginx, PHP, systemd, sudoers, cuentas del sistema y SSH, y registra cada orden que ejecuta el servidor web; Moodle registra cada cambio de ajustes | `ausearch -k aulasegura_config`; *Informes > Cambios de configuración* | |
 | **op.exp.4 Mantenimiento y actualizaciones** | Moodle 5.3 **LTS** (seguridad hasta 10/2029); `aulasegura actualizar` con copia previa; actualizaciones automáticas de seguridad de Ubuntu | `operaciones.log` | Revisar los avisos de seguridad de Moodle y aplicar |
 | **op.exp.5 Gestión de cambios** | Actualizaciones y cambios de cursos registrados; versión de curso archivada; prueba de aceptación automatizada (`aulasegura prueba`) | `operaciones.log`, auditoría, paquetes archivados | Procedimiento de cambios y aprobación |
 | **op.exp.6 Protección frente a código dañino** | ClamAV analiza cada fichero subido y lo rechaza si está infectado o si el antivirus no responde; firmas actualizadas automáticamente | `aulasegura comprobar` | EDR del servidor si lo hay |
-| **op.exp.8 Registro de la actividad** | Registro de Moodle (retención configurable, 730 días por defecto) **y** copia de los eventos relevantes en syslog en JSON (inicios de sesión, fallos, MFA, cambios, roles, certificados, notificaciones, consultas al panel), con reenvío opcional a SIEM con cola en disco; registros de nginx con la misma retención | `/var/log/aulasegura/auditoria.log`; SIEM | Enviar a SIEM y revisar alertas |
+| **op.exp.8 Registro de la actividad** | Registro de Moodle (retención configurable, 730 días por defecto) **y** copia de los eventos relevantes en syslog en JSON (inicios de sesión, fallos, MFA, cambios, roles, certificados, notificaciones, consultas al panel), con reenvío opcional a SIEM con cola en disco y TLS (`SYSLOG_CA`); registros de nginx con la misma retención | `/var/log/aulasegura/auditoria.log`; SIEM | Enviar a SIEM y revisar alertas |
 | **op.exp.10 Protección de claves criptográficas** | Clave TLS y secretos en `/etc/aulasegura` con permisos restrictivos; clave de sellado de certificados generada aleatoriamente; secreto de Entra ID con caducidad y aviso | Permisos de ficheros | Custodia y renovación |
 
 ### Marco operacional: continuidad y monitorización
 
 | Medida | Implementación | Evidencia | Organización |
 |---|---|---|---|
-| **op.cont / mp.info.6 Copias de seguridad** | Copia diaria de base de datos, ficheros y configuración, con suma de comprobación, cifrado GPG opcional y retención; restauración con verificación de integridad | `copias.log`; directorio de copias | Sacar las copias del servidor y probar la restauración |
-| **op.mon.1 Detección de intrusión** | fail2ban en SSH; bloqueo de cuentas; límites de peticiones en inicio de sesión y verificación | | IDS/SIEM corporativo |
+| **op.cont / mp.info.6 Copias de seguridad** | Copia diaria de base de datos, ficheros y configuración, con suma de comprobación, **cifrado GPG obligatorio** (clave privada fuera del servidor) y retención; restauración con verificación de integridad, como usuario sin privilegios de la base de datos y rechazando enlaces o ficheros especiales | `copias.log`; directorio de copias | Sacar las copias del servidor y probar la restauración |
+| **op.mon.1 Detección de intrusión** | fail2ban y límite de conexiones (ufw) en SSH; bloqueo de cuentas; límites de peticiones en inicio de sesión y verificación | | IDS/SIEM corporativo |
 | **op.mon.2 Sistema de métricas** | Panel de formación (resumen y exportaciones) y `aulasegura estado` | | |
 
 ### Medidas de protección
@@ -113,8 +113,20 @@ Columna «Organización»: lo que hay que aportar o decidir fuera de la platafor
 [ OK ] mp.s.2     Sin incrustación en marcos de terceros
 [ OK ] op.exp.2   Cron sólo por línea de órdenes
 [ OK ] op.exp.2   Rutas ejecutables bloqueadas desde la web (preventexecpath)
-[ OK ] mp.com.3   Clave de sellado de certificados generada
+[ OK ] mp.com.2   Correo saliente cifrado (TLS)
+[ OK ] mp.com.3   Clave de sellado de certificados fuera de la base de datos y protegida
+[ OK ] mp.info.4  Todos los certificados conservan su sello
 [ OK ] op.exp.2   Cron ejecutado en los últimos 10 minutos
 [ OK ] op.exp.2   Depuración desactivada en producción
 [ OK ] mp.per.3/4 Hay cursos obligatorios activos
+[ OK ] mp.info.6  Copias cifradas con GPG (huella)
+[ OK ] mp.info.6  Copia completa en las últimas 48 horas
+[ OK ] mp.com.3   Clave de sellado protegida (root:www-data 440)
+[ OK ] op.exp.2   El servidor web no puede modificar código ni configuración
+[ OK ] mp.com.2   Certificado HTTPS válido al menos 30 días más
+[ OK ] mp.com.1   Cortafuegos activo
+[ OK ] op.exp.8   auditd activo con las reglas de Aula Segura
+[ OK ] op.acc.5   fail2ban activo
+[ OK ] op.exp.3   Tareas programadas y copias diarias activas
+[ OK ] op.exp.6   Antivirus activo
 ```
