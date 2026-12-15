@@ -371,6 +371,10 @@ h3, .h3, h4, .h4 {
 
 // Modo oscuro.
 [data-bs-theme="dark"] {
+    .path-local-aulasegura img.icon {
+        filter: brightness(0) invert(.85);
+    }
+
     --#{$prefix}primary: #{$as-primario-oscuro};
     --#{$prefix}primary-rgb: #{to-rgb($as-primario-oscuro)};
     --mds-bg-interactive-primary-default: #{$as-primario-oscuro};

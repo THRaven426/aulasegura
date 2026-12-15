@@ -30,6 +30,7 @@ IMAGEN_ACCESO=""
 FAVICON=""
 # Textos de una línea (máx. 300 caracteres, sin comillas dobles ni barras invertidas).
 TEXTO_ACCESO=""
+TEXTO_ACCESO_EN=""
 PIE_TEXTO=""
 
 # Idiomas: principal y disponibles para los usuarios (códigos de Moodle separados
@@ -51,6 +52,9 @@ NOREPLY="formacion@ejemplo.local"
 ENTRA_TENANT=""
 ENTRA_CLIENTE=""
 ENTRA_SECRETO=""
+# Cuentas que reciben los cursos obligatorios: "oidc" = sólo las de Entra ID.
+# Para probar sin Entra ID con cuentas locales creadas a mano: "oidc,manual".
+AUDIENCIA_AUTH="oidc"
 
 # Certificado HTTPS: 1 = PEM de la organización, 2 = PFX/P12, 3 = autofirmado temporal
 AS_TLS_OPCION="1"

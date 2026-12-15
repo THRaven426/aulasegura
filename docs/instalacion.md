@@ -171,3 +171,13 @@ Vuelve a hacer sólo las preguntas de apariencia con los valores actuales por de
 ## Desinstalar
 
 No hay desinstalador automático para evitar borrados accidentales de evidencias. Haz una copia final (`aulasegura copia`), guárdala según la política de retención y elimina manualmente: los timers `aulasegura-*`, el sitio de nginx, el pool de PHP, la base de datos `aulasegura`, `/opt/aulasegura`, `/var/lib/aulasegura`, `/etc/aulasegura` y `/usr/local/sbin/aulasegura`.
+
+## Probar sin Entra ID
+
+Entra ID no es necesario para instalar ni para revisar la plataforma: sin él sólo existe la cuenta local de seguridad, que ve el panel completo. Para recorrer también la vista de alumno en una máquina de pruebas:
+
+1. Crea cuentas locales en Administración del sitio > Usuarios > Añadir usuario (rellena el departamento si usas audiencias por departamento).
+2. Añade a `/etc/aulasegura/aulasegura.conf` la línea `AUDIENCIA_AUTH="oidc,manual"` y ejecuta `sudo aulasegura configurar`: las cuentas locales pasan a recibir los cursos obligatorios.
+3. Cada cuenta local registra su TOTP en el primer inicio de sesión, igual que la de seguridad.
+
+En producción deja `AUDIENCIA_AUTH="oidc"` para que sólo la plantilla sincronizada desde Entra ID reciba los cursos.

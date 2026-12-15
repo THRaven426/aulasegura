@@ -77,7 +77,7 @@ $tarjeta = function(stdClass $cfg) use ($USER, $OUTPUT, $portada): string {
                     'small text-muted');
             }
             $acciones[] = html_writer::link(new moodle_url('/local/aulasegura/certificado.php', ['id' => $cert->id]),
-                get_string('descargarcertificado', 'local_aulasegura'), ['class' => 'btn btn-success btn-sm']);
+                get_string('descargarcertificado', 'local_aulasegura'), ['class' => 'btn btn-primary btn-sm']);
             if (!empty($cfg->notificar)) {
                 $enviadas = notificador::enviadas((int) $cert->id);
                 if ($enviadas) {
@@ -87,7 +87,7 @@ $tarjeta = function(stdClass $cfg) use ($USER, $OUTPUT, $portada): string {
                 }
                 $acciones[] = html_writer::link(new moodle_url('/local/aulasegura/notificar.php', ['id' => $cert->id]),
                     get_string($enviadas ? 'notificardenuevo' : 'notificar', 'local_aulasegura'),
-                    ['class' => $enviadas ? 'btn btn-outline-secondary btn-sm' : 'btn btn-warning btn-sm']);
+                    ['class' => $enviadas ? 'btn btn-outline-secondary btn-sm' : 'btn btn-outline-primary btn-sm']);
             }
             if (!empty($cfg->repetible)) {
                 $acciones[] = html_writer::link(new moodle_url('/local/aulasegura/repetir.php', ['id' => $cfg->courseid]),
@@ -132,7 +132,7 @@ foreach ($obligatorios as $cfg) {
 }
 if ($obligatorios) {
     echo $OUTPUT->notification($pendientes > 0
-        ? get_string('tienespendientes', 'local_aulasegura', $pendientes)
+        ? get_string($pendientes === 1 ? 'tienespendiente' : 'tienespendientes', 'local_aulasegura', $pendientes)
         : get_string('todocompletado', 'local_aulasegura'), $pendientes > 0 ? 'info' : 'success', false);
 }
 

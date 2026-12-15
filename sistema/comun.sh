@@ -925,7 +925,7 @@ imagen_instalar() {
     IMAGEN_DESTINO="$destino"
 }
 
-AS_CLAVES_APARIENCIA=(COLOR COLOR_ACENTO MODO_COLOR LOGO IMAGEN_ACCESO FAVICON TEXTO_ACCESO PIE_TEXTO)
+AS_CLAVES_APARIENCIA=(COLOR COLOR_ACENTO MODO_COLOR LOGO IMAGEN_ACCESO FAVICON TEXTO_ACCESO TEXTO_ACCESO_EN PIE_TEXTO)
 
 explicar() {
     [[ "${AS_NO_INTERACTIVO:-0}" == "1" ]] || nota "$*"
@@ -949,6 +949,8 @@ preguntas_apariencia() {
     preguntar_imagen FAVICON "Icono del navegador" ico
     explicar "Mensaje de bienvenida en la pantalla de acceso (máx. 300 caracteres)."
     preguntar_valido TEXTO_ACCESO "Texto de acceso" "${TEXTO_ACCESO:-}" texto_corto_valido opcional
+    explicar "El mismo mensaje en inglés, para quien use la plataforma en inglés (opcional)."
+    preguntar_valido TEXTO_ACCESO_EN "Texto de acceso en inglés" "${TEXTO_ACCESO_EN:-}" texto_corto_valido opcional
     explicar "Pie de página, p. ej. aviso legal o contacto (máx. 300 caracteres)."
     preguntar_valido PIE_TEXTO "Pie de página" "${PIE_TEXTO:-}" texto_corto_valido opcional
 }
