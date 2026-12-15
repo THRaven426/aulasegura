@@ -34,6 +34,10 @@
 -w /etc/hosts -p wa -k aulasegura_red
 -w /etc/hostname -p wa -k aulasegura_red
 -w /etc/netplan/ -p wa -k aulasegura_red
+-w /etc/issue -p wa -k aulasegura_red
+-w /etc/issue.net -p wa -k aulasegura_red
+-w /etc/networks -p wa -k aulasegura_red
+-w /etc/network/ -p wa -k aulasegura_red
 -w /var/run/utmp -p wa -k aulasegura_sesion
 -w /var/log/wtmp -p wa -k aulasegura_sesion
 -w /var/log/btmp -p wa -k aulasegura_sesion

@@ -678,6 +678,15 @@ fail2ban_aplicar() {
     fi
 }
 
+auditd_conf_poner() {
+    local f=/etc/audit/auditd.conf
+    if grep -Eq "^\s*$1\s*=" "$f"; then
+        sed -i -E "s|^\s*$1\s*=.*|$1 = $2|" "$f"
+    else
+        printf '%s = %s\n' "$1" "$2" >> "$f"
+    fi
+}
+
 auditd_aplicar() {
     local pl="$AS_REPO/sistema/plantillas" reglas=/etc/audit/rules.d/aulasegura.rules tmp marca="" priv ejecutable
     command -v auditctl >/dev/null && [[ -d /etc/audit/rules.d ]] || return 0
@@ -698,8 +707,9 @@ auditd_aplicar() {
     if [[ -f /etc/audit/auditd.conf ]]; then
         local antes
         antes="$(sha256sum < /etc/audit/auditd.conf)"
-        sed -i -e 's/^\s*max_log_file_action\s*=.*/max_log_file_action = keep_logs/' \
-            -e 's/^\s*space_left_action\s*=.*/space_left_action = syslog/' /etc/audit/auditd.conf
+        auditd_conf_poner max_log_file_action keep_logs
+        auditd_conf_poner space_left_action email
+        auditd_conf_poner action_mail_acct root
         if [[ "$(sha256sum < /etc/audit/auditd.conf)" != "$antes" ]] && servicio_activo auditd; then
             servicio reload auditd || aviso "No se pudo recargar auditd: reinícialo para aplicar auditd.conf."
         fi

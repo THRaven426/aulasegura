@@ -339,7 +339,7 @@ remoto_reciente() {
 }
 
 auditd_reglas() {
-    auditctl -l 2>/dev/null | grep -q aulasegura_codigo
+    auditctl -l 2>/dev/null | grep -q aulasegura_codigo && auditctl -s 2>/dev/null | grep -q '^enabled 2'
 }
 
 ufw_activo() {
@@ -400,7 +400,7 @@ orden_comprobar() {
         comprobar_linea op.acc.5 "Credenciales iniciales en $AS_CREDENCIALES: guárdalas y ejecuta «aulasegura credenciales-borrar»" 1
     fi
     comprobar_si mp.com.1 "Cortafuegos activo$sin" ufw_activo
-    comprobar_si op.exp.8 "auditd activo con las reglas de Aula Segura$sin" auditd_reglas
+    comprobar_si op.exp.8 "auditd activo con las reglas de Aula Segura, inmutables (-e 2)$sin" auditd_reglas
     comprobar_si op.acc.5 "fail2ban activo con las jaulas de Aula Segura$sin" fail2ban_activo
     comprobar_si op.exp.3 "Tareas programadas y copias diarias activas$sin" temporizadores_activos
     if [[ "$(conf_valor ANTIVIRUS)" =~ ^([Ss][IiÍí]|[Yy][Ee][Ss])$ ]]; then
