@@ -845,7 +845,7 @@ tareas() {
     else
         local cron="$AS_MOODLE/admin/cli/cron.php"
         [[ -f "$cron" ]] || cron="$AS_MOODLE/public/admin/cli/cron.php"
-        aviso "Sin systemd: programa «php $cron» cada minuto y «aulasegura copia» a diario."
+        aviso "Sin systemd: programa «php $cron --keep-alive=0» cada minuto y «aulasegura copia» a diario."
     fi
     if [[ "${ANTIVIRUS,,}" =~ ^(si|sí|yes)$ ]]; then
         servicio stop clamav-freshclam || true
@@ -1051,7 +1051,7 @@ main() {
     paso "Cursos incluidos"
     cursos
     if ! con_systemd; then
-        moodle_cli admin/cli/cron.php >/dev/null 2>&1 || true
+        moodle_cli admin/cli/cron.php --keep-alive=0 >/dev/null 2>&1 || true
     else
         systemctl start aulasegura-cron.service >/dev/null 2>&1 || true
     fi

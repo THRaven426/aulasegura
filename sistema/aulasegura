@@ -482,7 +482,7 @@ main() {
         restaurar) es_root; orden_restaurar "$@" ;;
         actualizar) es_root; orden_actualizar "$@" ;;
         mantenimiento) es_root; orden_mantenimiento "$@" ;;
-        cron) es_root; moodle_cli admin/cli/cron.php ;;
+        cron) es_root; moodle_cli admin/cli/cron.php --keep-alive=0 ;;
         prueba) es_root; sudo -u "$AS_USUARIO_WEB" -H AS_MOODLE="$AS_MOODLE" "$AS_PHP" "$AS_REPO/pruebas/aceptacion.php" --confirmar "$@"; registrar "prueba" ;;
         *) uso; exit 1 ;;
     esac
