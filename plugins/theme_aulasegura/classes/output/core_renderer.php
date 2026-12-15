@@ -40,4 +40,36 @@ class core_renderer extends \theme_boost\output\core_renderer {
     public function aulasegura_pie(): string {
         return theme_aulasegura_pie();
     }
+
+    /**
+     * Interruptor del modo de edición sólo para quien puede editar de verdad la página actual.
+     *
+     * @return string
+     */
+    public function edit_switch() {
+        if (!$this->puede_editar()) {
+            return '';
+        }
+        return parent::edit_switch();
+    }
+
+    /**
+     * Indica si el usuario tiene permisos reales de edición en la página actual.
+     *
+     * @return bool
+     */
+    protected function puede_editar(): bool {
+        if (is_siteadmin()) {
+            return true;
+        }
+        $contexto = $this->page->context;
+        if (!$contexto) {
+            return false;
+        }
+        $curso = $contexto->get_course_context(false);
+        if ($curso && $curso->instanceid != SITEID) {
+            return has_any_capability(['moodle/course:manageactivities', 'moodle/course:update'], $curso);
+        }
+        return has_capability('moodle/site:manageblocks', $contexto);
+    }
 }
