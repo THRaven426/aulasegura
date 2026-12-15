@@ -11,7 +11,7 @@ class paquete {
     const IMAGENES = ['png', 'jpg', 'jpeg', 'gif', 'webp'];
     const MEDIA = ['mp4', 'webm', 'm4v', 'mp3', 'ogg', 'png', 'jpg', 'jpeg', 'gif', 'webp', 'pdf'];
     const MAX_ENTRADAS = 2000;
-    const MAX_BYTES = 4294967296;
+    const MAX_BYTES = 1073741824;
     const BLOQUES = ['aviso', 'importante', 'consejo', 'ejemplo', 'nota', 'warning', 'important', 'tip', 'example', 'note'];
     const TITULOS_CUESTIONARIO = ['cuestionario', 'evaluacion', 'evaluación', 'evaluación final', 'evaluacion final', 'test',
         'quiz', 'assessment', 'final assessment', 'evaluation', 'final quiz'];
@@ -125,21 +125,44 @@ class paquete {
         $this->recoger_ficheros($this->introduccion);
     }
 
+    public static function limite_bytes(string $directorio): int {
+        $libre = @disk_free_space($directorio);
+        return $libre === false ? self::MAX_BYTES : (int) min(self::MAX_BYTES, floor($libre / 2));
+    }
+
+    protected static function ocupado(string $directorio): int {
+        $total = 0;
+        $it = new \RecursiveIteratorIterator(new \RecursiveDirectoryIterator($directorio, \FilesystemIterator::SKIP_DOTS));
+        foreach ($it as $f) {
+            $total += $f->isFile() && !$f->isLink() ? $f->getSize() : 0;
+        }
+        return $total;
+    }
+
+    protected static function demasiado_grande(int $limite): self {
+        $p = new self();
+        $p->errores[] = get_string('imp_zipgrande', 'local_aulasegura',
+            (object) ['entradas' => self::MAX_ENTRADAS, 'mb' => (int) floor($limite / 1048576)]);
+        return $p;
+    }
+
     public static function desde_zip(string $zip): self {
         $destino = make_request_directory();
+        $limite = self::limite_bytes($destino);
         $packer = get_file_packer('application/zip');
         $contenido = $packer->list_files($zip);
         $total = 0;
         foreach ($contenido ?: [] as $entrada) {
             $total += $entrada->is_directory ? 0 : (int) $entrada->size;
         }
-        if (is_array($contenido) && (count($contenido) > self::MAX_ENTRADAS || $total > self::MAX_BYTES)) {
-            $p = new self();
-            $p->errores[] = get_string('imp_zipgrande', 'local_aulasegura',
-                (object) ['entradas' => self::MAX_ENTRADAS, 'mb' => self::MAX_BYTES / 1048576]);
-            return $p;
+        if (is_array($contenido) && (count($contenido) > self::MAX_ENTRADAS || $total > $limite)) {
+            return self::demasiado_grande($limite);
         }
         $resultado = $packer->extract_to_pathname($zip, $destino);
+        if ($resultado && self::ocupado($destino) > $limite) {
+            remove_dir($destino, true);
+            return self::demasiado_grande($limite);
+        }
         if (!$resultado) {
             $p = new self();
             $p->errores[] = get_string('imp_zipinvalido', 'local_aulasegura');
