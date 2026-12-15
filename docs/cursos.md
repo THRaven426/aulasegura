@@ -19,7 +19,7 @@ Cada curso gestionado por Aula Segura tiene, además del contenido de Moodle, un
 
 El certificado se emite automáticamente cuando **todas las actividades con seguimiento de finalización** del curso están completas (en los cursos importados: todas las lecciones vistas y la evaluación aprobada).
 
-## Tres formas de crear un curso
+## Cuatro formas de crear un curso
 
 ### 1. Con las herramientas de Moodle (máxima flexibilidad)
 
@@ -28,11 +28,23 @@ El certificado se emite automáticamente cuando **todas las actividades con segu
 3. Activa en cada actividad la **finalización** (por ejemplo, «ver» en las páginas y «aprobar» en el cuestionario) y, si quieres, restricciones de acceso para que se hagan en orden.
 4. Vuelve a **Panel > Cursos**, busca el curso en «Cursos de Moodle no gestionados» y pulsa **Activar en Aula Segura** para rellenar su ficha.
 
-### 2. Con un paquete (rápido y reproducible)
+### 2. Con el asistente «Crear curso» (sin Markdown)
 
-Un paquete es una carpeta (o un `.zip`) con un fichero `curso.md` y, opcionalmente, una carpeta `media/` con vídeos, audios, imágenes y PDF. El formato está en [formato-curso.md](formato-curso.md) y hay una plantilla completa en `cursos/plantilla/`.
+**Panel de formación > Crear curso** (requiere el permiso de importar cursos) es un formulario guiado:
 
-- **Web**: Panel > **Importar curso**, sube el `.zip`. Marca «Sólo validar» para revisar sin crear nada.
+1. **Datos del curso**: idioma, título, código, categoría e imagen de portada opcional.
+2. **Reglas y audiencia**: duración (30–60 min), nota mínima, intentos, preguntas por intento, repetible, validez, audiencia y notificación.
+3. **Traducción (opcional)**: al marcar «Añadir traducción» y elegir el idioma (por defecto inglés), aparece junto a cada texto su campo traducido. Se obtiene un único curso en dos idiomas.
+4. **Presentación** y **Lecciones**: cada lección tiene título y contenido con el editor de Moodle, desde el que se suben imágenes, vídeos (mp4, webm, m4v), audio (mp3, ogg) o PDF con los botones de imagen y multimedia. Hay tres lecciones en blanco y el botón «Añadir otra lección»; las que se dejen vacías se ignoran.
+5. **Evaluación final**: al menos 5 preguntas, cada una con 2 a 6 opciones, la casilla «Correcta» y una explicación. Si se marcan varias correctas, la pregunta es de respuesta múltiple.
+
+Al pulsar **Crear curso** se aplican las mismas validaciones que a un paquete y se crea el curso igual que al importar: lecciones que se desbloquean en orden, evaluación al final, finalización y certificado. Después se puede ver el curso o **descargarlo como paquete** (`.zip` con `curso.md`, sus traducciones y la carpeta `media/`) para guardarlo, revisarlo o importarlo en otra instalación. La descarga también está en **Panel > Cursos** para cualquier curso gestionado.
+
+### 3. Con un paquete (rápido y reproducible)
+
+Un paquete es una carpeta (o un `.zip`) con un fichero `curso.md` y, opcionalmente, una carpeta `media/` con vídeos, audios, imágenes y PDF. El formato está en [formato-curso.md](formato-curso.md) y hay una plantilla completa en `cursos/plantilla/` (también se descarga desde **Panel > Importar curso > Descargar plantilla de curso**). Para ofrecer el curso en otro idioma basta con añadir `curso.en.md` (ver [Traducciones](formato-curso.md#traducciones-cursos-en-varios-idiomas)).
+
+- **Web**: Panel > **Importar curso**, sube el `.zip` y elige el modo. Primero aparece una **vista previa**: título en cada idioma, idiomas detectados, lecciones con el número de imágenes, vídeos y audios de cada una, preguntas, errores y avisos. Si todo es correcto, pulsa **Importar** para crear el curso sin volver a subir el fichero (la vista previa caduca si se cierra la sesión).
 - **Servidor**: `sudo aulasegura importar-curso /ruta/al/curso` (carpeta o `.zip`). Con `--validar` sólo comprueba.
 
 El importador valida el paquete antes de crear nada (cabecera, duración, preguntas con respuesta correcta, ficheros existentes y de tipo permitido) y avisa si la duración estimada del contenido no encaja con la declarada. Si algo falla durante la creación, deshace el curso a medias.
@@ -41,9 +53,20 @@ El curso creado queda en Moodle como cualquier otro: después se puede retocar e
 
 Se conserva una copia del paquete importado (Panel > Cursos > Paquete) como evidencia del contenido de cada versión.
 
-### 3. Con ayuda de una IA
+### 4. Con ayuda de una IA
 
 Pasa a la IA las instrucciones de [cursos-con-ia.md](cursos-con-ia.md) junto con lo que necesitas («curso de 45 minutos sobre uso del correo para el personal de administración, con estos tres casos reales...»). Te devolverá un `curso.md` que puedes revisar, completar con vídeos propios y validar con `--validar` antes de importarlo.
+
+## Idiomas
+
+La plataforma está en español e inglés (y en los idiomas que se añadan con `aulasegura idioma CODIGO`):
+
+- `IDIOMA` en `aulasegura.conf` es el idioma por defecto y `IDIOMAS` (por defecto `es,en`) la lista que se ofrece. `aulasegura configurar` activa el selector de idioma (también en la pantalla de acceso) y el filtro *Contenido multi-idioma*.
+- Cada persona elige su idioma en **menú de usuario > Preferencias > Idioma preferido**; se guarda en su perfil.
+- Los textos de Aula Segura (Mi formación, panel, certificados, avisos) están en los dos idiomas. Los cursos se muestran en el idioma de la persona si tienen traducción; si no, en su idioma principal.
+- El PDF del certificado se genera en el idioma de quien lo descarga; el título del curso queda en el idioma de la persona en el momento de la emisión.
+
+Los cursos incluidos (`cursos/vpn-segura` y `cursos/puesto-seguro`) traen su traducción al inglés.
 
 ## Nuevas versiones
 
