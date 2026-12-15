@@ -342,7 +342,7 @@ comprobar_conexiones() {
         hosts+=("github.com|Moodle y plugins de Microsoft|fallo"
                 "download.moodle.org|paquetes de idioma|aviso"
                 "packaging.moodle.org|paquetes de idioma|aviso"
-                "repo.packagist.org|auditoría de dependencias (composer audit)|aviso")
+                "repo.packagist.org|auditoría de dependencias con composer audit|aviso")
     fi
     if (( PG_REPO_NECESARIO )); then
         hosts+=("apt.postgresql.org|repositorio de PostgreSQL $AS_PG|fallo"
@@ -396,7 +396,7 @@ comprobacion_previa() {
         return 1
     fi
     if (( COMP_AVISOS )); then
-        ok "Se puede instalar ($(plural "$COMP_AVISOS" aviso avisos): revísalos)."
+        if (( COMP_AVISOS == 1 )); then ok "Se puede instalar (1 aviso: revísalo)."; else ok "Se puede instalar ($COMP_AVISOS avisos: revísalos)."; fi
     else
         ok "Se puede instalar: todos los requisitos se cumplen."
     fi
