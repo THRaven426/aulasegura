@@ -410,8 +410,8 @@ web() {
     touch "$AS_LOG/auditoria.log"
     chown syslog:adm "$AS_LOG/auditoria.log" 2>/dev/null || true
     chmod 0640 "$AS_LOG/auditoria.log"
-    plantillas_aplicar
     rm -f /etc/nginx/sites-enabled/default
+    plantillas_aplicar
     sed -i 's/^\s*#\?\s*server_tokens .*/\tserver_tokens off;/' /etc/nginx/nginx.conf
     nginx -t >/dev/null 2>&1 || { nginx -t; error "Configuración de nginx no válida."; }
     servicio enable "php$AS_PHPV-fpm" || true
@@ -435,6 +435,8 @@ tareas() {
         systemctl enable --now fail2ban >/dev/null 2>&1 || true
         systemctl enable --now chrony >/dev/null 2>&1 || true
     else
+        local cron="$AS_MOODLE/admin/cli/cron.php"
+        [[ -f "$cron" ]] || cron="$AS_MOODLE/public/admin/cli/cron.php"
         aviso "Sin systemd: programa «php $cron» cada minuto y «aulasegura copia» a diario."
     fi
     if [[ "${ANTIVIRUS,,}" =~ ^(si|sí|yes)$ ]]; then

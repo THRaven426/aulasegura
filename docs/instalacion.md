@@ -7,7 +7,7 @@
 | Sistema | Ubuntu Server 24.04 LTS, instalación mínima | — |
 | CPU / RAM | 2 vCPU / 4 GB | 4 vCPU / 8 GB |
 | Disco | 20 GB en `/var` | 50 GB o más si se suben vídeos (más copias) |
-| Red | Salida HTTPS a `github.com`, `download.moodle.org`, `apt.postgresql.org`, `login.microsoftonline.com`, `graph.microsoft.com` y repositorios de Ubuntu | Entrada 443 desde la red de usuarios |
+| Red | Salida HTTPS a `github.com`, `download.moodle.org` y `packaging.moodle.org` (paquetes de idioma), `apt.postgresql.org` y `www.postgresql.org` (clave del repositorio), `login.microsoftonline.com`, `graph.microsoft.com` y repositorios de Ubuntu | Entrada 443 desde la red de usuarios |
 
 Antes de empezar, ten preparado:
 

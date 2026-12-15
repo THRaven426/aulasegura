@@ -278,6 +278,7 @@ plantillas_aplicar() {
     [[ -s /proc/net/if_inet6 ]] || sed -i '/listen \[::\]/d' /etc/nginx/sites-available/aulasegura
     install -m 0644 "$pl/nginx-php.conf" /etc/nginx/snippets/aulasegura-php.conf
     ln -sf /etc/nginx/sites-available/aulasegura /etc/nginx/sites-enabled/aulasegura
+    rm -f /etc/nginx/sites-enabled/default
     if [[ -n "${SYSLOG_REMOTO:-}" ]]; then
         local host="${SYSLOG_REMOTO%:*}" puerto="${SYSLOG_REMOTO##*:}" tls=""
         if [[ -n "${SYSLOG_CA:-}" ]]; then
