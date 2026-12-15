@@ -475,18 +475,6 @@ preguntas() {
     tls_asistente "$FQDN"
 }
 
-fqdn_valido() {
-    [[ "$1" =~ ^[A-Za-z0-9]([A-Za-z0-9.-]{0,251}[A-Za-z0-9])?$ ]] && return 0
-    aviso "Nombre DNS no válido: «$1» (letras, números, puntos y guiones)."
-    return 1
-}
-
-usuario_valido() {
-    [[ "$1" =~ ^[a-z0-9._-]{3,30}$ ]] && return 0
-    aviso "Usuario no válido: «$1» (3 a 30 minúsculas, números, . _ -)."
-    return 1
-}
-
 si_no() {
     if [[ -n "$1" ]]; then printf '%s' "$2"; else printf '%s' "$3"; fi
 }

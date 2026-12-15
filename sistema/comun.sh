@@ -1018,6 +1018,28 @@ tls_asistente() {
     done
 }
 
+fqdn_valido() {
+    local f="$1" etiqueta="" valida=0
+    local -a etiquetas=()
+    if (( ${#f} <= 253 )) && [[ "$f" == *.* && "$f" != *..* && "$f" != .* && "$f" != *. ]]; then
+        IFS=. read -r -a etiquetas <<<"$f"
+        valida=1
+        for etiqueta in "${etiquetas[@]}"; do
+            [[ "$etiqueta" =~ ^[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?$ ]] || valida=0
+        done
+        [[ "${etiquetas[-1]}" =~ ^[0-9]+$ ]] && valida=0
+    fi
+    (( valida )) && return 0
+    aviso "Nombre DNS no válido: «$1» (nombre completo con dominio; letras, números y guiones, sin guion al principio ni al final de cada parte)."
+    return 1
+}
+
+usuario_valido() {
+    [[ "$1" =~ ^[a-z0-9._-]{3,30}$ ]] && return 0
+    aviso "Usuario no válido: «$1» (3 a 30 minúsculas, números, . _ -)."
+    return 1
+}
+
 color_valido() {
     [[ "$1" =~ ^#[0-9A-Fa-f]{6}$ ]] && return 0
     aviso "Color no válido: «$1». Usa el formato #RRGGBB (p. ej. #111111)."
