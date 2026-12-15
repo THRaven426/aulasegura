@@ -6,13 +6,11 @@ use local_aulasegura\certificado;
 
 $id = required_param('id', PARAM_INT);
 require_login(null, false);
-$cert = certificado::por_id($id);
-if (!$cert || !certificado::integro($cert)) {
-    throw new moodle_exception('certnoexiste', 'local_aulasegura');
-}
 $contexto = context_system::instance();
-if ((int) $cert->userid !== (int) $USER->id) {
-    require_capability('local/aulasegura:ver', $contexto);
+$cert = certificado::por_id($id);
+if (!$cert || ((int) $cert->userid !== (int) $USER->id && !has_capability('local/aulasegura:ver', $contexto))
+        || !certificado::integro($cert)) {
+    throw new moodle_exception('certnoexiste', 'local_aulasegura');
 }
 \local_aulasegura\event\certificado_descargado::create([
     'objectid' => $cert->id,

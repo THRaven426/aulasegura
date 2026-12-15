@@ -36,10 +36,12 @@ if ($codigo !== '') {
     } else {
         $tipo = $cert->estado === certificado::VALIDO ? 'success' : ($cert->estado === certificado::REVOCADO ? 'error' : 'warning');
         echo $OUTPUT->notification(get_string('verif_' . $cert->estado, 'local_aulasegura'), $tipo, false);
+        $vernombre = isloggedin() && !isguestuser() && ((int) $cert->userid === (int) $USER->id
+            || has_capability('local/aulasegura:ver', context_system::instance()));
         $tabla = new html_table();
         $tabla->attributes['class'] = 'generaltable table-sm';
         $tabla->data = [
-            [get_string('titular', 'local_aulasegura'), s(isloggedin() && !isguestuser() ? $cert->nombre : vista::iniciales($cert->nombre))],
+            [get_string('titular', 'local_aulasegura'), s($vernombre ? $cert->nombre : vista::iniciales($cert->nombre))],
             [get_string('curso', 'local_aulasegura'), s($cert->cursotitulo) . ' (v' . (int) $cert->cursoversion . ')'],
             [get_string('emision', 'local_aulasegura'), marca::fecha((int) $cert->fechaemision)],
             [get_string('caducidad', 'local_aulasegura'), (int) $cert->fechacaducidad > 0
