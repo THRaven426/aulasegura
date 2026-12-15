@@ -2,7 +2,7 @@
 
 **English** · [Español](README.es.md)
 
-Aula Segura is a mandatory **cybersecurity and secure-workplace training** platform that people complete before they are granted access to systems. It issues verifiable certificates, connects to **Microsoft Entra ID** and is designed to be justified in a system rated **HIGH (ALTA) under Spain's National Security Framework (ENS)**.
+Aula Segura is a mandatory **cybersecurity and secure-workplace training** platform that people complete before they are granted access to systems. It issues verifiable certificates, connects to **Microsoft Entra ID** and ships hardened by default: MFA, least-privilege roles, sealed evidence, encrypted backups, auditing and an automated security check.
 
 It is built on **Moodle 5.3 LTS** (security support until October 2029) with its own plugins on top. They add what Moodle lacks: tamper-sealed certificates with public verification, completion notices sent by the learners themselves, repeat and expiry rules, an admin dashboard, a course builder and importer, a black-and-white theme with light and dark modes, and syslog auditing.
 
@@ -56,11 +56,11 @@ It is built on **Moodle 5.3 LTS** (security support until October 2029) with its
 - A **Training manager** role kept separate from the system administrator.
 - An **Appearance** page to upload the logo, compact logo, favicon and sign-in image, and to set the main colour, accent colour, default colour mode and texts.
 
-**For operations and ENS compliance**
+**For operations and security**
 - A visual installer for Ubuntu Server 24.04 LTS. It checks every dependency before it changes anything, shows a 16-step progress bar, summarises what it will install and asks for confirmation.
 - A **local security account** with a random 32-character password and **mandatory TOTP**, the organisation's HTTPS certificate (PEM or PFX, validated), hardening, auditing, encrypted backups and a firewall.
-- The `aulasegura` command handles status, ENS control checks, backup and restore, updates with a backup first, managers, appearance, languages, HTTPS certificate renewal and acceptance tests.
-- Compliance documentation in [docs/ENS-ALTA.md](docs/ENS-ALTA.md) (Spanish).
+- The `aulasegura` command handles status, security control checks (including Moodle's own security report), backup and restore, updates with a backup first, managers, appearance, languages, HTTPS certificate renewal and acceptance tests.
+- Every security measure, how it is checked and the evidence it leaves: [docs/seguridad.md](docs/seguridad.md) (Spanish).
 
 ## Screenshots
 
@@ -132,7 +132,7 @@ The installer is in Spanish. It works in 16 steps:
 2. **Questions**: organisation, appearance (colour, mode, logo and images, sign-in texts), languages, the local security account, SMTP, Entra ID, operations and the HTTPS certificate. Anything you skip can be set later.
 3. **Summary and confirmation**: what it will install, which services and files it will touch, then it asks before going on.
 4. to 15. Packages, configuration, HTTPS, database, Moodle and plugins, languages, web server, scheduled tasks, backups, auditing, firewall and the included courses. A progress bar and a spinner show what is running; the full log goes to `/var/log/aulasegura/instalacion.log`.
-16. **Final verification**: PHP extensions, services, `nginx -t`, an HTTPS request to the site and the ENS control check.
+16. **Final verification**: PHP extensions, services, `nginx -t`, an HTTPS request to the site and the security control check.
 
 <p align="center"><img src="docs/capturas/instalador-1-comprobacion.png" alt="Installer pre-flight check" width="720"></p>
 
@@ -154,6 +154,7 @@ Useful options:
 | `--fuentes DIR` | Installs without Internet from local copies of Moodle, the Microsoft plugins and the language packs. |
 | `--sin-cursos` | Does not import the included courses. |
 | `--sin-cortafuegos` | Does not configure ufw. |
+| `--pruebas` | Allows installing without systemd, for test containers only. Without it, a host without systemd is refused. |
 
 Full details are in [docs/instalacion.md](docs/instalacion.md) (Spanish).
 
@@ -192,7 +193,7 @@ The platform is available in **Spanish and English**, and more languages can be 
 | **Create course wizard** (*Dashboard > Create course*) | Building a complete course from the browser: lessons with images, video, audio and PDF through the editor, a question bank with explanations, and an optional English translation of every field. |
 | **Package** (`curso.md` + `media/`, optionally `curso.en.md`) | Reproducible courses kept under version control. Upload the `.zip` in *Dashboard > Import course*, review the preview, then import. Or run `sudo aulasegura importar-curso PATH`. |
 | **AI assistant** | Give an AI the instructions in [docs/cursos-con-ia.md](docs/cursos-con-ia.md) and get a `curso.md` back to review and validate. |
-| **Moodle's own tools** | Maximum flexibility for anything the other methods do not cover. |
+| **Moodle's own tools** | For site administrators, when the other methods do not cover something. |
 
 A template with examples can be downloaded from the import page or copied with `sudo aulasegura exportar-plantilla DIR`. Any managed course can be exported back as a package. Every import is validated first (header, duration, questions with a correct answer, existing files of an allowed type) and creates a new version without losing the previous one.
 
@@ -211,7 +212,7 @@ Both are mandatory for all staff, repeatable once they expire, and require the l
 
 ```bash
 sudo aulasegura estado          # platform and service summary
-sudo aulasegura comprobar       # ENS control check
+sudo aulasegura comprobar       # security control check
 sudo aulasegura copia           # GPG-encrypted backup
 sudo aulasegura actualizar      # update Moodle, plugins and Aula Segura (backup first)
 sudo aulasegura apariencia      # colours, mode, logo, images and texts
@@ -238,7 +239,7 @@ All documents are in Spanish.
 | [docs/formato-curso.md](docs/formato-curso.md) | `curso.md` format reference, including translations |
 | [docs/cursos-con-ia.md](docs/cursos-con-ia.md) | Ready-made instructions for asking an AI to write a course |
 | [docs/operacion.md](docs/operacion.md) | Daily use, the `aulasegura` command, backups, updates, incidents |
-| [docs/ENS-ALTA.md](docs/ENS-ALTA.md) | Mapping to the ENS measures (HIGH category) and evidence |
+| [docs/seguridad.md](docs/seguridad.md) | Security measures, automated checks, evidence and secure development practices |
 | [docs/arquitectura.md](docs/arquitectura.md) | Components, data processed, flows |
 | [CHANGELOG.md](CHANGELOG.md) | Changes in each version and how to upgrade |
 
@@ -254,6 +255,7 @@ plugins/quizaccess_aulasegura  assessment access rule (no repeating a passed cou
 cursos/                        included courses and the course template
 entra/                         Entra ID registration script
 pruebas/aceptacion.php         automated acceptance test
+pruebas/sistema/               installer and shared-library tests (bash pruebas/sistema/probar.sh)
 docs/                          documentation and screenshots
 ```
 

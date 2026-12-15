@@ -21,10 +21,12 @@ El certificado se emite automáticamente cuando **todas las actividades con segu
 
 ## Cuatro formas de crear un curso
 
-### 1. Con las herramientas de Moodle (máxima flexibilidad)
+### 1. Con las herramientas de Moodle (administradores)
+
+Editar actividades directamente en Moodle es tarea del administrador del sitio: el rol «Gestor de formación» trabaja con el asistente y los paquetes, cuyo contenido se limpia al importarlo. La plataforma sólo deja activos los módulos que usa (páginas y cuestionarios); el resto se desactiva en `aulasegura configurar` para reducir la superficie de ataque.
 
 1. **Panel de formación > Cursos > Crear curso manualmente**.
-2. Añade el contenido que quieras: páginas, vídeos (se suben arrastrando el fichero en el editor o se enlazan de Stream o YouTube), libros, H5P, cuestionarios con banco de preguntas, etc.
+2. Añade páginas (vídeos subidos arrastrando el fichero en el editor o enlazados de Stream o YouTube) y un cuestionario con banco de preguntas.
 3. Activa en cada actividad la **finalización** (por ejemplo, «ver» en las páginas y «aprobar» en el cuestionario) y, si quieres, restricciones de acceso para que se hagan en orden.
 4. Vuelve a **Panel > Cursos**, busca el curso en «Cursos de Moodle no gestionados» y pulsa **Activar en Aula Segura** para rellenar su ficha.
 
@@ -49,7 +51,7 @@ Un paquete es una carpeta (o un `.zip`) con un fichero `curso.md` y, opcionalmen
 
 El importador valida el paquete antes de crear nada (cabecera, duración, preguntas con respuesta correcta, ficheros existentes y de tipo permitido) y avisa si la duración estimada del contenido no encaja con la declarada. Si algo falla durante la creación, deshace el curso a medias.
 
-El curso creado queda en Moodle como cualquier otro: después se puede retocar en la web (cambiar un texto, sustituir un vídeo, añadir preguntas al banco).
+El curso creado queda en Moodle como cualquier otro. Para cambiarlo, lo habitual es exportarlo como paquete, editarlo e importarlo como versión nueva; un administrador también puede retocarlo en la web.
 
 Se conserva una copia del paquete importado (Panel > Cursos > Paquete) como evidencia del contenido de cada versión.
 

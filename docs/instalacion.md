@@ -66,12 +66,12 @@ Pasos que realiza:
 8. **Código**: Moodle 5.3 LTS y plugins oficiales de Microsoft 365 (`auth_oidc`, `local_o365`) en los commits fijados y verificados, y los plugins de Aula Segura (incluido el tema `theme_aulasegura`). El código queda en `/opt/aulasegura/moodle`, propiedad de root y **de sólo lectura para el servidor web**.
 9. **Datos y `config.php`**.
 10. **Idiomas**: descarga y comprueba (con la suma publicada por Moodle) el paquete de cada idioma disponible salvo `en`, que viene con Moodle. Si no se puede descargar, avisa y sigue; para el español instala uno mínimo.
-11. **Moodle**: instalación por línea de órdenes y aplicación de la configuración de seguridad, apariencia e idiomas (ver [ENS-ALTA.md](ENS-ALTA.md)).
+11. **Moodle**: instalación por línea de órdenes y aplicación de la configuración de seguridad, apariencia e idiomas (ver [seguridad.md](seguridad.md)).
 12. **Servidor web**: nginx con TLS 1.2/1.3, HSTS, cabeceras de seguridad, límites de peticiones en el inicio de sesión y en la verificación, y bloqueo de rutas internas.
 13. **Tareas**: cron cada minuto y copia diaria (systemd), auditoría a `/var/log/aulasegura/auditoria.log` (y a un SIEM si se indica), reglas de auditd, logrotate con la retención elegida.
 14. **Cortafuegos**: sólo SSH (puerto detectado, con límite de conexiones), 80 (redirige) y 443.
 15. **Cursos incluidos**: importa los de `cursos/`.
-16. **Verificación final**: extensiones PHP cargadas, servicios activos, PostgreSQL 17 o superior respondiendo, `nginx -t` y que la URL responde (se consulta en local, aunque el DNS aún no exista). Después ejecuta la comprobación ENS (es normal que fallen Entra ID, si aún no se ha configurado, y el TOTP del administrador, que se registra en el primer inicio de sesión).
+16. **Verificación final**: extensiones PHP cargadas, servicios activos, PostgreSQL 17 o superior respondiendo, `nginx -t` y que la URL responde (se consulta en local, aunque el DNS aún no exista). Después ejecuta la comprobación de controles de seguridad (es normal que fallen Entra ID, si aún no se ha configurado, y el TOTP del administrador, que se registra en el primer inicio de sesión).
 
 Al final muestra un resumen con la URL, la cuenta local, su contraseña (guardada también en `/root/aulasegura-credenciales.txt`, sólo root: guárdala en el gestor de secretos y **borra el fichero**) y los siguientes pasos. Si la verificación final encuentra problemas, lo indica y termina con código 1.
 
@@ -114,7 +114,7 @@ done
 
 Para los idiomas, el instalador busca `idioma/<código>.zip` en la carpeta de fuentes para cada código de `IDIOMAS` distinto de `en` y comprueba que el zip contiene un paquete de idioma de Moodle. Si falta alguno, intenta descargarlo; si tampoco puede, avisa y sigue (se puede instalar más tarde con `aulasegura idioma <código>`). La suma de comprobación se verifica en el equipo con conexión, como en el ejemplo.
 
-El instalador comprueba que `moodle/` y `o365/` son clones de git en los commits fijados y sin ficheros modificados ni añadidos; si no, se detiene.
+El instalador comprueba que `moodle/` y `o365/` son clones de git recién hechos en los commits fijados: `git fsck --full --strict`, sin ficheros modificados, añadidos ni ignorados (tampoco `vendor/`: lo genera siempre composer en el servidor), sin `alternates` ni worktrees enlazados y con un `.git/config` que sólo tenga claves básicas. Git se ejecuta sin la configuración global ni ganchos. Si algo no cuadra, se detiene. Si el clon tiene restos, límpialo antes con `git clean -xdff`. Para que composer funcione sin Internet, incluye su caché en `fuentes/composer-cache` (la que deja `composer install` con `COMPOSER_CACHE_DIR=fuentes/composer-cache`).
 
 Cópiala al servidor (junto con los paquetes de Ubuntu y PostgreSQL 17 desde un réplica interna) y ejecuta:
 
@@ -132,6 +132,19 @@ sudo ./instalar.sh --fuentes /ruta/fuentes
 | `--fuentes DIR` | Usa copias locales de Moodle, plugins e idiomas |
 | `--sin-cursos` | No importa los cursos incluidos |
 | `--sin-cortafuegos` | No configura ufw (si lo gestiona otro sistema) |
+| `--pruebas` | Permite instalar sin systemd (contenedores de pruebas). Sin él, la falta de systemd impide instalar, porque no habría cortafuegos, fail2ban, auditd ni tareas programadas. No es para producción |
+
+## Valores del fichero de configuración
+
+`aulasegura.conf` y `secretos.conf` se leen desde bash y desde PHP, así que los valores se guardan con reglas que ambos entienden igual: entre comillas dobles si no contienen `$`, `` ` ``, `\` ni `"`; si los contienen, entre comillas simples. No se admiten valores que empiecen o terminen con espacio o comilla, saltos de línea, tabuladores, ni que mezclen `'` o `;` con `$`, `` ` ``, `\` o `"`. El instalador lo comprueba antes de cambiar nada y avisa sin mostrar el valor (útil para contraseñas SMTP).
+
+## Copias fuera del servidor
+
+Con `COPIAS_REMOTO="usuario@servidor:/ruta"` cada copia cifrada se envía también por SSH con rsync. Prepara antes la clave SSH de root y `known_hosts`; si el servidor usa otro puerto, configúralo en `/root/.ssh/config`. La retención en el destino la gestiona el destino. Si el envío falla, la copia local se conserva y la orden termina con error.
+
+## Nombre del servidor
+
+Si el nombre (`FQDN`) no resuelve desde el propio servidor, `configurar` lo añade a `/etc/hosts` y lo avisa. Moodle lo necesita para sus comprobaciones internas de seguridad.
 
 ## Dónde queda cada cosa
 

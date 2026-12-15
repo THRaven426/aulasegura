@@ -2,7 +2,7 @@
 
 [English](README.md) · **Español**
 
-Aula Segura es una plataforma de formación obligatoria en **ciberseguridad y puesto seguro** que se completa antes de solicitar accesos. Emite certificados verificables, se conecta a **Microsoft Entra ID** y está pensada para justificarse en un sistema de **categoría ALTA del Esquema Nacional de Seguridad (ENS)**.
+Aula Segura es una plataforma de formación obligatoria en **ciberseguridad y puesto seguro** que se completa antes de solicitar accesos. Emite certificados verificables, se conecta a **Microsoft Entra ID** y viene bastionada de serie: MFA, roles con permisos mínimos, evidencias selladas, copias cifradas, auditoría y comprobación automática de seguridad.
 
 Está construida sobre **Moodle 5.3 LTS** (soporte de seguridad hasta octubre de 2029) con plugins propios. Añaden lo que Moodle no trae: certificados con sello de integridad y verificación pública, notificación de la finalización por parte del propio usuario, reglas de repetición y caducidad, panel de administración, asistente e importador de cursos, un tema en blanco y negro con modo claro y oscuro, y auditoría en syslog.
 
@@ -56,11 +56,11 @@ Está construida sobre **Moodle 5.3 LTS** (soporte de seguridad hasta octubre de
 - Rol «Gestor de formación» separado del administrador del sistema.
 - Página **Apariencia** para subir el logotipo, el logotipo compacto, el icono del navegador y la imagen de acceso, y para elegir el color principal, el color de acento, el modo de color por defecto y los textos.
 
-**Para operación y ENS**
+**Para operación y seguridad**
 - Instalador visual para Ubuntu Server 24.04 LTS. Comprueba todas las dependencias antes de cambiar nada, muestra una barra de progreso de 16 pasos, resume lo que va a instalar y pide confirmación.
 - **Cuenta local de seguridad** con contraseña aleatoria de 32 caracteres y **TOTP obligatorio**, certificado HTTPS de la organización (PEM o PFX, validado), bastionado, auditoría, copias cifradas y cortafuegos.
-- Comando `aulasegura` para estado, comprobación de controles ENS, copias y restauración, actualización con copia previa, gestores, apariencia, idiomas, renovación del certificado HTTPS y pruebas de aceptación.
-- Documentación de cumplimiento en [docs/ENS-ALTA.md](docs/ENS-ALTA.md).
+- Comando `aulasegura` para estado, comprobación de controles de seguridad (incluido el informe de seguridad de Moodle), copias y restauración, actualización con copia previa, gestores, apariencia, idiomas, renovación del certificado HTTPS y pruebas de aceptación.
+- Cada medida de seguridad, cómo se comprueba y qué evidencia deja: [docs/seguridad.md](docs/seguridad.md).
 
 ## Capturas
 
@@ -132,7 +132,7 @@ El instalador trabaja en 16 pasos:
 2. **Preguntas**: organización, apariencia (color, modo, logotipo e imágenes, textos de acceso), idiomas, cuenta local de seguridad, SMTP, Entra ID, operación y certificado HTTPS. Lo que se deje en blanco se puede configurar después.
 3. **Resumen y confirmación**: qué va a instalar y qué servicios y ficheros va a tocar; pregunta antes de seguir.
 4. a 15. Paquetes, configuración, HTTPS, base de datos, Moodle y plugins, idiomas, servidor web, tareas programadas, copias, auditoría, cortafuegos y cursos incluidos. Una barra de progreso y un indicador muestran qué se está haciendo; el registro completo queda en `/var/log/aulasegura/instalacion.log`.
-16. **Verificación final**: extensiones de PHP, servicios, `nginx -t`, una petición HTTPS al sitio y la comprobación de controles ENS.
+16. **Verificación final**: extensiones de PHP, servicios, `nginx -t`, una petición HTTPS al sitio y la comprobación de controles de seguridad.
 
 <p align="center"><img src="docs/capturas/instalador-1-comprobacion.png" alt="Comprobación previa del instalador" width="720"></p>
 
@@ -154,6 +154,7 @@ Opciones útiles:
 | `--fuentes DIR` | Instala sin Internet con copias locales de Moodle, de los plugins de Microsoft y de los idiomas. |
 | `--sin-cursos` | No importa los cursos incluidos. |
 | `--sin-cortafuegos` | No configura ufw. |
+| `--pruebas` | Permite instalar sin systemd, sólo para contenedores de pruebas. Sin ella, un servidor sin systemd se rechaza. |
 
 Todos los detalles en [docs/instalacion.md](docs/instalacion.md).
 
@@ -192,7 +193,7 @@ La plataforma está en **español e inglés**, y se pueden añadir más idiomas 
 | **Asistente «Crear curso»** (*Panel > Crear curso*) | Crear un curso completo desde el navegador: lecciones con imágenes, vídeo, audio y PDF desde el editor, preguntas con explicación y, si se quiere, la traducción al inglés de cada campo. |
 | **Paquete** (`curso.md` + `media/`, y opcionalmente `curso.en.md`) | Cursos reproducibles y versionados. Sube el `.zip` en *Panel > Importar curso*, revisa la vista previa e importa. O ejecuta `sudo aulasegura importar-curso RUTA`. |
 | **Con una IA** | Pasa a una IA las instrucciones de [docs/cursos-con-ia.md](docs/cursos-con-ia.md) y recibe un `curso.md` para revisar y validar. |
-| **Herramientas de Moodle** | Máxima flexibilidad para lo que las otras formas no cubren. |
+| **Herramientas de Moodle** | Para administradores del sitio, cuando las otras formas no cubren algo. |
 
 La plantilla con ejemplos se descarga desde la página de importación o se copia con `sudo aulasegura exportar-plantilla DIR`. Cualquier curso gestionado se puede exportar de nuevo como paquete. Cada importación se valida antes (cabecera, duración, preguntas con respuesta correcta, ficheros existentes y de tipo permitido) y crea una versión nueva sin perder la anterior.
 
@@ -211,7 +212,7 @@ Ambos son obligatorios para todo el personal, repetibles al caducar y requieren 
 
 ```bash
 sudo aulasegura estado          # resumen de la plataforma y los servicios
-sudo aulasegura comprobar       # comprobación de controles ENS
+sudo aulasegura comprobar       # comprobación de controles de seguridad
 sudo aulasegura copia           # copia cifrada con GPG
 sudo aulasegura actualizar      # actualiza Moodle, plugins y Aula Segura (con copia previa)
 sudo aulasegura apariencia      # colores, modo, logotipo, imágenes y textos
@@ -236,7 +237,7 @@ Entra ID hace falta en producción, pero no para evaluar la plataforma. En una m
 | [docs/formato-curso.md](docs/formato-curso.md) | Referencia del formato `curso.md`, con traducciones |
 | [docs/cursos-con-ia.md](docs/cursos-con-ia.md) | Instrucciones listas para pedir un curso a una IA |
 | [docs/operacion.md](docs/operacion.md) | Uso diario, comando `aulasegura`, copias, actualizaciones, incidencias |
-| [docs/ENS-ALTA.md](docs/ENS-ALTA.md) | Correspondencia con las medidas del ENS (categoría ALTA) y evidencias |
+| [docs/seguridad.md](docs/seguridad.md) | Medidas de seguridad, comprobación automática, evidencias y desarrollo seguro |
 | [docs/arquitectura.md](docs/arquitectura.md) | Componentes, datos que se tratan, flujos |
 | [CHANGELOG.md](CHANGELOG.md) | Cambios de cada versión y cómo actualizar |
 
@@ -252,6 +253,7 @@ plugins/quizaccess_aulasegura  regla de acceso a la evaluación (no repetir lo s
 cursos/                        cursos incluidos y plantilla de curso
 entra/                         script de registro en Entra ID
 pruebas/aceptacion.php         prueba de aceptación automatizada
+pruebas/sistema/               pruebas del instalador y la biblioteca común (bash pruebas/sistema/probar.sh)
 docs/                          documentación y capturas
 ```
 

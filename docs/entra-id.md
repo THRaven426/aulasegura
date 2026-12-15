@@ -13,7 +13,26 @@ Aula Segura ──► graph.microsoft.com (sincronización de usuarios cada hora
 
 ### Opción A: script (recomendado)
 
-Desde un equipo con PowerShell 7 y los módulos `Microsoft.Graph`:
+La aplicación se puede autenticar ante Entra ID con un **certificado** (recomendado: la clave privada no sale del servidor) o con un secreto.
+
+**Con certificado.** Genera el certificado en el servidor y registra sólo la parte pública:
+
+```bash
+sudo aulasegura entra-certificado          # deja /etc/aulasegura/entra/certificado-pendiente.pem
+```
+
+Copia ese `.pem` (es público) al equipo con PowerShell y ejecuta:
+
+```powershell
+./entra/registrar-aplicacion.ps1 -Fqdn formacion.empresa.local `
+    -GrupoUsuarios "<ID del grupo de usuarios>" `
+    -GrupoAdministradores "<ID del grupo de gestores>" `
+    -Credencial Certificado -RutaCertificado certificado-pendiente.pem
+```
+
+Después, en el servidor, `sudo aulasegura entra` y elige «certificado». Para **rotarlo** sin cortes: genera otro con `entra-certificado`, ejecuta el script con los dos `.pem` (`-RutaCertificado actual.pem,nuevo.pem`), activa el nuevo con `aulasegura entra` y vuelve a ejecutar el script sólo con el nuevo. Si prefieres generar el par en el equipo de PowerShell (el script avisa), impórtalo con `sudo aulasegura entra-certificado --importar CERT.pem CLAVE.pem` y borra la clave del equipo con `shred`.
+
+**Con secreto.** Desde un equipo con PowerShell 7 y los módulos `Microsoft.Graph`:
 
 ```powershell
 Install-Module Microsoft.Graph -Scope CurrentUser
@@ -28,11 +47,11 @@ El script:
 - Concede los permisos mínimos y el consentimiento de administrador:
   - Delegados: `openid`, `profile`, `email`, `offline_access`, `User.Read` (inicio de sesión).
   - De aplicación: sólo `User.Read.All` (sincronizar usuarios, departamento y responsable; sólo lectura). Si la aplicación tenía otros permisos de aplicación de Graph (por ejemplo `Directory.Read.All` de versiones anteriores), se retiran.
-- `-GrupoUsuarios` es obligatorio: la aplicación exige asignación y sólo pueden entrar los miembros de ese grupo y del de administradores. Los invitados (B2B) no entran salvo que alguien los añada a esos grupos.
+- `-GrupoUsuarios` y `-GrupoAdministradores` admiten el ID del grupo (recomendado) o su nombre; si el nombre coincide con varios grupos, el script se detiene. `-GrupoUsuarios` es obligatorio: la aplicación exige asignación y sólo pueden entrar los miembros de ese grupo y del de administradores. Los invitados (B2B) no entran salvo que alguien los añada a esos grupos.
 - Crea un secreto con caducidad (`-MesesSecreto`, 12 por defecto) y **retira los secretos anteriores**. Para cambiarlo sin cortar el acceso, ejecútalo con `-ConservarSecretosAnteriores`, aplica el nuevo con `sudo aulasegura entra` y vuelve a ejecutarlo sin esa opción.
 - Si hay varias aplicaciones con el mismo nombre, se detiene: indica cuál con `-AppId`.
-- Crea dos directivas de **acceso condicional** para esta aplicación: MFA y reautenticación cada 18 h para usuarios y cada 4 h para el grupo de administradores. Se crean en **modo sólo informe**; revísalas en los registros de inicio de sesión y actívalas con `-EstadoDirectivas enabled`.
-- Muestra el ID del inquilino, el ID de la aplicación y el secreto.
+- Crea dos directivas de **acceso condicional** para esta aplicación: MFA y reautenticación cada 18 h para usuarios y cada 4 h para el grupo de administradores. Se crean en **modo sólo informe** y el script lo avisa de forma destacada: mientras no se activen, **el MFA no se exige**. Revísalas en los registros de inicio de sesión y actívalas con `-EstadoDirectivas enabled`.
+- Muestra el ID del inquilino, el ID de la aplicación y, con secreto, el secreto. Con certificado, retira los secretos de la aplicación.
 
 Si ya tenéis una directiva global de MFA con esas frecuencias, podéis no crear las del script (`-EstadoDirectivas disabled`) y basta con comprobar que la aplicación queda incluida en la vuestra.
 
@@ -52,7 +71,7 @@ En el servidor:
 sudo aulasegura entra
 ```
 
-Pide el ID del inquilino, el ID de la aplicación y el secreto, los guarda en `/etc/aulasegura` y configura:
+Pide el ID del inquilino, el ID de la aplicación y el método (certificado o secreto), los guarda en `/etc/aulasegura` y configura:
 
 - Inicio de sesión sólo con Microsoft 365 (redirección automática).
 - Correspondencia de campos: nombre, apellidos, correo, departamento, empresa, puesto (campo «Puesto») y correo del responsable (campo «Email del responsable»), actualizados en cada inicio de sesión y bloqueados para edición.
