@@ -27,6 +27,39 @@
 
 - README en inglés (`README.md`) y en español (`README.es.md`) con capturas nuevas.
 
+## Sin publicar — Seguridad
+
+Revisión completa del código (OWASP ASVS 4.0.3 nivel 2 y política de seguridad de Moodle), del instalador y del servidor, y de la configuración de Moodle.
+
+### Permisos y contenido
+
+- **Corregido:** el rol «Gestor de formación» heredaba los permisos de profesor en todo el sitio (editar actividades sin limpiar el HTML, cambiar notas, leer mensajes). Ahora no tiene arquetipo y sólo tiene una lista cerrada de permisos; al actualizar se limpia.
+- HTML limpiado siempre al mostrarse (`forceclean`); los vídeos de SharePoint/Stream se incrustan desde el navegador.
+- Métodos de inicio de sesión limitados a Entra ID y cuentas locales; nombre, correo y departamento bloqueados también en cuentas locales; WebAuthn como segundo factor opcional.
+- Módulos, bloques, filtros (MathJax por CDN, H5P) y repositorios sin uso desactivados; sin ficheros privados; subidas de hasta 256 MB.
+- La ruta de la clave de sellado sólo se lee de `config.php`; la verificación pública sólo muestra el nombre completo al titular y a los gestores; mismo error para certificados ajenos e inexistentes; el importador limita lo descomprimido a 1 GiB.
+- Privacidad: el borrado anonimiza las notificaciones y conserva los certificados; metadatos completos.
+- Se registran los cambios de configuración de los cursos y de la apariencia.
+- «Modo de edición» sólo para quien puede editar la página.
+
+### Servidor e instalador
+
+- **Corregido:** `aulasegura comprobar` se detenía a mitad y no evaluaba los últimos controles. Ahora los evalúa todos, incluye el informe de seguridad de Moodle y marca como fallo lo que no puede verificar.
+- Sin systemd la instalación se rechaza salvo con `--pruebas`.
+- nginx: CSP, límites sólo en los envíos de inicio de sesión, 8 MB salvo en las subidas de Moodle, `.php` internos denegados, OCSP stapling. PHP-FPM con `open_basedir`, sin funciones de ejecución y sin `allow_url_fopen`.
+- fail2ban con jaulas propias, auditd ampliado con reglas inmutables, PostgreSQL registra conexiones, registros 0640.
+- `--fuentes` verifica los clones con `git fsck` y árbol limpio; clave de PostgreSQL exactamente una; idiomas descomprimidos sin privilegios.
+- Copias opcionales fuera del servidor (`COPIAS_REMOTO`); restauración sólo de copias cifradas; si `actualizar` falla, el sitio queda en mantenimiento.
+- `conf_poner` guarda los valores con comillas de forma segura o los rechaza con un aviso.
+- Entra ID con certificado (`aulasegura entra-certificado`) además de secreto; grupos por ID y aviso si el acceso condicional no se aplica.
+- Moodle 5.3.2.
+
+### Calidad
+
+- Cabecera GPL y documentación en todos los PHP; moodle-cs sin errores; plurales correctos.
+- Pruebas PHPUnit del plugin y pruebas del instalador (`pruebas/sistema/probar.sh`); integración continua en GitHub.
+- Documentación de las medidas en [docs/seguridad.md](docs/seguridad.md).
+
 ## 1.0.1 — 2026-11-24 — Revisión de seguridad
 
 Versión de correcciones: tres rondas de revisión de seguridad y funcionamiento. No cambia el uso de la
