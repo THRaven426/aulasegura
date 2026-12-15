@@ -27,6 +27,14 @@ $mds-color-blue-900: mix(#000000, $primary, 60%);
 // Avisos informativos en gris neutro, en lugar del turquesa de Moodle.
 $info: #474747;
 
+// Iconos de actividad en gris, sin los colores por tipo de Moodle.
+$activity-icon-administration-bg: #474747;
+$activity-icon-assessment-bg: #474747;
+$activity-icon-collaboration-bg: #474747;
+$activity-icon-communication-bg: #474747;
+$activity-icon-content-bg: #474747;
+$activity-icon-interactivecontent-bg: #474747;
+
 $body-bg: #ffffff;
 $body-color: #161616;
 $headings-color: #0d0d0d;
