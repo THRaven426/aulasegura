@@ -7,12 +7,14 @@ defined('MOODLE_INTERNAL') || die();
 class paquete {
 
     const CLAVES = ['codigo', 'titulo', 'categoria', 'version', 'duracion', 'repetible', 'validez_meses', 'audiencia',
-        'notificar', 'destinatarios', 'notificar_responsable', 'nota_minima', 'intentos', 'preguntas', 'autor'];
+        'notificar', 'destinatarios', 'notificar_responsable', 'nota_minima', 'intentos', 'preguntas', 'autor', 'idioma', 'portada'];
+    const IMAGENES = ['png', 'jpg', 'jpeg', 'gif', 'webp'];
     const MEDIA = ['mp4', 'webm', 'm4v', 'mp3', 'ogg', 'png', 'jpg', 'jpeg', 'gif', 'webp', 'pdf'];
     const MAX_ENTRADAS = 2000;
     const MAX_BYTES = 4294967296;
-    const BLOQUES = ['aviso', 'importante', 'consejo', 'ejemplo', 'nota'];
-    const TITULOS_CUESTIONARIO = ['cuestionario', 'evaluacion', 'evaluación', 'evaluación final', 'evaluacion final', 'test'];
+    const BLOQUES = ['aviso', 'importante', 'consejo', 'ejemplo', 'nota', 'warning', 'important', 'tip', 'example', 'note'];
+    const TITULOS_CUESTIONARIO = ['cuestionario', 'evaluacion', 'evaluación', 'evaluación final', 'evaluacion final', 'test',
+        'quiz', 'assessment', 'final assessment', 'evaluation', 'final quiz'];
 
     public $directorio;
     public $meta = [];
@@ -22,6 +24,10 @@ class paquete {
     public $errores = [];
     public $avisos = [];
     public $ficheros = [];
+    public $traducciones = [];
+    public $portada = null;
+    public $portadaborrador = 0;
+    public $introduccionborrador = 0;
 
     public static function desde_directorio(string $directorio): self {
         $p = new self();
@@ -31,8 +37,92 @@ class paquete {
             $p->errores[] = get_string('imp_sincursomd', 'local_aulasegura');
             return $p;
         }
-        $p->analizar(file_get_contents($fichero));
+        if (!$p->analizar(file_get_contents($fichero))) {
+            return $p;
+        }
+        $p->validar();
+        $p->cargar_traducciones();
         return $p;
+    }
+
+    protected function cargar_traducciones(): void {
+        $principal = $this->idioma();
+        foreach (glob($this->directorio . '/curso.*.md') ?: [] as $fichero) {
+            if (!preg_match('/^curso\.([a-z0-9_]+)\.md$/', basename($fichero), $m) || !\local_aulasegura\i18n::valido($m[1])) {
+                $this->avisos[] = get_string('imp_tr_nombre', 'local_aulasegura', s(basename($fichero)));
+                continue;
+            }
+            $idioma = $m[1];
+            if ($idioma === $principal) {
+                $this->errores[] = get_string('imp_tr_mismoidioma', 'local_aulasegura', $idioma);
+                continue;
+            }
+            $t = new self();
+            $t->directorio = $this->directorio;
+            $t->meta['idioma'] = $idioma;
+            if ($t->analizar(file_get_contents($fichero))) {
+                $t->validar_traduccion($this);
+            }
+            foreach ($t->errores as $e) {
+                $this->errores[] = get_string('imp_tr_error', 'local_aulasegura', (object) ['idioma' => $idioma, 'error' => $e]);
+            }
+            foreach ($t->avisos as $a) {
+                $this->avisos[] = get_string('imp_tr_error', 'local_aulasegura', (object) ['idioma' => $idioma, 'error' => $a]);
+            }
+            $this->ficheros += $t->ficheros;
+            $this->traducciones[$idioma] = $t;
+        }
+        ksort($this->traducciones);
+    }
+
+    public function idioma(): string {
+        $idioma = \core_text::strtolower(trim((string) $this->meta('idioma', 'es')));
+        return \local_aulasegura\i18n::valido($idioma) ? $idioma : 'es';
+    }
+
+    public function idiomas(): array {
+        return array_merge([$this->idioma()], array_keys($this->traducciones));
+    }
+
+    public function variantes(callable $valor): array {
+        $resultado = [$this->idioma() => $valor($this)];
+        foreach ($this->traducciones as $idioma => $t) {
+            $resultado[$idioma] = $valor($t);
+        }
+        return $resultado;
+    }
+
+    protected function validar_traduccion(paquete $principal): void {
+        foreach (array_keys($this->meta) as $clave) {
+            if (!in_array($clave, ['titulo', 'idioma'], true)) {
+                $this->avisos[] = get_string('imp_tr_clave', 'local_aulasegura', $clave);
+            }
+        }
+        if (trim((string) $this->meta('titulo', '')) === '') {
+            $this->avisos[] = get_string('imp_tr_sintitulo', 'local_aulasegura');
+            $this->meta['titulo'] = $principal->meta('titulo');
+        }
+        $a = (object) ['esperado' => count($principal->lecciones), 'encontrado' => count($this->lecciones)];
+        if ($a->esperado !== $a->encontrado) {
+            $this->errores[] = get_string('imp_tr_lecciones', 'local_aulasegura', $a);
+        }
+        $a = (object) ['esperado' => count($principal->preguntas), 'encontrado' => count($this->preguntas)];
+        if ($a->esperado !== $a->encontrado) {
+            $this->errores[] = get_string('imp_tr_preguntas', 'local_aulasegura', $a);
+        } else {
+            foreach ($principal->preguntas as $k => $p) {
+                $q = $this->preguntas[$k];
+                if (count($p['opciones']) !== count($q['opciones'])) {
+                    $this->errores[] = get_string('imp_tr_opciones', 'local_aulasegura', $k + 1);
+                } else if (array_column($p['opciones'], 'correcta') !== array_column($q['opciones'], 'correcta')) {
+                    $this->errores[] = get_string('imp_tr_correctas', 'local_aulasegura', $k + 1);
+                }
+            }
+        }
+        foreach ($this->lecciones as $leccion) {
+            $this->recoger_ficheros($leccion['markdown']);
+        }
+        $this->recoger_ficheros($this->introduccion);
     }
 
     public static function desde_zip(string $zip): self {
@@ -77,7 +167,7 @@ class paquete {
         return in_array($v, ['si', 'sí', 's', 'yes', 'y', 'true', '1'], true) ? 1 : 0;
     }
 
-    protected function analizar(string $texto): void {
+    protected function analizar(string $texto): bool {
         $texto = str_replace(["\r\n", "\r"], "\n", $texto);
         if (substr($texto, 0, 3) === "\xEF\xBB\xBF") {
             $texto = substr($texto, 3);
@@ -86,7 +176,7 @@ class paquete {
         $i = 0;
         if (trim($lineas[0] ?? '') !== '---') {
             $this->errores[] = get_string('imp_sincabecera', 'local_aulasegura');
-            return;
+            return false;
         }
         $i = 1;
         $n = count($lineas);
@@ -111,7 +201,7 @@ class paquete {
         }
         if ($i >= $n) {
             $this->errores[] = get_string('imp_cabeceraabierta', 'local_aulasegura');
-            return;
+            return false;
         }
         $i++;
         $actual = null;
@@ -149,7 +239,7 @@ class paquete {
         }
         $this->introduccion = trim(implode("\n", $intro));
         $this->analizar_cuestionario($cuestionario);
-        $this->validar();
+        return true;
     }
 
     protected function analizar_cuestionario(array $lineas): void {
@@ -178,7 +268,7 @@ class paquete {
         }
     }
 
-    protected function validar(): void {
+    public function validar(): void {
         $codigo = (string) $this->meta('codigo', '');
         if (!preg_match('/^[A-Z0-9][A-Z0-9-]{1,30}$/', $codigo)) {
             $this->errores[] = get_string('imp_codigo', 'local_aulasegura');
@@ -243,10 +333,29 @@ class paquete {
         if ($porintento < 0 || $porintento > count($this->preguntas)) {
             $this->errores[] = get_string('imp_preguntas', 'local_aulasegura');
         }
-        foreach ($this->lecciones as $leccion) {
-            $this->recoger_ficheros($leccion['markdown']);
+        $idioma = \core_text::strtolower(trim((string) $this->meta('idioma', 'es')));
+        if (!\local_aulasegura\i18n::valido($idioma)) {
+            $this->errores[] = get_string('imp_idioma', 'local_aulasegura', s($idioma));
         }
-        $this->recoger_ficheros($this->introduccion);
+        foreach ($this->lecciones as $leccion) {
+            if (isset($leccion['markdown'])) {
+                $this->recoger_ficheros($leccion['markdown']);
+            }
+        }
+        if ($this->directorio !== null) {
+            $this->recoger_ficheros($this->introduccion);
+        }
+        $portada = trim((string) $this->meta('portada', ''));
+        if ($portada !== '' && $this->directorio !== null) {
+            $ruta = $this->resolver($portada);
+            if ($ruta === null) {
+                $this->errores[] = get_string('imp_ficherofalta', 'local_aulasegura', s($portada));
+            } else if (!in_array(\core_text::strtolower(pathinfo($ruta, PATHINFO_EXTENSION)), self::IMAGENES, true)) {
+                $this->errores[] = get_string('imp_ficherotipo', 'local_aulasegura', s($portada));
+            } else {
+                $this->portada = $ruta;
+            }
+        }
         $estimado = $this->minutos_estimados();
         if ($duracion >= 30 && ($estimado < $duracion * 0.5 || $estimado > $duracion * 1.5)) {
             $this->avisos[] = get_string('imp_estimacion', 'local_aulasegura', (object) ['estimado' => $estimado,
@@ -284,6 +393,9 @@ class paquete {
     }
 
     public function resolver(string $ref): ?string {
+        if ($this->directorio === null) {
+            return null;
+        }
         if (strpos($ref, '..') !== false || str_starts_with($ref, '/')) {
             return null;
         }
@@ -299,18 +411,37 @@ class paquete {
         $palabras = 0;
         $videos = 0;
         foreach ($this->lecciones as $l) {
-            $limpio = preg_replace('/^:::.*$/mu', '', $l['markdown']);
+            $medios = self::medios($l);
+            $limpio = isset($l['markdown']) ? preg_replace('/^:::.*$/mu', '', $l['markdown']) : html_to_text($l['html'], 0, false);
             $palabras += count(preg_split('/\s+/u', trim(strip_tags($limpio)), -1, PREG_SPLIT_NO_EMPTY));
-            $videos += preg_match_all('/^:::video\s+/mu', $l['markdown']);
+            $videos += $medios['videos'];
         }
         $porintento = (int) $this->meta('preguntas', 0) ?: count($this->preguntas);
         return (int) round($palabras / 130 + $videos * 4 + $porintento * 0.8);
+    }
+
+    public static function medios(array $leccion): array {
+        if (isset($leccion['markdown'])) {
+            $md = $leccion['markdown'];
+            return [
+                'imagenes' => preg_match_all('/!\[[^\]]*\]\(/u', $md),
+                'videos' => preg_match_all('/^:::video\s+/mu', $md),
+                'audios' => preg_match_all('/^:::audio\s+/mu', $md),
+            ];
+        }
+        $html = (string) ($leccion['html'] ?? '');
+        return [
+            'imagenes' => preg_match_all('/<img\b/i', $html),
+            'videos' => preg_match_all('/<video\b|<iframe\b/i', $html) + preg_match_all('/<a\b[^>]*href="[^"]+\.(mp4|webm|m4v)"/i', $html),
+            'audios' => preg_match_all('/<audio\b/i', $html) + preg_match_all('/<a\b[^>]*href="[^"]+\.(mp3|ogg)"/i', $html),
+        ];
     }
 
     public function resumen(): array {
         return [
             'codigo' => $this->meta('codigo', ''),
             'titulo' => $this->meta('titulo', ''),
+            'idiomas' => implode(', ', $this->idiomas()),
             'version' => (int) $this->meta('version', 1),
             'duracion' => (int) $this->meta('duracion', 0),
             'estimado' => $this->minutos_estimados(),

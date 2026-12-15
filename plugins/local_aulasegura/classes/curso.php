@@ -98,6 +98,15 @@ class curso {
         }
     }
 
+    public static function audiencia_texto(string $audiencia): string {
+        $clave = \core_text::strtolower(trim($audiencia));
+        if (in_array($clave, ['todos', 'voluntario'], true)) {
+            return get_string('audiencia_' . $clave, 'local_aulasegura');
+        }
+        $departamentos = self::departamentos($audiencia);
+        return $departamentos ? get_string('audiencia_lista', 'local_aulasegura', implode(', ', $departamentos)) : $audiencia;
+    }
+
     public static function destinatarios(?string $texto): array {
         $resultado = [];
         if ($texto === null || trim($texto) === '') {
