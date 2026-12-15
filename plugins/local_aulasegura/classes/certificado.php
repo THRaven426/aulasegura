@@ -29,18 +29,33 @@ class certificado {
     const FIRMA_VERSION = 2;
     const FICHERO_CLAVE = '/etc/aulasegura/sello.key';
 
+    const DIRECTORIO_CLAVE = '/etc/aulasegura/';
+
     public static function fichero_clave(): string {
         global $CFG;
-        return !empty($CFG->local_aulasegura_sello) ? (string) $CFG->local_aulasegura_sello : self::FICHERO_CLAVE;
+        $ruta = (string) ($CFG->config_php_settings['local_aulasegura_sello'] ?? '');
+        if ($ruta === '') {
+            return self::FICHERO_CLAVE;
+        }
+        $real = realpath($ruta);
+        if ($real !== false) {
+            $ruta = $real;
+        }
+        if (!str_starts_with($ruta, self::DIRECTORIO_CLAVE) || preg_match('#/\.\.?(/|$)#', $ruta)) {
+            error_log('local_aulasegura: $CFG->local_aulasegura_sello debe estar en ' . self::DIRECTORIO_CLAVE . ': ' . $ruta);
+            return '';
+        }
+        return $ruta;
     }
 
     public static function secreto(): string {
         static $secreto = null;
         if ($secreto === null) {
             $ruta = self::fichero_clave();
-            $leido = is_readable($ruta) ? trim((string) file_get_contents($ruta)) : '';
+            $leido = $ruta !== '' && is_readable($ruta) ? trim((string) file_get_contents($ruta)) : '';
             if (!preg_match('/^[0-9a-f]{64,}$/', $leido)) {
-                throw new \moodle_exception('sinclavesello', 'local_aulasegura', '', $ruta);
+                error_log('local_aulasegura: falta la clave de sellado de certificados o no es válida: ' . $ruta);
+                throw new \moodle_exception('sinclavesello', 'local_aulasegura');
             }
             $secreto = $leido;
         }
