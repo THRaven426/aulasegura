@@ -1263,6 +1263,87 @@ fqdn_local_asegurar() {
     aviso "$fqdn no resolvía desde el servidor: añadido a /etc/hosts (127.0.1.1). Dalo de alta también en el DNS."
 }
 
+AS_ENTRA_DIR="$AS_ETC/entra"
+AS_ENTRA_ENLACE_CLAVE="aulasegura-entra-clave.pem"
+AS_ENTRA_ENLACE_CERT="aulasegura-entra-certificado.pem"
+
+entra_metodo_valido() {
+    [[ "$1" =~ ^(secreto|certificado)$ ]] && return 0
+    aviso "Indica «secreto» o «certificado»."
+    return 1
+}
+
+entra_huella() {
+    openssl x509 -in "$1" -noout -fingerprint -sha1 2>/dev/null | sed 's/^[^=]*=//; s/://g'
+}
+
+entra_caducidad() {
+    openssl x509 -in "$1" -noout -enddate 2>/dev/null | sed 's/^notAfter=//'
+}
+
+entra_par_valido() {
+    local cert="$1" clave="$2" bits
+    openssl x509 -in "$cert" -noout -checkend 2592000 >/dev/null 2>&1 \
+        || { aviso "$cert no es un certificado X.509 PEM o caduca en menos de 30 días."; return 1; }
+    openssl pkey -in "$clave" -noout -passin pass: >/dev/null 2>&1 \
+        || { aviso "$clave no es una clave privada PEM sin contraseña."; return 1; }
+    [[ "$(openssl x509 -in "$cert" -noout -pubkey | openssl sha256)" == "$(openssl pkey -in "$clave" -pubout -passin pass: | openssl sha256)" ]] \
+        || { aviso "La clave privada no corresponde al certificado."; return 1; }
+    bits="$(openssl x509 -in "$cert" -noout -text 2>/dev/null | sed -n 's/.*Public-Key: (\([0-9]*\) bit).*/\1/p' | head -n1)"
+    openssl x509 -in "$cert" -noout -text 2>/dev/null | grep -q 'rsaEncryption' && [[ "${bits:-0}" -ge 2048 ]] \
+        || { aviso "Entra ID necesita un certificado RSA de 2048 bits o más."; return 1; }
+}
+
+entra_certificado_guardar() {
+    local cert="$1" clave="$2" sufijo="$3"
+    install -d -m 0750 -o root -g "$AS_USUARIO_WEB" "$AS_ENTRA_DIR"
+    (umask 077; openssl pkey -in "$clave" -passin pass: -out "$AS_ENTRA_DIR/.clave$sufijo.tmp") || return 1
+    openssl x509 -in "$cert" -out "$AS_ENTRA_DIR/.certificado$sufijo.tmp" || return 1
+    chown root:"$AS_USUARIO_WEB" "$AS_ENTRA_DIR/.clave$sufijo.tmp" "$AS_ENTRA_DIR/.certificado$sufijo.tmp"
+    chmod 0440 "$AS_ENTRA_DIR/.clave$sufijo.tmp"
+    chmod 0444 "$AS_ENTRA_DIR/.certificado$sufijo.tmp"
+    mv -f "$AS_ENTRA_DIR/.clave$sufijo.tmp" "$AS_ENTRA_DIR/clave$sufijo.pem"
+    mv -f "$AS_ENTRA_DIR/.certificado$sufijo.tmp" "$AS_ENTRA_DIR/certificado$sufijo.pem"
+}
+
+entra_certificado_crear() {
+    local fqdn="$1" dias="${2:-730}" tmp r=0
+    [[ "$dias" =~ ^[0-9]{1,4}$ ]] && (( dias >= 30 )) || { aviso "Días de validez no válidos: $dias."; return 1; }
+    install -d -m 0750 -o root -g "$AS_USUARIO_WEB" "$AS_ENTRA_DIR"
+    tmp="$(mktemp -d -p "$AS_ENTRA_DIR")"
+    openssl req -x509 -newkey rsa:3072 -sha256 -days "$dias" -nodes -subj "/CN=Aula Segura $fqdn" \
+        -keyout "$tmp/clave.pem" -out "$tmp/certificado.pem" >/dev/null 2>&1 \
+        && entra_certificado_guardar "$tmp/certificado.pem" "$tmp/clave.pem" "-pendiente" || r=1
+    shred -u -- "$tmp/clave.pem" 2>/dev/null || true
+    rm -rf -- "$tmp"
+    return "$r"
+}
+
+entra_certificado_importar() {
+    local cert="$1" clave="$2"
+    entra_par_valido "$cert" "$clave" || return 1
+    entra_certificado_guardar "$cert" "$clave" "-pendiente"
+}
+
+entra_certificado_activar() {
+    [[ -f "$AS_ENTRA_DIR/clave-pendiente.pem" && -f "$AS_ENTRA_DIR/certificado-pendiente.pem" ]] || return 0
+    if [[ -f "$AS_ENTRA_DIR/certificado.pem" ]]; then
+        mv -f "$AS_ENTRA_DIR/certificado.pem" "$AS_ENTRA_DIR/certificado-anterior.pem"
+    fi
+    [[ -f "$AS_ENTRA_DIR/clave.pem" ]] && { shred -u -- "$AS_ENTRA_DIR/clave.pem" 2>/dev/null || rm -f -- "$AS_ENTRA_DIR/clave.pem"; }
+    mv -f "$AS_ENTRA_DIR/clave-pendiente.pem" "$AS_ENTRA_DIR/clave.pem"
+    mv -f "$AS_ENTRA_DIR/certificado-pendiente.pem" "$AS_ENTRA_DIR/certificado.pem"
+}
+
+entra_certificado_publicar() {
+    local d="$AS_DATOS/microsoft_certs"
+    [[ -f "$AS_ENTRA_DIR/clave.pem" && -f "$AS_ENTRA_DIR/certificado.pem" ]] || return 0
+    sudo -u "$AS_USUARIO_WEB" mkdir -p "$d"
+    chmod 0750 "$d"
+    ln -sfn "$AS_ENTRA_DIR/clave.pem" "$d/$AS_ENTRA_ENLACE_CLAVE"
+    ln -sfn "$AS_ENTRA_DIR/certificado.pem" "$d/$AS_ENTRA_ENLACE_CERT"
+}
+
 servicio_activo() {
     if con_systemd; then
         systemctl is-active --quiet "$1"

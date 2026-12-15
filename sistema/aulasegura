@@ -31,7 +31,9 @@ Estado
 
 Configuración
   configurar                  vuelve a aplicar /etc/aulasegura/aulasegura.conf
-  entra                       configura o cambia los datos de Microsoft Entra ID
+  entra                       configura o cambia los datos de Microsoft Entra ID (secreto o certificado)
+  entra-certificado [--dias N] [--importar CERT CLAVE]
+                              prepara un certificado nuevo para Entra ID (se activa con «entra»)
   certificado                 sustituye el certificado HTTPS (PEM o PFX) con validación
   apariencia                  colores, modo claro/oscuro, logotipo, imágenes y textos
   idioma CODIGO [CODIGO...]   instala o actualiza paquetes de idioma (es, en, ca, gl, eu...)
@@ -87,23 +89,112 @@ orden_configurar() {
     servicio reload "php$AS_PHPV-fpm" || servicio restart "php$AS_PHPV-fpm" || true
     servicio restart rsyslog || true
     [[ "${ANTIVIRUS,,}" =~ ^(si|sí|yes)$ ]] && { servicio restart clamav-daemon || true; }
-    as_cli configurar.php
+    aplicar_configuracion
     registrar "configurar"
 }
 
+moodle_cfg() {
+    moodle_cli admin/cli/cfg.php --component=auth_oidc --name="$1" --set="$2" >/dev/null
+}
+
+entra_oidc_ajustar() {
+    local tenant base
+    [[ "$(conf_valor ENTRA_AUTENTICACION)" == "certificado" && -f "$AS_ENTRA_DIR/clave.pem" ]] || return 0
+    entra_certificado_publicar
+    [[ -n "$(moodle_cli admin/cli/cfg.php --component=auth_oidc --name=clientid 2>/dev/null)" ]] || return 0
+    tenant="$(conf_valor ENTRA_TENANT)"
+    base="https://login.microsoftonline.com/$tenant/oauth2/v2.0"
+    moodle_cfg idptype 2
+    moodle_cfg authendpoint "$base/authorize"
+    moodle_cfg tokenendpoint "$base/token"
+    moodle_cfg oidcscope "openid profile email offline_access"
+    moodle_cfg clientauthmethod 2
+    moodle_cfg clientcertsource 2
+    moodle_cfg clientcertfile "$AS_ENTRA_ENLACE_CERT"
+    moodle_cfg clientprivatekeyfile "$AS_ENTRA_ENLACE_CLAVE"
+    moodle_cfg clientcertpassphrase ""
+    moodle_cfg clientsecret ""
+}
+
+aplicar_configuracion() {
+    as_cli configurar.php || return $?
+    entra_oidc_ajustar
+}
+
+entra_certificado_mostrar() {
+    local cert="$1"
+    ui_fila info "Certificado" "$cert (público: puedes copiarlo sin riesgo)"
+    ui_fila info "Huella SHA-1" "$(entra_huella "$cert")"
+    ui_fila info "Caduca" "$(entra_caducidad "$cert")"
+}
+
+orden_entra_certificado() {
+    local dias=730 cert="" clave=""
+    while (( $# )); do
+        case "$1" in
+            --dias) dias="${2:?Indica los días}"; shift 2 ;;
+            --importar) cert="${2:?Indica el certificado PEM}"; clave="${3:?Indica la clave privada PEM}"; shift 3 ;;
+            *) error "Uso: aulasegura entra-certificado [--dias N] [--importar CERTIFICADO.pem CLAVE.pem]" ;;
+        esac
+    done
+    if [[ -n "$cert" ]]; then
+        entra_certificado_importar "$cert" "$clave" || error "No se ha importado el certificado."
+        aviso "La clave privada importada se ha copiado a $AS_ENTRA_DIR: borra el original con «shred -u $clave»."
+    else
+        entra_certificado_crear "$(conf_valor FQDN)" "$dias" || error "No se pudo generar el certificado."
+    fi
+    registrar "entra-certificado huella=$(entra_huella "$AS_ENTRA_DIR/certificado-pendiente.pem")"
+    ok "Certificado preparado (pendiente de activar). La clave privada no sale del servidor: $AS_ENTRA_DIR/clave-pendiente.pem (root:$AS_USUARIO_WEB 0440)."
+    entra_certificado_mostrar "$AS_ENTRA_DIR/certificado-pendiente.pem"
+    titulo "Siguientes pasos"
+    if [[ -f "$AS_ENTRA_DIR/certificado.pem" ]]; then
+        info "1. Registra el nuevo certificado sin retirar el actual:"
+        info "   registrar-aplicacion.ps1 ... -Credencial Certificado -RutaCertificado certificado.pem,certificado-pendiente.pem"
+    else
+        info "1. Registra el certificado: registrar-aplicacion.ps1 ... -Credencial Certificado -RutaCertificado certificado-pendiente.pem"
+    fi
+    info "   (copia los .pem públicos de $AS_ENTRA_DIR al equipo con PowerShell)"
+    info "2. Actívalo: sudo aulasegura entra (autenticación «certificado»)"
+}
+
 orden_entra() {
-    local tenant cliente
-    tenant="$(conf_valor ENTRA_TENANT)"; cliente="$(conf_valor ENTRA_CLIENTE)"
+    local tenant cliente metodo
+    tenant="$(conf_valor ENTRA_TENANT)"; cliente="$(conf_valor ENTRA_CLIENTE)"; metodo="$(conf_valor ENTRA_AUTENTICACION)"
     info "URI de redirección que debe tener la aplicación: https://$(conf_valor FQDN)/auth/oidc/"
-    ENTRA_TENANT=""; ENTRA_CLIENTE=""; ENTRA_SECRETO=""
+    ENTRA_TENANT=""; ENTRA_CLIENTE=""; ENTRA_SECRETO=""; ENTRA_AUTENTICACION=""
     preguntar ENTRA_TENANT "ID del inquilino (tenant)" "$tenant"
     preguntar ENTRA_CLIENTE "ID de la aplicación (cliente)" "$cliente"
-    preguntar_secreto ENTRA_SECRETO "Secreto de la aplicación (vacío para mantener el actual)"
+    [[ "$ENTRA_TENANT" =~ ^[0-9a-fA-F-]{36}$|^[A-Za-z0-9.-]+$ && "$ENTRA_CLIENTE" =~ ^[0-9a-fA-F-]{36}$ ]] \
+        || error "El inquilino debe ser un GUID o un dominio y la aplicación, un GUID."
+    explicar "Certificado: la clave privada se genera y se queda en el servidor; es lo recomendado. Secreto: texto que caduca y hay que copiar."
+    preguntar_valido ENTRA_AUTENTICACION "Autenticación de la aplicación (secreto/certificado)" "${metodo:-secreto}" entra_metodo_valido
+    if [[ "$ENTRA_AUTENTICACION" == "certificado" ]]; then
+        if [[ -f "$AS_ENTRA_DIR/certificado-pendiente.pem" ]]; then
+            entra_certificado_mostrar "$AS_ENTRA_DIR/certificado-pendiente.pem"
+            confirmar "¿Está ya registrado en Entra ID este certificado pendiente? Se activará y se retirará la clave actual" \
+                || { info "No se ha cambiado nada."; return 0; }
+            entra_certificado_activar
+        elif [[ ! -f "$AS_ENTRA_DIR/clave.pem" ]]; then
+            entra_certificado_crear "$(conf_valor FQDN)" || error "No se pudo generar el certificado."
+            entra_certificado_activar
+            aviso "Certificado nuevo: el inicio de sesión con Entra ID fallará hasta registrarlo con registrar-aplicacion.ps1 -Credencial Certificado -RutaCertificado certificado.pem."
+        fi
+        conf_poner ENTRA_SECRETO "" "$AS_SECRETOS"
+    else
+        preguntar_secreto ENTRA_SECRETO "Secreto de la aplicación (vacío para mantener el actual)"
+        [[ -n "$ENTRA_SECRETO" ]] && conf_poner ENTRA_SECRETO "$ENTRA_SECRETO" "$AS_SECRETOS"
+        [[ -n "$(conf_valor ENTRA_SECRETO "$AS_SECRETOS")" ]] || error "Falta el secreto de la aplicación."
+    fi
     conf_poner ENTRA_TENANT "$ENTRA_TENANT"
     conf_poner ENTRA_CLIENTE "$ENTRA_CLIENTE"
-    [[ -n "$ENTRA_SECRETO" ]] && conf_poner ENTRA_SECRETO "$ENTRA_SECRETO" "$AS_SECRETOS"
-    as_cli configurar.php
-    registrar "entra tenant=$ENTRA_TENANT cliente=$ENTRA_CLIENTE"
+    conf_poner ENTRA_AUTENTICACION "$ENTRA_AUTENTICACION"
+    aplicar_configuracion
+    registrar "entra tenant=$ENTRA_TENANT cliente=$ENTRA_CLIENTE autenticacion=$ENTRA_AUTENTICACION"
+    if [[ "$ENTRA_AUTENTICACION" == "certificado" ]]; then
+        entra_certificado_mostrar "$AS_ENTRA_DIR/certificado.pem"
+        [[ -f "$AS_ENTRA_DIR/certificado-anterior.pem" ]] \
+            && info "Cuando el acceso funcione, retira el certificado anterior en Entra ID: registrar-aplicacion.ps1 ... -Credencial Certificado -RutaCertificado certificado.pem"
+    fi
     ok "Entra ID configurado. Completa el consentimiento en el sitio (docs/entra-id.md, apartado 4)."
 }
 
@@ -142,7 +233,7 @@ orden_apariencia() {
     echo
     confirmar "¿Guardar y aplicar estos cambios?" || { info "No se ha cambiado nada."; return 0; }
     apariencia_guardar
-    as_cli configurar.php
+    aplicar_configuracion
     registrar "apariencia color=$COLOR acento=${COLOR_ACENTO:-} modo=$MODO_COLOR"
     ok "Apariencia guardada en $AS_CONF y aplicada."
 }
@@ -172,7 +263,7 @@ orden_idioma() {
         principal="$(conf_valor IDIOMA)"; principal="${principal:-es}"
         actuales="$(conf_valor IDIOMAS)"
         conf_poner IDIOMAS "$(idiomas_normalizar "${actuales:-$principal},$(IFS=,; printf '%s' "${instalados[*]}")" "$principal")"
-        as_cli configurar.php >/dev/null || aviso "No se pudo aplicar la configuración; ejecuta «aulasegura configurar»."
+        aplicar_configuracion >/dev/null || aviso "No se pudo aplicar la configuración; ejecuta «aulasegura configurar»."
         registrar "idioma ${instalados[*]}"
         ok "Idiomas disponibles: $(conf_valor IDIOMAS)"
     fi
@@ -264,7 +355,7 @@ orden_copia() {
         sudo -u postgres pg_dump -p "$(conf_valor BD_PUERTO || true)" -Fc aulasegura | "${cifrar[@]}" "$destino/basedatos.dump.gpg" \
         && tar -C "$(dirname "$AS_DATOS")" --exclude='moodledata/cache' --exclude='moodledata/localcache' \
             --exclude='moodledata/sessions' --exclude='moodledata/temp' --exclude='moodledata/trashdir' \
-            --exclude='moodledata/lock' -czf - "$(basename "$AS_DATOS")" | "${cifrar[@]}" "$destino/moodledata.tar.gz.gpg" \
+            --exclude='moodledata/lock' --exclude='moodledata/microsoft_certs' -czf - "$(basename "$AS_DATOS")" | "${cifrar[@]}" "$destino/moodledata.tar.gz.gpg" \
         && tar -C / -czf - etc/aulasegura "${AS_MOODLE#/}/config.php" | "${cifrar[@]}" "$destino/configuracion.tar.gz.gpg"
     } || { rm -rf "$destino"; error "Copia: falló la copia o el cifrado con la clave $gpg; se descarta."; }
     (cd "$destino" && sha256sum ./* > SHA256SUMS)
@@ -397,6 +488,12 @@ orden_comprobar() {
         openssl x509 -checkend 2592000 -noout -in "$AS_TLS/fullchain.pem"
     fqdn="$(conf_valor FQDN)"
     comprobar_si op.exp.2 "El nombre $fqdn resuelve desde el propio servidor" fqdn_resuelve "$fqdn"
+    if [[ "$(conf_valor ENTRA_AUTENTICACION)" == "certificado" ]]; then
+        permisos="$(stat -c '%U:%G %a' "$AS_ENTRA_DIR/clave.pem" 2>/dev/null || echo ausente)"
+        comprobar_si op.acc.5 "Clave privada de Entra ID protegida ($permisos)" test "$permisos" == "root:$AS_USUARIO_WEB 440"
+        comprobar_si op.acc.5 "Certificado de Entra ID válido al menos 30 días más" \
+            openssl x509 -checkend 2592000 -noout -in "$AS_ENTRA_DIR/certificado.pem"
+    fi
     if [[ -e "$AS_CREDENCIALES" ]]; then
         comprobar_linea op.acc.5 "Credenciales iniciales en $AS_CREDENCIALES: guárdalas y ejecuta «aulasegura credenciales-borrar»" 1
     fi
@@ -484,6 +581,7 @@ orden_restaurar() {
         fi
         rm -f "$sello"
     fi
+    if [[ "$(conf_valor ENTRA_AUTENTICACION)" == "certificado" ]]; then entra_certificado_publicar; fi
     moodle_cli admin/cli/purge_caches.php
     moodle_cli admin/cli/maintenance.php --disable >/dev/null
     con_systemd && systemctl start aulasegura-cron.timer || true
@@ -576,7 +674,7 @@ orden_actualizar() {
     conf_cargar
     plantillas_aplicar
     moodle_cli admin/cli/upgrade.php --non-interactive
-    as_cli configurar.php
+    aplicar_configuracion
     servicio reload nginx || true
     servicio reload "php$AS_PHPV-fpm" || true
     servicio restart rsyslog || true
@@ -611,6 +709,7 @@ main() {
         registros) es_root; orden_registros "$@" ;;
         configurar) es_root; orden_configurar ;;
         entra) es_root; orden_entra ;;
+        entra-certificado) es_root; orden_entra_certificado "$@" ;;
         certificado) es_root; orden_certificado ;;
         apariencia) es_root; orden_apariencia ;;
         idioma) es_root; orden_idioma "$@" ;;
