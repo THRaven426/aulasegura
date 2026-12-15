@@ -51,9 +51,9 @@ $comprobar = fn(string $medida, string $texto, bool $ok, string $detalle = '') =
 $auths = array_filter(explode(',', (string) $CFG->auth));
 $comprobar(
     'op.acc.1',
-    'Sólo autenticación corporativa (oidc) y cuentas locales (manual)',
+    'Métodos de inicio de sesión limitados a Entra ID (oidc) y cuentas locales',
     !array_diff($auths, ['oidc', 'manual']),
-    implode(',', $auths) ?: 'manual'
+    implode(',', array_unique(array_merge(['manual'], $auths)))
 );
 $comprobar(
     'op.acc.6',
