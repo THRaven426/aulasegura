@@ -147,6 +147,9 @@ class crear extends \moodleform {
         $this->repeat_elements($elementos, self::PREGUNTAS, $opciones, 'p_repeticiones', 'p_anadir', 1,
             get_string('crear_anadirpregunta', 'local_aulasegura'), true);
 
+        foreach (['reglas', 'presentacion', 'cab_lecciones', 'cab_preguntas'] as $cabecera) {
+            $mform->setExpanded($cabecera, true);
+        }
         $mform->closeHeaderBefore('botones');
         $this->add_action_buttons(true, get_string('crear_guardar', 'local_aulasegura'));
     }
