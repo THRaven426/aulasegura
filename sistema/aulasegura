@@ -10,9 +10,12 @@ fi
 REGISTRO_OP="$AS_LOG/operaciones.log"
 # shellcheck disable=SC2034
 AS_VERSION="$(cat "$AS_REPO/VERSION" 2>/dev/null || true)"
-UI_REGISTRO="${UI_REGISTRO:-$AS_LOG/ordenes.log}"
+UI_REGISTRO="$AS_LOG/ordenes.log"
+COPIA_ULTIMA=""
+COPIA_REMOTA_AVISO=0
 
 registrar() {
+    [[ -e "$REGISTRO_OP" ]] || registro_preparar "$REGISTRO_OP"
     printf '%s %s %s\n' "$(date -Is)" "${SUDO_USER:-${USER:-root}}" "$*" >> "$REGISTRO_OP" 2>/dev/null || true
     logger -t aulasegura-operacion -p local5.notice "usuario=${SUDO_USER:-${USER:-root}} $*" 2>/dev/null || true
 }
@@ -23,7 +26,7 @@ Uso: aulasegura ORDEN [opciones]
 
 Estado
   estado                      resumen de la plataforma y de los servicios
-  comprobar                   comprobación de controles ENS
+  comprobar                   comprobación de los controles de seguridad
   registros [n]               últimas n líneas de la auditoría (por defecto 50)
 
 Configuración
@@ -38,6 +41,7 @@ Usuarios
   gestor --quitar EMAIL       lo retira
   gestor --listar             lista los gestores
   clave-local                 genera una nueva contraseña (32) para la cuenta local de seguridad
+  credenciales-borrar [--si]  sobrescribe y borra el fichero de credenciales iniciales
   mfa-restablecer USUARIO     borra el TOTP de un usuario local para que lo registre de nuevo
 
 Cursos
@@ -107,6 +111,11 @@ orden_certificado() {
     fqdn="$(conf_valor FQDN)"
     tls_asistente "$fqdn"
     conf_poner TLS_TIPO "$AS_TLS_TIPO"
+    conf_cargar
+    nginx_sitio
+    if tls_ocsp_posible "$AS_TLS/fullchain.pem"; then
+        info "OCSP stapling activado (certificado de una CA con servicio OCSP)."
+    fi
     nginx -t >/dev/null 2>&1 || { nginx -t; error "nginx rechaza el certificado; se mantiene el anterior en $AS_TLS/*.pem.<fecha>"; }
     servicio reload nginx
     registrar "certificado tipo=$AS_TLS_TIPO"
@@ -188,6 +197,16 @@ orden_clave_local() {
     info "Guárdala en el gestor de secretos; no se volverá a mostrar."
 }
 
+orden_credenciales_borrar() {
+    [[ -e "$AS_CREDENCIALES" ]] || { info "No existe $AS_CREDENCIALES: nada que borrar."; return 0; }
+    if [[ "${1:-}" != "--si" ]]; then
+        preguntar_si "¿Has guardado la contraseña de $AS_CREDENCIALES en el gestor de contraseñas? Se borrará sin posibilidad de recuperarla" n \
+            || { info "No se ha borrado."; return 0; }
+    fi
+    credenciales_borrar
+    registrar "credenciales-borrar"
+}
+
 orden_mfa_restablecer() {
     local usuario="${1:?Indica el usuario}"
     as_cli mfa_restablecer.php --usuario="$usuario"
@@ -250,9 +269,35 @@ orden_copia() {
     (cd "$destino" && sha256sum ./* > SHA256SUMS)
     chmod 0600 "$destino"/*
     find "$dir" -maxdepth 1 -mindepth 1 -type d -name '20*' -mtime +"$dias" -exec rm -rf {} + 2>/dev/null || true
+    registro_preparar "$AS_LOG/copias.log"
     printf '%s copia %s %s\n' "$(date -Is)" "$destino" "$(du -sh "$destino" | cut -f1)" >> "$AS_LOG/copias.log"
     registrar "copia $destino"
+    COPIA_ULTIMA="$destino"
     ok "Copia en $destino ($(du -sh "$destino" | cut -f1))"
+    copia_remota "$destino"
+}
+
+copia_remota() {
+    local destino="$1" remoto
+    remoto="$(conf_valor COPIAS_REMOTO)"
+    [[ -n "$remoto" ]] || return 0
+    [[ "$remoto" =~ ^([A-Za-z0-9._-]+@)?[A-Za-z0-9.-]+:/[A-Za-z0-9._/-]*$ ]] || error "COPIAS_REMOTO no válido: $remoto (usuario@servidor:/ruta)."
+    command -v rsync >/dev/null || error "Falta rsync para enviar la copia a $remoto (apt-get install rsync)."
+    if rsync -a --partial-dir=.parcial --timeout=300 \
+            -e "ssh -o BatchMode=yes -o StrictHostKeyChecking=yes -o ConnectTimeout=30" \
+            -- "$destino" "${remoto%/}/"; then
+        printf '%s remoto ok %s %s\n' "$(date -Is)" "$destino" "$remoto" >> "$AS_LOG/copias.log"
+        registrar "copia-remota $destino $remoto"
+        ok "Copia enviada a $remoto"
+    else
+        printf '%s remoto error %s %s\n' "$(date -Is)" "$destino" "$remoto" >> "$AS_LOG/copias.log"
+        registrar "copia-remota-error $destino $remoto"
+        if (( COPIA_REMOTA_AVISO )); then
+            aviso "La copia local está en $destino, pero no se pudo enviar a $remoto."
+            return 0
+        fi
+        error "La copia local está en $destino, pero no se pudo enviar a $remoto (revisa la clave SSH de root y known_hosts)."
+    fi
 }
 
 orden_copia_clave() {
@@ -265,19 +310,60 @@ orden_copia_clave() {
 }
 
 comprobar_linea() {
-    if [[ "$3" == "0" ]]; then
-        printf '  [ OK ] %-10s %s\n' "$1" "$2"
+    case "$3" in
+        0) printf '  [ OK ] %-10s %s\n' "$1" "$2" ;;
+        aviso) printf '  [AVISO] %-10s %s\n' "$1" "$2" ;;
+        *) printf '  [FALLA] %-10s %s\n' "$1" "$2"; COMPROBAR_R=1 ;;
+    esac
+}
+
+comprobar_si() {
+    local codigo="$1" texto="$2"
+    shift 2
+    if "$@" >/dev/null 2>&1; then
+        comprobar_linea "$codigo" "$texto" 0
     else
-        printf '  [FALLA] %-10s %s\n' "$1" "$2"
-        COMPROBAR_R=1
+        comprobar_linea "$codigo" "$texto" 1
     fi
 }
 
+copia_reciente() {
+    [[ -n "$(find "$1" -maxdepth 2 -mindepth 2 -name SHA256SUMS -mtime -2 2>/dev/null | head -n1)" ]]
+}
+
+remoto_reciente() {
+    local linea
+    linea="$(grep ' remoto ' "$AS_LOG/copias.log" 2>/dev/null | tail -n1)"
+    [[ "$linea" == *" remoto ok "* ]] || return 1
+    (( $(date +%s) - $(date -d "${linea%% *}" +%s 2>/dev/null || echo 0) < 172800 ))
+}
+
+auditd_reglas() {
+    auditctl -l 2>/dev/null | grep -q aulasegura_codigo
+}
+
+ufw_activo() {
+    LC_ALL=C ufw status 2>/dev/null | grep -q '^Status: active'
+}
+
+fail2ban_activo() {
+    fail2ban-client status nginx-limit-req >/dev/null 2>&1 && fail2ban-client status aulasegura-acceso >/dev/null 2>&1
+}
+
+temporizadores_activos() {
+    con_systemd && systemctl is-active --quiet aulasegura-cron.timer && systemctl is-active --quiet aulasegura-copia.timer
+}
+
+fqdn_resuelve() {
+    [[ -n "$(getent ahosts "$1" 2>/dev/null)" ]]
+}
+
 orden_comprobar() {
-    local gpg permisos dir escribible
+    local gpg permisos dir escribible remoto fqdn sin=""
     COMPROBAR_R=0
     as_cli comprobar.php "$@" || COMPROBAR_R=$?
     [[ " $* " == *" --json "* ]] && return $COMPROBAR_R
+    con_systemd || sin=" (sin systemd: no verificable)"
     gpg="$(conf_valor COPIAS_GPG)"
     if [[ -n "$gpg" ]] && printf 'prueba' | gpg --batch --trust-model always -r "$gpg" -e >/dev/null 2>&1; then
         comprobar_linea mp.info.6 "Copias cifradas con GPG ($gpg)" 0
@@ -288,49 +374,61 @@ orden_comprobar() {
         comprobar_linea mp.info.6 "La clave privada de las copias no debe estar en el servidor" 1
     fi
     dir="$(conf_valor COPIAS_DIR)"; dir="${dir:-/var/backups/aulasegura}"
-    [[ -n "$(find "$dir" -maxdepth 2 -mindepth 2 -name SHA256SUMS -mtime -2 2>/dev/null | head -n1)" ]]
-    comprobar_linea mp.info.6 "Copia completa en las últimas 48 horas ($dir)" $?
+    comprobar_si mp.info.6 "Copia completa en las últimas 48 horas ($dir)" copia_reciente "$dir"
+    remoto="$(conf_valor COPIAS_REMOTO)"
+    if [[ -n "$remoto" ]]; then
+        comprobar_si mp.info.6 "Copia enviada fuera del servidor en las últimas 48 horas ($remoto)" remoto_reciente
+    else
+        comprobar_linea mp.info.6 "Copias fuera del servidor: COPIAS_REMOTO sin configurar" aviso
+    fi
     permisos="$(stat -c '%U:%G %a' "$AS_ETC/sello.key" 2>/dev/null || echo ausente)"
-    [[ "$permisos" == "root:$AS_USUARIO_WEB 440" ]]
-    comprobar_linea mp.com.3 "Clave de sellado protegida ($permisos)" $?
-    escribible="$(sudo -u "$AS_USUARIO_WEB" find "$AS_MOODLE" "$AS_REPO" "$AS_ETC" -writable -print -quit 2>/dev/null)"
-    [[ -z "$escribible" ]]
-    comprobar_linea op.exp.2 "El servidor web no puede modificar código ni configuración${escribible:+ ($escribible)}" $?
-    openssl x509 -checkend 2592000 -noout -in "$AS_TLS/fullchain.pem" >/dev/null 2>&1
-    comprobar_linea mp.com.2 "Certificado HTTPS válido al menos 30 días más" $?
-    if con_systemd; then
-        LC_ALL=C ufw status 2>/dev/null | grep -q '^Status: active'
-        comprobar_linea mp.com.1 "Cortafuegos activo" $?
-        systemctl is-active --quiet auditd && auditctl -l 2>/dev/null | grep -q aulasegura_codigo
-        comprobar_linea op.exp.8 "auditd activo con las reglas de Aula Segura" $?
-        systemctl is-active --quiet fail2ban
-        comprobar_linea op.acc.5 "fail2ban activo" $?
-        systemctl is-active --quiet aulasegura-cron.timer && systemctl is-active --quiet aulasegura-copia.timer
-        comprobar_linea op.exp.3 "Tareas programadas y copias diarias activas" $?
-        local antivirus
-        antivirus="$(conf_valor ANTIVIRUS)"
-        if [[ "${antivirus,,}" =~ ^(si|sí|yes)$ ]]; then
-            systemctl is-active --quiet clamav-daemon
-            comprobar_linea op.exp.6 "Antivirus activo" $?
-        fi
+    comprobar_si mp.com.3 "Clave de sellado protegida ($permisos)" test "$permisos" == "root:$AS_USUARIO_WEB 440"
+    escribible="$(sudo -u "$AS_USUARIO_WEB" find "$AS_MOODLE" "$AS_REPO" "$AS_ETC" -writable -print -quit 2>/dev/null || true)"
+    comprobar_si op.exp.2 "El servidor web no puede modificar código ni configuración${escribible:+ ($escribible)}" test -z "$escribible"
+    comprobar_si mp.com.2 "Certificado HTTPS válido al menos 30 días más" \
+        openssl x509 -checkend 2592000 -noout -in "$AS_TLS/fullchain.pem"
+    fqdn="$(conf_valor FQDN)"
+    comprobar_si op.exp.2 "El nombre $fqdn resuelve desde el propio servidor" fqdn_resuelve "$fqdn"
+    if [[ -e "$AS_CREDENCIALES" ]]; then
+        comprobar_linea op.acc.5 "Credenciales iniciales en $AS_CREDENCIALES: guárdalas y ejecuta «aulasegura credenciales-borrar»" 1
+    fi
+    comprobar_si mp.com.1 "Cortafuegos activo$sin" ufw_activo
+    comprobar_si op.exp.8 "auditd activo con las reglas de Aula Segura$sin" auditd_reglas
+    comprobar_si op.acc.5 "fail2ban activo con las jaulas de Aula Segura$sin" fail2ban_activo
+    comprobar_si op.exp.3 "Tareas programadas y copias diarias activas$sin" temporizadores_activos
+    if [[ "$(conf_valor ANTIVIRUS)" =~ ^([Ss][IiÍí]|[Yy][Ee][Ss])$ ]]; then
+        comprobar_si op.exp.6 "Antivirus activo" servicio_activo clamav-daemon
+    else
+        comprobar_linea op.exp.6 "Antivirus desactivado en la configuración (ANTIVIRUS)" 1
     fi
     return $COMPROBAR_R
 }
 
 orden_restaurar() {
     local origen="${1:?Indica el directorio de la copia}"
-    local copia="$origen"
+    local copia="$origen" f nombre claro
     [[ -f "$origen/SHA256SUMS" ]] || error "No parece una copia de Aula Segura."
-    (cd "$origen" && sha256sum -c --quiet SHA256SUMS) || error "La copia no supera la verificación de integridad."
-    if ls "$origen"/*.gpg >/dev/null 2>&1; then
-        local f claro
-        claro="$(mktemp -d -p /var/tmp aulasegura-restaurar.XXXXXX)"
-        trap 'rm -rf "'"$claro"'"' EXIT
-        for f in "$origen"/*.gpg; do
-            gpg --batch -o "$claro/$(basename "${f%.gpg}")" -d "$f" || error "No se pudo descifrar $f."
-        done
-        origen="$claro"
-    fi
+    for nombre in basedatos.dump.gpg moodledata.tar.gz.gpg; do
+        [[ -f "$origen/$nombre" ]] || error "La copia no contiene $nombre: sólo se restauran copias cifradas con GPG."
+    done
+    for f in "$origen"/*; do
+        nombre="$(basename "$f")"
+        [[ "$nombre" == SHA256SUMS ]] && continue
+        [[ "$nombre" =~ ^(basedatos\.dump|moodledata\.tar\.gz|configuracion\.tar\.gz)\.gpg$ && -f "$f" && ! -L "$f" ]] \
+            || error "La copia contiene un fichero inesperado: $nombre. No se restaura."
+        grep -qE "^[0-9a-f]{64}  (\./)?$nombre\$" "$origen/SHA256SUMS" || error "$nombre no figura en SHA256SUMS. No se restaura."
+    done
+    (cd "$origen" && sha256sum -c --quiet --strict SHA256SUMS) || error "La copia no supera la verificación de integridad."
+    claro="$(umask 077; mktemp -d -p /var/tmp aulasegura-restaurar.XXXXXX)"
+    chmod 0700 "$claro"
+    # shellcheck disable=SC2064
+    trap "rm -rf -- '$claro'" EXIT
+    # shellcheck disable=SC2064
+    trap "rm -rf -- '$claro'; exit 1" INT TERM
+    for f in "$origen"/*.gpg; do
+        (umask 077; gpg --batch -o "$claro/$(basename "${f%.gpg}")" -d "$f") || error "No se pudo descifrar $f."
+    done
+    origen="$claro"
     [[ -f "$origen/basedatos.dump" && -f "$origen/moodledata.tar.gz" ]] || error "La copia está incompleta."
     tar -tvzf "$origen/moodledata.tar.gz" | awk '$1 !~ /^[-d]/ {m=1} END {exit m}' \
         || error "La copia de ficheros contiene enlaces o ficheros especiales; no se restaura."
@@ -341,6 +439,7 @@ orden_restaurar() {
     if [[ "${2:-}" != "--si" ]]; then
         preguntar_si "Se sustituirán la base de datos y los ficheros actuales. ¿Continuar?" n || exit 1
     fi
+    COPIA_REMOTA_AVISO=1
     orden_copia
     moodle_cli admin/cli/maintenance.php --enable >/dev/null
     con_systemd && systemctl stop aulasegura-cron.timer || true
@@ -376,6 +475,9 @@ orden_restaurar() {
     con_systemd && systemctl start aulasegura-cron.timer || true
     registrar "restaurar $copia"
     ok "Restaurado desde $copia. Los ficheros anteriores quedan en $AS_DATOS.anterior"
+    if gpg --batch --list-secret-keys >/dev/null 2>&1 && [[ -n "$(gpg --batch --list-secret-keys --with-colons 2>/dev/null)" ]]; then
+        aviso "Hay claves privadas GPG en este servidor: si importaste la de las copias para restaurar, bórrala (gpg --delete-secret-keys HUELLA)."
+    fi
 }
 
 ACTUALIZAR_LIMPIO=0
@@ -384,44 +486,61 @@ actualizar_interrumpida() {
     (( ACTUALIZAR_LIMPIO )) && return 0
     ACTUALIZAR_LIMPIO=1
     trap - ERR EXIT
-    moodle_cli admin/cli/maintenance.php --disable >/dev/null 2>&1 || true
-    if con_systemd; then systemctl start aulasegura-cron.timer || true; fi
-    aviso "Actualización interrumpida: revisa el error. Hay copia previa."
+    moodle_cli admin/cli/maintenance.php --enable >/dev/null 2>&1 || true
+    registrar "actualizar fallo codigo=$rc"
+    printf '\n' >&2
+    fallo "Actualización interrumpida (código $rc). El sitio queda en modo mantenimiento y las tareas programadas, paradas."
+    info "Revisa el error anterior y $UI_REGISTRO." >&2
+    info "Si corriges la causa, vuelve a ejecutar «aulasegura actualizar»." >&2
+    if [[ -n "${COPIA_ULTIMA:-}" ]]; then
+        info "Para volver al estado anterior:" >&2
+        info "  1. sudo aulasegura restaurar $COPIA_ULTIMA --si" >&2
+        [[ -d "$AS_REPO.anterior" ]] && info "  2. sudo aulasegura actualizar --repo $AS_REPO.anterior" >&2
+        info "  Después: sudo aulasegura mantenimiento off" >&2
+    fi
     exit "$(( rc == 0 ? 1 : rc ))"
 }
 
 orden_actualizar() {
-    local repo=""
-    if [[ "${1:-}" == "--repo" ]]; then
-        repo="${2:?Indica el directorio del repositorio}"
+    local repo="" continuar=0
+    case "${1:-}" in
+        --repo) repo="${2:?Indica el directorio del repositorio}" ;;
+        --continuar) continuar=1; COPIA_ULTIMA="${2:-}" ;;
+    esac
+    if (( ! continuar )); then
+        titulo "Copia previa"
+        COPIA_REMOTA_AVISO=1
+        orden_copia
     fi
-    titulo "Copia previa"
-    orden_copia
     titulo "Actualización"
-    moodle_cli admin/cli/maintenance.php --enable >/dev/null
-    con_systemd && systemctl stop aulasegura-cron.timer || true
     trap actualizar_interrumpida ERR EXIT
+    moodle_cli admin/cli/maintenance.php --enable >/dev/null
+    if con_systemd; then systemctl stop aulasegura-cron.timer || true; fi
     if [[ -n "$repo" ]]; then
+        [[ "$(readlink -f "$repo")" != "$(readlink -f "$AS_REPO")" ]] || error "Indica una copia del repositorio distinta de $AS_REPO."
         rm -rf "$AS_REPO.nuevo"
         cp -a "$repo" "$AS_REPO.nuevo"
         rm -rf "$AS_REPO.nuevo/.git"
         chown -R root:root "$AS_REPO.nuevo"
         chmod -R go-w "$AS_REPO.nuevo"
-        rm -rf "$AS_REPO"
+        rm -rf "$AS_REPO.anterior"
+        mv "$AS_REPO" "$AS_REPO.anterior"
         mv "$AS_REPO.nuevo" "$AS_REPO"
         install -m 0750 "$AS_REPO/sistema/aulasegura" /usr/local/sbin/aulasegura
         install -m 0644 "$AS_REPO/sistema/comun.sh" "$AS_RAIZ/lib/comun.sh"
-        source "$AS_RAIZ/lib/comun.sh"
-        ok "Aula Segura $(cat "$AS_REPO/VERSION")"
+        ok "Aula Segura $(cat "$AS_REPO/VERSION") (la versión anterior queda en $AS_REPO.anterior)"
+        ACTUALIZAR_LIMPIO=1
+        trap - ERR EXIT
+        exec /usr/local/sbin/aulasegura actualizar --continuar "$COPIA_ULTIMA"
     fi
     if [[ -d "$AS_MOODLE/.git" ]]; then
         git_fijado "$AS_URL_MOODLE" "$AS_REF_MOODLE" "$AS_COMMIT_MOODLE" "$AS_MOODLE"
-        local -a excluir=(-e config.php -e vendor)
+        local -a excluir=(-e config.php)
         local ruta
         while IFS= read -r ruta; do
             excluir+=(-e "$ruta")
         done < <(plugins_rutas)
-        git -C "$AS_MOODLE" clean -qfd "${excluir[@]}"
+        git -C "$AS_MOODLE" clean -qfdx "${excluir[@]}"
         ok "Moodle $(git -C "$AS_MOODLE" log -1 --format='%h %cs')"
     fi
     if [[ -d "$AS_RAIZ/o365/.git" ]]; then
@@ -431,6 +550,8 @@ orden_actualizar() {
     plugins_copiar
     ok "Plugins copiados"
     ui_ejecutar "Dependencias PHP de Moodle (composer)" composer_instalar || error "composer install falló."
+    ui_ejecutar --opcional "Auditoría de dependencias (composer audit)" composer_auditar \
+        || aviso "composer audit: hay avisos de seguridad en las dependencias de Moodle o no se pudo consultar (detalles en $UI_REGISTRO)."
     permisos_codigo
     conf_cargar
     plantillas_aplicar
@@ -440,7 +561,8 @@ orden_actualizar() {
     servicio reload "php$AS_PHPV-fpm" || true
     servicio restart rsyslog || true
     moodle_cli admin/cli/maintenance.php --disable >/dev/null
-    con_systemd && systemctl start aulasegura-cron.timer || true
+    if con_systemd; then systemctl start aulasegura-cron.timer || true; fi
+    ACTUALIZAR_LIMPIO=1
     trap - ERR EXIT
     registrar "actualizar"
     ok "Actualización completada."
@@ -474,6 +596,7 @@ main() {
         idioma) es_root; orden_idioma "$@" ;;
         gestor) es_root; orden_gestor "$@" ;;
         clave-local) es_root; orden_clave_local ;;
+        credenciales-borrar) es_root; orden_credenciales_borrar "$@" ;;
         mfa-restablecer) es_root; orden_mfa_restablecer "$@" ;;
         importar-curso) es_root; orden_importar "$@" ;;
         exportar-plantilla) es_root; orden_exportar_plantilla "$@" ;;

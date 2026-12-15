@@ -9,17 +9,22 @@ AS_CONF="$AS_ETC/aulasegura.conf"
 AS_SECRETOS="$AS_ETC/secretos.conf"
 AS_TLS="$AS_ETC/tls"
 AS_LOG="${AS_LOG:-/var/log/aulasegura}"
-AS_REF_MOODLE="${AS_REF_MOODLE:-}"
-AS_COMMIT_MOODLE="${AS_COMMIT_MOODLE:-5fdb0b5b1abfd8d1d084c616fd35d141db8ab27a}"
-AS_COMMIT_O365="${AS_COMMIT_O365:-510cef2cbc098a295b7b30a360dafe0463a9187d}"
-AS_HUELLA_PGDG="B97B0AFCAA1A47F044F244A07FCC7D46ACCC4CF8"
-AS_URL_MOODLE="${AS_URL_MOODLE:-https://github.com/moodle/moodle.git}"
-AS_URL_O365="${AS_URL_O365:-https://github.com/microsoft/o365-moodle.git}"
-AS_PHP="${AS_PHP:-/usr/bin/php}"
+# Versiones verificadas, rutas de ejecución y usuario web: valores fijos que no se toman del entorno.
+# shellcheck disable=SC2034
+if [[ "$(declare -p AS_COMMIT_MOODLE 2>/dev/null)" != "declare -r "* ]]; then
+    readonly AS_REF_MOODLE=""
+    readonly AS_COMMIT_MOODLE="5fdb0b5b1abfd8d1d084c616fd35d141db8ab27a"
+    readonly AS_COMMIT_O365="510cef2cbc098a295b7b30a360dafe0463a9187d"
+    readonly AS_HUELLA_PGDG="B97B0AFCAA1A47F044F244A07FCC7D46ACCC4CF8"
+    readonly AS_URL_MOODLE="https://github.com/moodle/moodle.git"
+    readonly AS_URL_O365="https://github.com/microsoft/o365-moodle.git"
+    readonly AS_PHP="/usr/bin/php"
+    readonly AS_USUARIO_WEB="www-data"
+fi
 AS_PHPV="${AS_PHPV:-8.3}"
 AS_PG="${AS_PG:-17}"
-AS_USUARIO_WEB="${AS_USUARIO_WEB:-www-data}"
 
+AS_CREDENCIALES=/root/aulasegura-credenciales.txt
 AS_NOMBRE="Aula Segura"
 AS_IMAGEN_MAX_MB=5
 UI_REGISTRO="${UI_REGISTRO:-}"
@@ -508,6 +513,7 @@ conf_validar() {
         [SYSLOG_REMOTO]='^([A-Za-z0-9.-]+:[0-9]{1,5})?$'
         [SYSLOG_CA]='^(/[A-Za-z0-9._/-]+)?$'
         [COPIAS_DIR]='^/[A-Za-z0-9._/-]+$'
+        [COPIAS_REMOTO]='^(([A-Za-z0-9._-]+@)?[A-Za-z0-9.-]+:/[A-Za-z0-9._/-]*)?$'
         [COLOR]='^#[0-9A-Fa-f]{6}$'
         [COLOR_ACENTO]='^#[0-9A-Fa-f]{6}$'
         [MODO_COLOR]='^(claro|oscuro|auto)$'
@@ -524,7 +530,7 @@ conf_validar() {
 
 conf_cargar() {
     local k
-    for k in FQDN SUBIDA_MB REGISTROS_DIAS COPIAS_DIAS COPIAS_DIR SESION_HORAS SMTP_PUERTO SYSLOG_REMOTO SYSLOG_CA ANTIVIRUS \
+    for k in FQDN SUBIDA_MB REGISTROS_DIAS COPIAS_DIAS COPIAS_DIR COPIAS_REMOTO SESION_HORAS SMTP_PUERTO SYSLOG_REMOTO SYSLOG_CA ANTIVIRUS \
              COLOR COLOR_ACENTO MODO_COLOR IDIOMA IDIOMAS; do
         printf -v "$k" '%s' "$(conf_valor "$k")"
     done
@@ -540,16 +546,12 @@ plantillas_aplicar() {
     hijos=$(( (memoria - 2500) / 200 ))
     (( hijos < 8 )) && hijos=8
     (( hijos > 60 )) && hijos=60
-    sed -e "s|@HIJOS@|$hijos|" -e "s|@SUBIDA@|${SUBIDA_MB:-1024}|g" "$pl/php-fpm.conf" > "/etc/php/$AS_PHPV/fpm/pool.d/aulasegura.conf"
+    sed -e "s|@HIJOS@|$hijos|" -e "s|@SUBIDA@|${SUBIDA_MB:-1024}|g" -e "s|@USUARIO_WEB@|$AS_USUARIO_WEB|g" \
+        -e "s|@BASEDIR@|$AS_MOODLE/:$AS_DATOS/:$AS_ETC/:/tmp/:/usr/share/php/:/var/run/clamav/:/run/clamav/:/dev/log:/dev/urandom|" \
+        "$pl/php-fpm.conf" > "/etc/php/$AS_PHPV/fpm/pool.d/aulasegura.conf"
     rm -f "/etc/php/$AS_PHPV/fpm/pool.d/www.conf"
     install -m 0644 "$pl/php-cli.ini" "/etc/php/$AS_PHPV/cli/conf.d/90-aulasegura.ini"
-    install -d -m 0750 -o root -g adm /var/log/nginx/aulasegura
-    sed -e "s|@FQDN@|$FQDN|g" -e "s|@MOODLE@|$AS_MOODLE|g" -e "s|@TLS@|$AS_TLS|g" -e "s|@DATOS@|$AS_DATOS|g" \
-        -e "s|@SUBIDA@|$(( ${SUBIDA_MB:-1024} + 16 ))|g" "$pl/nginx.conf" > /etc/nginx/sites-available/aulasegura
-    [[ -s /proc/net/if_inet6 ]] || sed -i '/listen \[::\]/d' /etc/nginx/sites-available/aulasegura
-    install -m 0644 "$pl/nginx-php.conf" /etc/nginx/snippets/aulasegura-php.conf
-    ln -sf /etc/nginx/sites-available/aulasegura /etc/nginx/sites-enabled/aulasegura
-    rm -f /etc/nginx/sites-enabled/default
+    nginx_sitio
     if [[ -n "${SYSLOG_REMOTO:-}" ]]; then
         local host="${SYSLOG_REMOTO%:*}" puerto="${SYSLOG_REMOTO##*:}" tls=""
         if [[ -n "${SYSLOG_CA:-}" ]]; then
@@ -572,13 +574,112 @@ plantillas_aplicar() {
             sed -e "s|@CRON@|$cron|g" -e "s|@USUARIO_WEB@|$AS_USUARIO_WEB|g" -e "s|@PHP@|$AS_PHP|g" "$pl/$u" > "/etc/systemd/system/$u"
         done
         systemctl daemon-reload
-        if command -v auditctl >/dev/null; then
-            sed -e "s|@MOODLE@|$AS_MOODLE|g" "$pl/auditd.rules" > /etc/audit/rules.d/aulasegura.rules
-            augenrules --load >/dev/null 2>&1 || aviso "No se pudieron cargar las reglas de auditd."
-        fi
+    fi
+    auditd_aplicar
+    fail2ban_aplicar
+    if [[ -n "$(conf_valor BD_PUERTO)" ]]; then
+        postgresql_registro "$(conf_valor BD_PUERTO)" || aviso "No se pudo activar log_connections/log_disconnections en PostgreSQL."
     fi
     antivirus_ajustar
     nginx -t >/dev/null 2>&1 || { nginx -t; error "La configuración de nginx generada no es válida."; }
+}
+
+nginx_sitio() {
+    local pl="$AS_REPO/sistema/plantillas" ocsp="" sitio=/etc/nginx/sites-available/aulasegura
+    install -d -m 0750 -o root -g adm /var/log/nginx/aulasegura
+    if tls_ocsp_posible "$AS_TLS/fullchain.pem"; then
+        ocsp="    ssl_stapling on;\n    ssl_stapling_verify on;\n    ssl_trusted_certificate /etc/ssl/certs/ca-certificates.crt;\n    resolver $(resolutor_dns) valid=300s ipv6=$([[ -s /proc/net/if_inet6 ]] && echo on || echo off);\n    resolver_timeout 5s;\n"
+    fi
+    sed -e "s|@FQDN@|$FQDN|g" -e "s|@MOODLE@|$AS_MOODLE|g" -e "s|@TLS@|$AS_TLS|g" -e "s|@DATOS@|$AS_DATOS|g" \
+        -e "s|@SUBIDA@|$(( ${SUBIDA_MB:-1024} + 16 ))|g" -e "s|^@OCSP@$|$ocsp|" "$pl/nginx.conf" > "$sitio"
+    [[ -s /proc/net/if_inet6 ]] || sed -i '/listen \[::\]/d' "$sitio"
+    install -m 0644 "$pl/nginx-php.conf" /etc/nginx/snippets/aulasegura-php.conf
+    ln -sf "$sitio" /etc/nginx/sites-enabled/aulasegura
+    rm -f /etc/nginx/sites-enabled/default
+    nginx_global
+}
+
+nginx_global() {
+    local f=/etc/nginx/nginx.conf
+    [[ -f "$f" ]] || return 0
+    sed -i -e 's/^\(\s*\)#\?\s*server_tokens .*/\1server_tokens off;/' \
+        -e 's/^\(\s*\)ssl_protocols .*/\1ssl_protocols TLSv1.2 TLSv1.3;/' \
+        -e 's/^\(\s*\)ssl_prefer_server_ciphers .*/\1ssl_prefer_server_ciphers off;/' "$f"
+}
+
+resolutor_dns() {
+    local ns
+    ns="$(awk '$1 == "nameserver" && $2 !~ /:/ {print $2; exit}' /etc/resolv.conf 2>/dev/null)"
+    printf '%s' "${ns:-127.0.0.53}"
+}
+
+tls_ocsp_posible() {
+    local cert="$1"
+    [[ -r "$cert" ]] || return 1
+    [[ "$(openssl x509 -in "$cert" -noout -subject -nameopt RFC2253 2>/dev/null | sed 's/^subject=//')" \
+        != "$(openssl x509 -in "$cert" -noout -issuer -nameopt RFC2253 2>/dev/null | sed 's/^issuer=//')" ]] || return 1
+    [[ -n "$(openssl x509 -in "$cert" -noout -ocsp_uri 2>/dev/null)" ]] || return 1
+    openssl verify -untrusted "$cert" "$cert" >/dev/null 2>&1
+}
+
+postgresql_registro() {
+    local puerto="${1:-}"
+    [[ "$puerto" =~ ^[0-9]+$ ]] || return 1
+    sudo -u postgres psql -p "$puerto" -qtA -v ON_ERROR_STOP=1 >/dev/null <<'EOF'
+alter system set log_connections = on;
+alter system set log_disconnections = on;
+select pg_reload_conf();
+EOF
+}
+
+fail2ban_aplicar() {
+    local pl="$AS_REPO/sistema/plantillas"
+    [[ -d /etc/fail2ban/jail.d && -d /etc/fail2ban/filter.d ]] || return 0
+    install -m 0644 "$pl/fail2ban-filtro.conf" /etc/fail2ban/filter.d/aulasegura-acceso.conf
+    install -m 0644 "$pl/fail2ban-jail.conf" /etc/fail2ban/jail.d/aulasegura.conf
+    if servicio_activo fail2ban; then
+        fail2ban-client reload >/dev/null 2>&1 || aviso "fail2ban no aceptó la configuración (fail2ban-client -t)."
+    fi
+}
+
+auditd_aplicar() {
+    local pl="$AS_REPO/sistema/plantillas" reglas=/etc/audit/rules.d/aulasegura.rules tmp marca="" priv ejecutable
+    command -v auditctl >/dev/null && [[ -d /etc/audit/rules.d ]] || return 0
+    [[ "$(uname -m)" == "x86_64" ]] && marca="x86"
+    tmp="$(mktemp)"
+    {
+        sed -e "s|@MOODLE@|$AS_MOODLE|g" "$pl/auditd.rules" \
+            | if [[ -n "$marca" ]]; then sed 's/^@X86@//'; else sed '/^@X86@/d'; fi
+        for priv in kmod:modulos setfacl:perm_chng chacl:perm_chng chcon:perm_chng usermod:usermod; do
+            ejecutable="$(command -v "${priv%%:*}" 2>/dev/null || true)"
+            [[ "$ejecutable" == /* ]] || continue
+            printf -- '-a always,exit -F path=%s -F perm=x -F auid>=1000 -F auid!=unset -k aulasegura_%s\n' "$ejecutable" "${priv#*:}"
+        done
+        while IFS= read -r priv; do
+            printf -- '-a always,exit -F path=%s -F perm=x -F auid>=1000 -F auid!=unset -k aulasegura_privilegiados\n' "$priv"
+        done < <(find /usr/bin /usr/sbin /usr/lib /usr/libexec -xdev -type f -perm /6000 2>/dev/null | sort)
+    } > "$tmp"
+    if [[ -f /etc/audit/auditd.conf ]]; then
+        local antes
+        antes="$(sha256sum < /etc/audit/auditd.conf)"
+        sed -i -e 's/^\s*max_log_file_action\s*=.*/max_log_file_action = keep_logs/' \
+            -e 's/^\s*space_left_action\s*=.*/space_left_action = syslog/' /etc/audit/auditd.conf
+        if [[ "$(sha256sum < /etc/audit/auditd.conf)" != "$antes" ]] && servicio_activo auditd; then
+            servicio reload auditd || aviso "No se pudo recargar auditd: reinícialo para aplicar auditd.conf."
+        fi
+    fi
+    install -m 0640 "$pl/auditd-final.rules" /etc/audit/rules.d/99-aulasegura-final.rules
+    if cmp -s "$tmp" "$reglas" && auditctl -l 2>/dev/null | grep -q aulasegura_codigo; then
+        rm -f "$tmp"
+        return 0
+    fi
+    install -m 0640 "$tmp" "$reglas"
+    rm -f "$tmp"
+    if auditctl -s 2>/dev/null | grep -q '^enabled 2'; then
+        aviso "Las reglas de auditd son inmutables hasta reiniciar: las nuevas se aplicarán en el próximo arranque."
+    else
+        augenrules --load >/dev/null 2>&1 || aviso "No se pudieron cargar las reglas de auditd (augenrules --load)."
+    fi
 }
 
 antivirus_ajustar() {
@@ -603,11 +704,25 @@ sello_asegurar() {
     chmod 0440 "$clave"
 }
 
+registro_preparar() {
+    local f="$1"
+    if [[ -e "$f" ]]; then
+        chown root:adm "$f" 2>/dev/null || true
+        chmod 0640 "$f" 2>/dev/null || true
+    else
+        install -m 0640 -o root -g adm /dev/null "$f" 2>/dev/null || true
+    fi
+}
+
 permisos_registros() {
     install -d -m 0751 -o root -g adm "$AS_LOG"
     chown root:adm "$AS_LOG"
     chmod 0751 "$AS_LOG"
     install -d -m 0750 -o "$AS_USUARIO_WEB" -g adm "$AS_LOG/php"
+    local f
+    for f in operaciones.log copias.log ordenes.log; do
+        registro_preparar "$AS_LOG/$f"
+    done
     if [[ -f "$AS_LOG/php-error.log" && ! -e "$AS_LOG/php/php-error.log" ]]; then
         chown -h "$AS_USUARIO_WEB":adm "$AS_LOG/php-error.log"
         sudo -u "$AS_USUARIO_WEB" mv -n "$AS_LOG/php-error.log" "$AS_LOG/php/php-error.log" 2>/dev/null || rm -f "$AS_LOG/php-error.log"
@@ -656,18 +771,24 @@ idioma_desde_zip() {
     local zip="$1" lang="$2" stage r=0
     idioma_valido "$lang"
     stage="$(mktemp -d)"
-    if ! unzip -qo "$zip" -d "$stage" || [[ ! -d "$stage/$lang" ]] \
-            || find "$stage/$lang" ! -type f ! -type d | grep -q .; then
+    chmod 0711 "$stage"
+    install -d -m 0700 -o nobody -g nogroup "$stage/z"
+    install -m 0400 -o nobody -g nogroup "$zip" "$stage/paquete.zip"
+    if ! sudo -u nobody bash -c 'ulimit -f 204800 && unzip -q "$1" -d "$2"' _ "$stage/paquete.zip" "$stage/z" \
+            || [[ ! -d "$stage/z/$lang" ]] \
+            || [[ "$(find "$stage/z" -mindepth 1 -maxdepth 1 -printf '%f\n')" != "$lang" ]] \
+            || find "$stage/z/$lang" ! -type f ! -type d | grep -q .; then
         rm -rf "$stage"
         return 1
     fi
+    stage="$stage/z"
     chmod -R u=rwX,g=rX,o=rX "$stage/$lang"
     tar -C "$stage" -cf - "$lang" | sudo -u "$AS_USUARIO_WEB" sh -c '
         set -e; umask 007; d="$1"; l="$2"
         mkdir -p "$d"; rm -rf "$d/.$l.nuevo"; mkdir "$d/.$l.nuevo"
         tar -C "$d/.$l.nuevo" --no-same-owner --no-same-permissions -xf -
         rm -rf "$d/$l"; mv "$d/.$l.nuevo/$l" "$d/$l"; rmdir "$d/.$l.nuevo"' _ "$AS_DATOS/lang" "$lang" || r=1
-    rm -rf "$stage"
+    rm -rf "${stage%/z}"
     return $r
 }
 
@@ -731,8 +852,23 @@ tls_aplicar() {
 }
 
 composer_instalar() {
-    cd "$AS_MOODLE" && COMPOSER_ALLOW_SUPERUSER=1 COMPOSER_HOME=/root/.composer \
-        composer install --no-dev --classmap-authoritative --no-interaction --no-plugins --no-scripts
+    local cache="${1:-}"
+    local -a entorno=(COMPOSER_ALLOW_SUPERUSER=1 COMPOSER_HOME=/root/.composer)
+    if [[ -n "$cache" ]]; then
+        [[ -d "$cache" ]] || { echo "No existe la caché de composer $cache."; return 1; }
+        entorno+=(COMPOSER_CACHE_DIR="$cache" COMPOSER_DISABLE_NETWORK=1)
+        echo "Dependencias tomadas de la caché $cache (sin red)."
+    fi
+    cd "$AS_MOODLE" || return 1
+    env "${entorno[@]}" composer validate --no-check-all --no-check-publish --no-interaction || return 1
+    rm -rf "${AS_MOODLE:?}/vendor"
+    env "${entorno[@]}" composer install --no-dev --classmap-authoritative --no-interaction --no-plugins --no-scripts
+}
+
+composer_auditar() {
+    cd "$AS_MOODLE" || return 1
+    COMPOSER_ALLOW_SUPERUSER=1 COMPOSER_HOME=/root/.composer \
+        composer audit --locked --no-dev --no-interaction --no-plugins --abandoned=report --format=plain
 }
 
 tls_asistente() {
@@ -1037,6 +1173,20 @@ plugins_rutas() {
         destino="${p#*:}"
         printf 'public/%s\n' "${destino%%:*}"
     done
+}
+
+credenciales_borrar() {
+    [[ -e "$AS_CREDENCIALES" ]] || { info "No existe $AS_CREDENCIALES."; return 0; }
+    shred -u -z -n 3 -- "$AS_CREDENCIALES" 2>/dev/null || rm -f -- "$AS_CREDENCIALES"
+    ok "$AS_CREDENCIALES sobrescrito y borrado."
+}
+
+fqdn_local_asegurar() {
+    local fqdn="$1"
+    [[ -n "$fqdn" ]] || return 0
+    [[ -z "$(getent ahosts "$fqdn" 2>/dev/null)" ]] || return 0
+    printf '127.0.1.1\t%s\t# Aula Segura: el servidor debe poder llegar a su propio nombre\n' "$fqdn" >> /etc/hosts
+    aviso "$fqdn no resolvía desde el servidor: añadido a /etc/hosts (127.0.1.1). Dalo de alta también en el DNS."
 }
 
 servicio_activo() {
