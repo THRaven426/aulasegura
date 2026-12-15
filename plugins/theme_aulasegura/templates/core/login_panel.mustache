@@ -1,0 +1,32 @@
+{{!
+    @template core/login_panel
+
+    Panel izquierdo de la pantalla de acceso de Aula Segura.
+
+    Example context (json):
+    {
+        "aulasegura": {
+            "organizacion": "Organización",
+            "bienvenida": "<p>Formación en ciberseguridad.</p>",
+            "logo": "",
+            "pie": "Organización · Aula Segura"
+        },
+        "leftinstructions": ""
+    }
+}}
+<div class="as-acceso">
+    <div class="as-acceso-marca">
+        {{#aulasegura.logo}}
+            <span class="as-acceso-logo"><img src="{{aulasegura.logo}}" alt=""></span>
+        {{/aulasegura.logo}}
+        <span class="as-acceso-plataforma">{{#str}}plataforma, theme_aulasegura{{/str}}</span>
+    </div>
+    <div class="as-acceso-texto">
+        <h1 class="as-acceso-titulo">{{aulasegura.organizacion}}</h1>
+        <div class="as-acceso-bienvenida">{{{aulasegura.bienvenida}}}</div>
+        {{#leftinstructions}}
+            <div class="as-acceso-instrucciones">{{{leftinstructions}}}</div>
+        {{/leftinstructions}}
+    </div>
+    <div class="as-acceso-pie">{{aulasegura.pie}}</div>
+</div>

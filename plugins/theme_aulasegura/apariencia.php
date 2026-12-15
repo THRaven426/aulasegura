@@ -1,0 +1,88 @@
+<?php
+
+require(__DIR__ . '/../../config.php');
+require_once($CFG->libdir . '/adminlib.php');
+require_once(__DIR__ . '/lib.php');
+
+admin_externalpage_setup('theme_aulasegura_apariencia');
+$contexto = context_system::instance();
+require_capability('moodle/site:config', $contexto);
+
+$url = new moodle_url('/theme/aulasegura/apariencia.php');
+$PAGE->set_url($url);
+$PAGE->set_title(get_string('apariencia', 'theme_aulasegura'));
+$PAGE->set_heading(get_string('apariencia', 'theme_aulasegura'));
+
+$areas = [
+    'logo' => ['core_admin', 'logo', 'core_admin'],
+    'logocompact' => ['core_admin', 'logocompact', 'core_admin'],
+    'favicon' => ['core_admin', 'favicon', 'core_admin'],
+    'imagenacceso' => ['theme_aulasegura', 'imagenacceso', 'theme_aulasegura'],
+];
+$opciones = \theme_aulasegura\form\apariencia::opciones_imagen();
+
+$datos = new stdClass();
+foreach ($areas as $campo => [$componente, $area]) {
+    $borrador = file_get_submitted_draft_itemid($campo);
+    file_prepare_draft_area($borrador, $contexto->id, $componente, $area, 0, $opciones);
+    $datos->$campo = $borrador;
+}
+$acento = theme_aulasegura_color(get_config('theme_aulasegura', 'coloracento'));
+$datos->colorprincipal = theme_aulasegura_color(get_config('theme_aulasegura', 'colorprincipal'), THEME_AULASEGURA_COLOR);
+$datos->usaracento = $acento !== '' ? 1 : 0;
+$datos->coloracento = $acento !== '' ? $acento : $datos->colorprincipal;
+$modo = (string) get_config('theme_boost', 'defaultcolourmode');
+$datos->modocolor = \theme_boost\colour_mode::is_valid_mode($modo) ? $modo : \theme_boost\colour_mode::AUTO;
+foreach (['bienvenida_es', 'bienvenida_en', 'pie'] as $clave) {
+    $datos->$clave = (string) get_config('theme_aulasegura', $clave);
+}
+
+$formulario = new \theme_aulasegura\form\apariencia($url);
+$formulario->set_data($datos);
+
+if ($enviado = $formulario->get_data()) {
+    $fs = get_file_storage();
+    foreach ($areas as $campo => [$componente, $area, $plugin]) {
+        file_save_draft_area_files($enviado->$campo, $contexto->id, $componente, $area, 0, $opciones);
+        $ficheros = $fs->get_area_files($contexto->id, $componente, $area, 0, 'filename', false);
+        $fichero = reset($ficheros);
+        set_config($area, $fichero ? $fichero->get_filepath() . $fichero->get_filename() : '', $plugin);
+    }
+    set_config('colorprincipal', theme_aulasegura_color($enviado->colorprincipal, THEME_AULASEGURA_COLOR), 'theme_aulasegura');
+    set_config('coloracento', !empty($enviado->usaracento) ? theme_aulasegura_color($enviado->coloracento) : '',
+        'theme_aulasegura');
+    set_config('modocolor', $enviado->modocolor, 'theme_aulasegura');
+    foreach (['bienvenida_es', 'bienvenida_en', 'pie'] as $clave) {
+        set_config($clave, trim($enviado->$clave), 'theme_aulasegura');
+    }
+    theme_aulasegura_aplicar_modo();
+    redirect($url, get_string('apariencia_guardada', 'theme_aulasegura'), null, \core\output\notification::NOTIFY_SUCCESS);
+}
+
+$PAGE->requires->js_amd_inline("
+document.querySelectorAll('input[data-as-color]').forEach(function(texto) {
+    var selector = document.createElement('input');
+    selector.type = 'color';
+    selector.className = 'form-control form-control-color me-2';
+    selector.style.cssText = 'width: 3.25rem; height: 2.375rem; flex: 0 0 auto; padding: .25rem;';
+    selector.setAttribute('aria-label', texto.closest('.fitem').querySelector('label').textContent.trim());
+    var copiar = function() {
+        if (/^#[0-9a-fA-F]{6}$/.test(texto.value)) {
+            selector.value = texto.value.toLowerCase();
+        }
+    };
+    copiar();
+    selector.addEventListener('input', function() {
+        texto.value = selector.value;
+    });
+    texto.addEventListener('input', copiar);
+    texto.parentNode.insertBefore(selector, texto);
+});");
+
+echo $OUTPUT->header();
+if (class_exists('\local_aulasegura\vista') && has_capability('local/aulasegura:ver', $contexto)) {
+    echo \local_aulasegura\vista::pestanas('apariencia');
+}
+echo html_writer::tag('p', get_string('apariencia_ayuda', 'theme_aulasegura'), ['class' => 'lead text-muted']);
+$formulario->display();
+echo $OUTPUT->footer();

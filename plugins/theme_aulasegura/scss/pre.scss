@@ -1,0 +1,45 @@
+// Escala de grises neutra (sin matiz azulado) para el aspecto en blanco y negro.
+$mds-color-gray-white: #ffffff;
+$mds-color-gray-100: #f5f5f5;
+$mds-color-gray-200: #ebebeb;
+$mds-color-gray-300: #dcdcdc;
+$mds-color-gray-400: #c4c4c4;
+$mds-color-gray-500: #8f8f8f;
+$mds-color-gray-600: #686868;
+$mds-color-gray-700: #474747;
+$mds-color-gray-800: #2a2a2a;
+$mds-color-gray-900: #161616;
+$mds-color-gray-black: #000000;
+
+// La familia "azul" del sistema de diseño de Moodle pasa a derivarse del color principal.
+$as-principal-oscuro: lightness($primary) < 30%;
+$mds-color-blue-50: mix(#ffffff, $primary, 94%);
+$mds-color-blue-100: mix(#ffffff, $primary, 88%);
+$mds-color-blue-200: mix(#ffffff, $primary, 72%);
+$mds-color-blue-300: mix(#ffffff, $primary, 52%);
+$mds-color-blue-400: mix(#ffffff, $primary, 24%);
+$mds-color-blue-500: $primary;
+$mds-color-blue-600: if($as-principal-oscuro, mix(#ffffff, $primary, 16%), mix(#000000, $primary, 15%));
+$mds-color-blue-700: if($as-principal-oscuro, mix(#ffffff, $primary, 26%), mix(#000000, $primary, 30%));
+$mds-color-blue-800: mix(#000000, $primary, 40%);
+$mds-color-blue-900: mix(#000000, $primary, 60%);
+
+$body-bg: #ffffff;
+$body-color: #161616;
+$headings-color: #0d0d0d;
+$headings-font-weight: 700;
+$font-weight-bold: 600;
+$border-radius: .5rem;
+$border-radius-sm: .375rem;
+$border-radius-lg: .75rem;
+$border-radius-pill: 50rem;
+$btn-font-weight: 500;
+$card-border-radius: .75rem;
+$card-cap-bg: transparent;
+$progress-height: .5rem;
+$progress-bar-bg: $as-acento;
+$nav-tabs-link-active-color: #0d0d0d;
+$dropdown-link-active-bg: $primary;
+$login-layout-left-bg: #0b0b0b;
+$code-color: #3d3d3d;
+$code-color-dark: #d6d6d6;

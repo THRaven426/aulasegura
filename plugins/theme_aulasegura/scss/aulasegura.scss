@@ -1,0 +1,493 @@
+// Aula Segura: blanco y negro, con color corporativo opcional.
+
+@function as-claro-en-oscuro($color) {
+    @if saturation($color) < 15% and lightness($color) < 45% {
+        @return $gray-100;
+    }
+    @return dark-readable($color, $dark-surface-page, 4.6);
+}
+
+$as-hover: if(lightness($primary) < 30%, mix($white, $primary, 18%), shade-color($primary, 15%));
+$as-primario-oscuro: as-claro-en-oscuro($primary);
+$as-primario-oscuro-hover: mix($dark-surface-page, $as-primario-oscuro, 15%);
+$as-acento-oscuro: as-claro-en-oscuro($as-acento);
+$as-sombra: 0 1px 2px rgba(0, 0, 0, .04), 0 2px 8px rgba(0, 0, 0, .05);
+
+// Tipografía.
+body {
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+}
+
+h1, .h1, h2, .h2 {
+    letter-spacing: -.02em;
+}
+
+h3, .h3, h4, .h4 {
+    letter-spacing: -.01em;
+}
+
+#page-header h1,
+.page-header-headings h1 {
+    font-weight: 700;
+}
+
+// Enlaces en el texto: subrayado sutil para distinguirlos del texto en negro.
+#region-main a:not(.btn):not(.nav-link):not(.dropdown-item):not(.list-group-item):not(.page-link):not(.aalink):not(.stretched-link) {
+    text-decoration: underline;
+    text-decoration-color: rgba(var(--#{$prefix}link-color-rgb), .35);
+    text-underline-offset: .2em;
+
+    &:hover {
+        text-decoration-color: currentColor;
+    }
+}
+
+// Botones.
+.btn {
+    border-radius: $border-radius;
+}
+
+.btn-primary {
+    @include button-variant(
+        $primary,
+        $primary,
+        $hover-background: $as-hover,
+        $hover-border: $as-hover,
+        $active-background: $as-hover,
+        $active-border: $as-hover
+    );
+}
+
+.btn-outline-primary {
+    @include button-outline-variant($primary, $color-hover: color-contrast($primary));
+}
+
+.btn-secondary {
+    --#{$prefix}btn-bg: #{$gray-200};
+    --#{$prefix}btn-border-color: #{$gray-200};
+    --#{$prefix}btn-color: #{$gray-900};
+    --#{$prefix}btn-hover-bg: #{$gray-300};
+    --#{$prefix}btn-hover-border-color: #{$gray-300};
+    --#{$prefix}btn-hover-color: #{$gray-900};
+    --#{$prefix}btn-active-bg: #{$gray-300};
+    --#{$prefix}btn-active-border-color: #{$gray-300};
+    --#{$prefix}btn-active-color: #{$gray-900};
+}
+
+// Barra superior.
+.navbar.fixed-top {
+    border-bottom: 1px solid var(--#{$prefix}border-color);
+    box-shadow: none;
+
+    .navbar-brand .logo,
+    .logo {
+        height: 42px;
+        max-height: 42px;
+        width: auto;
+        max-width: 240px;
+        object-fit: contain;
+    }
+}
+
+.primary-navigation .navigation .nav-link {
+    font-weight: 500;
+}
+
+.dropdown-menu {
+    --#{$prefix}dropdown-link-hover-bg: var(--#{$prefix}tertiary-bg);
+    --#{$prefix}dropdown-link-hover-color: var(--#{$prefix}emphasis-color);
+    --#{$prefix}dropdown-link-active-bg: var(--#{$prefix}secondary-bg);
+    --#{$prefix}dropdown-link-active-color: var(--#{$prefix}emphasis-color);
+    border-color: var(--#{$prefix}border-color);
+    box-shadow: 0 8px 24px rgba(0, 0, 0, .12);
+}
+
+.dropdown-item:hover,
+.dropdown-item:focus {
+    color: var(--#{$prefix}emphasis-color);
+    background-color: var(--#{$prefix}tertiary-bg);
+}
+
+// Pestañas: subrayado en vez de pestaña con caja (en móvil se mantienen las píldoras de Boost).
+@include media-breakpoint-up(sm) {
+    .nav-tabs {
+        --#{$prefix}nav-tabs-link-active-bg: transparent;
+        --#{$prefix}nav-tabs-link-active-border-color: transparent transparent var(--#{$prefix}emphasis-color);
+        --#{$prefix}nav-tabs-link-hover-border-color: transparent transparent var(--#{$prefix}border-color);
+        --#{$prefix}nav-tabs-border-color: var(--#{$prefix}border-color);
+
+        .nav-link {
+            border-width: 0 0 2px;
+            margin-bottom: -1px;
+            color: var(--#{$prefix}secondary-color);
+            font-weight: 500;
+
+            &.active,
+            &:hover {
+                color: var(--#{$prefix}emphasis-color);
+            }
+
+            &.active {
+                border-bottom-color: $as-acento;
+            }
+        }
+    }
+}
+
+// Tarjetas y tablas.
+.card {
+    border-color: var(--#{$prefix}border-color);
+    box-shadow: $as-sombra;
+}
+
+.table,
+.generaltable {
+    --#{$prefix}table-hover-bg: var(--#{$prefix}tertiary-bg);
+
+    > thead th {
+        font-size: .8125rem;
+        font-weight: 600;
+        text-transform: uppercase;
+        letter-spacing: .04em;
+        color: var(--#{$prefix}secondary-color);
+        border-bottom-width: 1px;
+    }
+}
+
+.progress {
+    border-radius: $border-radius-pill;
+    background-color: var(--#{$prefix}secondary-bg);
+}
+
+.progress-bar {
+    background-color: $as-acento;
+}
+
+.form-control,
+.form-select {
+    border-radius: $border-radius;
+}
+
+.form-check-input:checked {
+    background-color: $primary;
+    border-color: $primary;
+}
+
+.form-control:focus,
+.form-select:focus {
+    border-color: var(--#{$prefix}emphasis-color);
+}
+
+// Insignias de estado del plugin: tono suave, legibles en ambos modos.
+.path-local-aulasegura .badge {
+    font-weight: 600;
+    border-radius: $border-radius-pill;
+    padding: .35em .7em;
+
+    @each $nombre in ("success", "info", "warning", "danger") {
+        &.text-bg-#{$nombre} {
+            color: var(--#{$prefix}#{$nombre}-text-emphasis) !important; // stylelint-disable-line declaration-no-important
+            background-color: var(--#{$prefix}#{$nombre}-bg-subtle) !important; // stylelint-disable-line declaration-no-important
+            border: 1px solid var(--#{$prefix}#{$nombre}-border-subtle);
+        }
+    }
+
+    &.text-bg-secondary,
+    &.text-bg-light {
+        color: var(--#{$prefix}emphasis-color) !important; // stylelint-disable-line declaration-no-important
+        background-color: var(--#{$prefix}secondary-bg) !important; // stylelint-disable-line declaration-no-important
+        border: 1px solid var(--#{$prefix}border-color);
+    }
+}
+
+// Más ancho en el panel y en la página de apariencia.
+@include media-breakpoint-up(md) {
+    body.pagelayout-standard.path-local-aulasegura,
+    body.pagelayout-standard.path-theme-aulasegura,
+    body.limitedwidth.path-local-aulasegura {
+        #page.drawers {
+            .main-inner,
+            .footer-popover {
+                max-width: 1200px;
+            }
+        }
+
+        .header-maxwidth,
+        .secondary-navigation .navigation .nav-tabs {
+            max-width: 1200px;
+        }
+    }
+}
+
+.path-local-aulasegura {
+    .table td .progress {
+        min-width: 64px;
+    }
+}
+
+@include media-breakpoint-down(md) {
+    .path-local-aulasegura #region-main,
+    .path-theme-aulasegura #region-main {
+        table.table,
+        table.generaltable {
+            display: block;
+            max-width: 100%;
+            overflow-x: auto;
+            -webkit-overflow-scrolling: touch;
+
+            th,
+            td {
+                white-space: nowrap;
+            }
+        }
+    }
+}
+
+// Pie.
+#page-footer .as-pie {
+    font-weight: 500;
+}
+
+// Pantalla de acceso.
+.pagelayout-login {
+    #page .login-layout-left {
+        position: sticky;
+        overflow: hidden;
+        background-color: $login-layout-left-bg;
+        color: $white;
+        align-items: stretch;
+        padding: 3.5rem;
+    }
+
+    .login-layout-right {
+        background-color: var(--#{$prefix}body-bg);
+    }
+
+    .login-container h1.h2 {
+        font-weight: 700;
+    }
+}
+
+.as-acceso {
+    position: relative;
+    z-index: 1;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    width: 100%;
+    max-width: 560px;
+    color: $white;
+
+    a {
+        color: $white;
+        text-decoration: underline;
+    }
+}
+
+.as-acceso-marca {
+    display: flex;
+    align-items: center;
+    gap: 1rem;
+}
+
+.as-acceso-logo {
+    display: inline-flex;
+    align-items: center;
+    padding: .6rem .8rem;
+    background-color: $white;
+    border-radius: $border-radius-lg;
+
+    img {
+        max-height: 48px;
+        max-width: 200px;
+        width: auto;
+    }
+}
+
+.as-acceso-plataforma {
+    font-size: .8125rem;
+    font-weight: 600;
+    letter-spacing: .12em;
+    text-transform: uppercase;
+    color: rgba($white, .75);
+}
+
+.as-acceso-titulo {
+    font-size: clamp(2rem, 3.2vw, 3rem);
+    font-weight: 700;
+    line-height: 1.1;
+    color: $white;
+    margin-bottom: 1.25rem;
+}
+
+.as-acceso-bienvenida,
+.as-acceso-instrucciones {
+    font-size: 1.125rem;
+    line-height: 1.6;
+    color: rgba($white, .85);
+    max-width: 30rem;
+
+    p:last-child {
+        margin-bottom: 0;
+    }
+}
+
+.as-acceso-instrucciones {
+    margin-top: 1.25rem;
+    font-size: 1rem;
+}
+
+.as-acceso-pie {
+    font-size: .875rem;
+    color: rgba($white, .6);
+}
+
+@include media-breakpoint-up(lg) {
+    .pagelayout-login #loginlogo {
+        display: none !important; // stylelint-disable-line declaration-no-important
+    }
+}
+
+#loginlogo img {
+    max-height: 64px;
+}
+
+// Página de apariencia.
+.as-muestra-color {
+    display: inline-block;
+    width: 1.25rem;
+    height: 1.25rem;
+    border-radius: 50%;
+    border: 1px solid var(--#{$prefix}border-color);
+    vertical-align: middle;
+}
+
+#page-theme-aulasegura-apariencia input[type="color"] {
+    width: 4rem;
+    height: 2.5rem;
+    padding: .25rem;
+}
+
+// Modo oscuro.
+[data-bs-theme="dark"] {
+    --#{$prefix}primary: #{$as-primario-oscuro};
+    --#{$prefix}primary-rgb: #{to-rgb($as-primario-oscuro)};
+    --mds-bg-interactive-primary-default: #{$as-primario-oscuro};
+    --mds-bg-interactive-primary-hover: #{$as-primario-oscuro-hover};
+    --mds-bg-interactive-primary-active: #{$as-primario-oscuro-hover};
+    --mds-bg-feedback-primary-default: #{$as-primario-oscuro};
+    --mds-text-inverse: #{color-contrast($as-primario-oscuro)};
+    --#{$prefix}link-color: #{$as-primario-oscuro};
+    --#{$prefix}link-color-rgb: #{to-rgb($as-primario-oscuro)};
+    --#{$prefix}link-hover-color: #{$white};
+    --#{$prefix}emphasis-color: #{$gray-100};
+    --#{$prefix}code-color: #{$gray-300};
+
+    body {
+        -webkit-font-smoothing: antialiased;
+    }
+
+    h1, .h1, h2, .h2, h3, .h3, h4, .h4, h5, .h5 {
+        color: $gray-100;
+    }
+
+    a:not(.btn):not(.nav-link):not(.dropdown-item):not(.list-group-item):not(.page-link) {
+        color: $as-primario-oscuro;
+    }
+
+    .btn-primary {
+        @include button-variant(
+            $as-primario-oscuro,
+            $as-primario-oscuro,
+            $hover-background: $as-primario-oscuro-hover,
+            $hover-border: $as-primario-oscuro-hover,
+            $active-background: $as-primario-oscuro-hover,
+            $active-border: $as-primario-oscuro-hover
+        );
+    }
+
+    .btn-outline-primary {
+        @include button-outline-variant($as-primario-oscuro, $color-hover: color-contrast($as-primario-oscuro));
+    }
+
+    .btn-secondary {
+        --#{$prefix}btn-bg: #{$gray-700};
+        --#{$prefix}btn-border-color: #{$gray-700};
+        --#{$prefix}btn-color: #{$gray-100};
+        --#{$prefix}btn-hover-bg: #{$gray-600};
+        --#{$prefix}btn-hover-border-color: #{$gray-600};
+        --#{$prefix}btn-hover-color: #{$white};
+        --#{$prefix}btn-active-bg: #{$gray-600};
+        --#{$prefix}btn-active-border-color: #{$gray-600};
+        --#{$prefix}btn-active-color: #{$white};
+    }
+
+    .bg-primary,
+    .text-bg-primary {
+        background-color: $as-primario-oscuro !important; // stylelint-disable-line declaration-no-important
+        color: color-contrast($as-primario-oscuro) !important; // stylelint-disable-line declaration-no-important
+    }
+
+    .text-primary {
+        color: $as-primario-oscuro !important; // stylelint-disable-line declaration-no-important
+    }
+
+    .progress-bar {
+        background-color: $as-acento-oscuro;
+    }
+
+    @include media-breakpoint-up(sm) {
+        .nav-tabs .nav-link.active {
+            border-bottom-color: $as-acento-oscuro;
+        }
+    }
+
+    .nav-pills {
+        --#{$prefix}nav-pills-link-active-bg: #{$as-primario-oscuro};
+        --#{$prefix}nav-pills-link-active-color: #{color-contrast($as-primario-oscuro)};
+    }
+
+    @include media-breakpoint-down(sm) {
+        .nav-tabs:not(.more-nav),
+        .nav-pills {
+            --#{$prefix}nav-tabs-link-active-bg: #{$as-primario-oscuro};
+            --#{$prefix}nav-tabs-link-active-color: #{color-contrast($as-primario-oscuro)};
+        }
+    }
+
+    .form-check-input:checked {
+        background-color: $as-primario-oscuro;
+        border-color: $as-primario-oscuro;
+    }
+
+    .form-switch .form-check-input:checked {
+        --#{$prefix}form-switch-bg: #{escape-svg(url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='-4 -4 8 8'><circle r='3' fill='#{color-contrast($as-primario-oscuro)}'/></svg>"))};
+    }
+
+    .form-control:focus,
+    .form-select:focus {
+        border-color: $gray-300;
+    }
+
+    .card {
+        box-shadow: none;
+    }
+
+    .navbar .navbar-brand .logo,
+    #loginlogo img {
+        background-color: $white;
+        border-radius: $border-radius;
+        padding: .2rem .4rem;
+    }
+
+    .dropdown-menu {
+        box-shadow: 0 8px 24px rgba(0, 0, 0, .5);
+    }
+
+    .page-item.active .page-link {
+        background-color: $as-primario-oscuro;
+        border-color: $as-primario-oscuro;
+        color: color-contrast($as-primario-oscuro);
+    }
+}
