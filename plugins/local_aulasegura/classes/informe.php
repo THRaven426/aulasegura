@@ -1,11 +1,24 @@
 <?php
+// This file is part of Moodle - https://moodle.org/
+//
+// Moodle is free software: you can redistribute it and/or modify
+// it under the terms of the GNU General Public License as published by
+// the Free Software Foundation, either version 3 of the License, or
+// (at your option) any later version.
+//
+// Moodle is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU General Public License for more details.
+//
+// You should have received a copy of the GNU General Public License
+// along with Moodle.  If not, see <https://www.gnu.org/licenses/>.
 
 namespace local_aulasegura;
 
 defined('MOODLE_INTERNAL') || die();
 
 class informe {
-
     public static function cursos_obligatorios(): array {
         return array_filter(curso::todos(true), fn($c) => !curso::es_voluntario($c));
     }
@@ -19,8 +32,14 @@ class informe {
         return array_combine($lista, $lista) ?: [];
     }
 
-    public static function usuarios(string $texto = '', string $departamento = '', string $filtro = '', int $desde = 0,
-            int $cuantos = 0, ?int &$total = null): array {
+    public static function usuarios(
+        string $texto = '',
+        string $departamento = '',
+        string $filtro = '',
+        int $desde = 0,
+        int $cuantos = 0,
+        ?int &$total = null
+    ): array {
         global $DB, $CFG;
         [$insql, $params] = $DB->get_in_or_equal(audiencia::metodos_autenticacion(), SQL_PARAMS_NAMED);
         $where = "u.deleted = 0 AND u.id <> :guest AND u.auth $insql";
@@ -102,8 +121,13 @@ class informe {
         $porcentajes = progreso::porcentajes($courseids);
         $reinicios = [];
         $cortes = [];
-        $prefs = $DB->get_records_select('user_preferences', $DB->sql_like('name', ':n'),
-            ['n' => 'local\\_aulasegura\\_reinicio%'], '', 'id, userid, name, value');
+        $prefs = $DB->get_records_select(
+            'user_preferences',
+            $DB->sql_like('name', ':n'),
+            ['n' => 'local\\_aulasegura\\_reinicio%'],
+            '',
+            'id, userid, name, value'
+        );
         foreach ($prefs as $p) {
             if (str_starts_with($p->name, 'local_aulasegura_reiniciocert_')) {
                 $cortes[$p->userid][substr($p->name, strlen('local_aulasegura_reiniciocert_'))] = (int) $p->value;
@@ -140,11 +164,13 @@ class informe {
         global $DB;
         $filas = [];
         foreach (curso::todos(false) as $cfg) {
-            $matriculados = (int) $DB->count_records_sql("SELECT COUNT(DISTINCT ue.userid)
+            $matriculados = (int) $DB->count_records_sql(
+                "SELECT COUNT(DISTINCT ue.userid)
                                                             FROM {user_enrolments} ue
                                                             JOIN {enrol} e ON e.id = ue.enrolid
                                                            WHERE e.courseid = ? AND ue.status = 0 AND e.status = 0",
-                [$cfg->courseid]);
+                [$cfg->courseid]
+            );
             $validos = (int) $DB->count_records_sql("SELECT COUNT(DISTINCT userid) FROM {local_aulasegura_cert}
                                                        WHERE cursocodigo = ? AND estado = ?", [$cfg->codigo, certificado::VALIDO]);
             $caducados = (int) $DB->count_records('local_aulasegura_cert', ['cursocodigo' => $cfg->codigo,

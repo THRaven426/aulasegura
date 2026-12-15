@@ -1,4 +1,18 @@
 <?php
+// This file is part of Moodle - https://moodle.org/
+//
+// Moodle is free software: you can redistribute it and/or modify
+// it under the terms of the GNU General Public License as published by
+// the Free Software Foundation, either version 3 of the License, or
+// (at your option) any later version.
+//
+// Moodle is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU General Public License for more details.
+//
+// You should have received a copy of the GNU General Public License
+// along with Moodle.  If not, see <https://www.gnu.org/licenses/>.
 
 namespace local_aulasegura\privacy;
 
@@ -12,12 +26,7 @@ use core_privacy\local\request\writer;
 
 defined('MOODLE_INTERNAL') || die();
 
-class provider implements
-        \core_privacy\local\metadata\provider,
-        \core_privacy\local\request\plugin\provider,
-        \core_privacy\local\request\core_userlist_provider,
-        \core_privacy\local\request\user_preference_provider {
-
+class provider implements \core_privacy\local\metadata\provider, \core_privacy\local\request\core_userlist_provider, \core_privacy\local\request\plugin\provider, \core_privacy\local\request\user_preference_provider {
     public static function get_metadata(collection $collection): collection {
         $collection->add_database_table('local_aulasegura_cert', [
             'codigo' => 'privacy:metadata:cert:codigo',
@@ -40,8 +49,11 @@ class provider implements
             'ip' => 'privacy:metadata:notif:ip',
             'timecreated' => 'privacy:metadata:notif:timecreated',
         ], 'privacy:metadata:notif');
-        $collection->add_external_location_link('email', ['destinatarios' => 'privacy:metadata:notif:destinatarios'],
-            'privacy:metadata:email');
+        $collection->add_external_location_link(
+            'email',
+            ['destinatarios' => 'privacy:metadata:notif:destinatarios'],
+            'privacy:metadata:email'
+        );
         $collection->add_external_location_link('syslog', [
             'usuario' => 'privacy:metadata:syslog:usuario',
             'afectado' => 'privacy:metadata:syslog:afectado',
@@ -80,11 +92,19 @@ class provider implements
     public static function export_user_preferences(int $userid) {
         foreach (get_user_preferences(null, null, $userid) as $nombre => $valor) {
             if (str_starts_with($nombre, 'local_aulasegura_reinicio_')) {
-                writer::export_user_preference('local_aulasegura', $nombre, transform::datetime((int) $valor),
-                    get_string('privacy:metadata:preferencia', 'local_aulasegura'));
+                writer::export_user_preference(
+                    'local_aulasegura',
+                    $nombre,
+                    transform::datetime((int) $valor),
+                    get_string('privacy:metadata:preferencia', 'local_aulasegura')
+                );
             } else if (str_starts_with($nombre, 'local_aulasegura_reiniciocert_')) {
-                writer::export_user_preference('local_aulasegura', $nombre, (int) $valor,
-                    get_string('privacy:metadata:preferenciacert', 'local_aulasegura'));
+                writer::export_user_preference(
+                    'local_aulasegura',
+                    $nombre,
+                    (int) $valor,
+                    get_string('privacy:metadata:preferenciacert', 'local_aulasegura')
+                );
             }
         }
     }
@@ -96,13 +116,25 @@ class provider implements
             if ($contexto->contextlevel !== CONTEXT_SYSTEM) {
                 continue;
             }
-            $certs = array_values($DB->get_records('local_aulasegura_cert', ['userid' => $userid], 'id',
+            $certs = array_values($DB->get_records(
+                'local_aulasegura_cert',
+                ['userid' => $userid],
+                'id',
                 'id, codigo, cursocodigo, cursotitulo, cursoversion, duracion, nota, nombre, email, departamento, puesto,
-                 fechaemision, fechacaducidad, estado, motivo, fecharevocacion'));
-            $revocados = array_values($DB->get_records('local_aulasegura_cert', ['revocadopor' => $userid], 'id',
-                'id, codigo, cursocodigo, fecharevocacion, motivo'));
-            $notifs = array_values($DB->get_records('local_aulasegura_notif', ['userid' => $userid], 'id',
-                'id, certid, destinatarios, comentario, ip, timecreated'));
+                 fechaemision, fechacaducidad, estado, motivo, fecharevocacion'
+            ));
+            $revocados = array_values($DB->get_records(
+                'local_aulasegura_cert',
+                ['revocadopor' => $userid],
+                'id',
+                'id, codigo, cursocodigo, fecharevocacion, motivo'
+            ));
+            $notifs = array_values($DB->get_records(
+                'local_aulasegura_notif',
+                ['userid' => $userid],
+                'id',
+                'id, certid, destinatarios, comentario, ip, timecreated'
+            ));
             writer::with_context($contexto)->export_data([get_string('pluginname', 'local_aulasegura')], (object) [
                 'certificados' => self::fechas($certs),
                 'revocados' => self::fechas($revocados),

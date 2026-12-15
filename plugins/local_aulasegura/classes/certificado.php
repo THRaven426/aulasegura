@@ -1,11 +1,24 @@
 <?php
+// This file is part of Moodle - https://moodle.org/
+//
+// Moodle is free software: you can redistribute it and/or modify
+// it under the terms of the GNU General Public License as published by
+// the Free Software Foundation, either version 3 of the License, or
+// (at your option) any later version.
+//
+// Moodle is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU General Public License for more details.
+//
+// You should have received a copy of the GNU General Public License
+// along with Moodle.  If not, see <https://www.gnu.org/licenses/>.
 
 namespace local_aulasegura;
 
 defined('MOODLE_INTERNAL') || die();
 
 class certificado {
-
     const TABLA = 'local_aulasegura_cert';
     const VALIDO = 'valido';
     const CADUCADO = 'caducado';
@@ -83,8 +96,11 @@ class certificado {
             'revocadopor' => (int) ($c->revocadopor ?? 0),
             'fecharevocacion' => (int) ($c->fecharevocacion ?? 0),
         ];
-        return hash_hmac('sha256', 'aulasegura-v' . self::FIRMA_VERSION . "\n" . json_encode($campos, JSON_UNESCAPED_UNICODE),
-            self::secreto());
+        return hash_hmac(
+            'sha256',
+            'aulasegura-v' . self::FIRMA_VERSION . "\n" . json_encode($campos, JSON_UNESCAPED_UNICODE),
+            self::secreto()
+        );
     }
 
     public static function integro(\stdClass $c): bool {
@@ -123,15 +139,27 @@ class certificado {
 
     public static function ultimo(int $userid, string $cursocodigo): ?\stdClass {
         global $DB;
-        $r = $DB->get_records(self::TABLA, ['userid' => $userid, 'cursocodigo' => $cursocodigo],
-            'fechaemision DESC, id DESC', '*', 0, 1);
+        $r = $DB->get_records(
+            self::TABLA,
+            ['userid' => $userid, 'cursocodigo' => $cursocodigo],
+            'fechaemision DESC, id DESC',
+            '*',
+            0,
+            1
+        );
         return $r ? reset($r) : null;
     }
 
     public static function vigente(int $userid, string $cursocodigo): ?\stdClass {
         global $DB;
-        $r = $DB->get_records(self::TABLA, ['userid' => $userid, 'cursocodigo' => $cursocodigo, 'estado' => self::VALIDO],
-            'fechaemision DESC, id DESC', '*', 0, 1);
+        $r = $DB->get_records(
+            self::TABLA,
+            ['userid' => $userid, 'cursocodigo' => $cursocodigo, 'estado' => self::VALIDO],
+            'fechaemision DESC, id DESC',
+            '*',
+            0,
+            1
+        );
         return $r ? reset($r) : null;
     }
 
@@ -196,8 +224,11 @@ class certificado {
             'userid' => $userid,
             'courseid' => $courseid,
             'cursocodigo' => $cfg->codigo,
-            'cursotitulo' => \core_text::substr(i18n::en_idioma((string) $usuario->lang, fn() => format_string($course->fullname,
-                true, ['escape' => false, 'context' => \context_course::instance($courseid)])), 0, 255),
+            'cursotitulo' => \core_text::substr(i18n::en_idioma((string) $usuario->lang, fn() => format_string(
+                $course->fullname,
+                true,
+                ['escape' => false, 'context' => \context_course::instance($courseid)]
+            )), 0, 255),
             'cursoversion' => (int) $cfg->version,
             'duracion' => (int) $cfg->duracion,
             'nota' => min(100, (int) round($nota)),
@@ -291,8 +322,11 @@ class certificado {
     public static function caducar_vencidos(): int {
         global $DB;
         $ahora = time();
-        $vencidos = $DB->get_records_select(self::TABLA, 'estado = ? AND fechacaducidad > 0 AND fechacaducidad < ?',
-            [self::VALIDO, $ahora]);
+        $vencidos = $DB->get_records_select(
+            self::TABLA,
+            'estado = ? AND fechacaducidad > 0 AND fechacaducidad < ?',
+            [self::VALIDO, $ahora]
+        );
         foreach ($vencidos as $c) {
             $c->estado = self::CADUCADO;
             $c->timemodified = $ahora;
@@ -302,9 +336,11 @@ class certificado {
         $dias = max(0, (int) get_config('local_aulasegura', 'aviso_dias'));
         if ($dias > 0) {
             $limite = $ahora + $dias * DAYSECS;
-            $proximos = $DB->get_records_select(self::TABLA,
+            $proximos = $DB->get_records_select(
+                self::TABLA,
                 'estado = ? AND fechacaducidad > ? AND fechacaducidad < ? AND avisocaducidad = 0',
-                [self::VALIDO, $ahora, $limite]);
+                [self::VALIDO, $ahora, $limite]
+            );
             foreach ($proximos as $c) {
                 $DB->set_field(self::TABLA, 'avisocaducidad', $ahora, ['id' => $c->id]);
                 self::avisar_caducidad($c, false);

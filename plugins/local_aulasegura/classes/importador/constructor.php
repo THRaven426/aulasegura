@@ -1,4 +1,18 @@
 <?php
+// This file is part of Moodle - https://moodle.org/
+//
+// Moodle is free software: you can redistribute it and/or modify
+// it under the terms of the GNU General Public License as published by
+// the Free Software Foundation, either version 3 of the License, or
+// (at your option) any later version.
+//
+// Moodle is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU General Public License for more details.
+//
+// You should have received a copy of the GNU General Public License
+// along with Moodle.  If not, see <https://www.gnu.org/licenses/>.
 
 namespace local_aulasegura\importador;
 
@@ -8,7 +22,6 @@ use local_aulasegura\i18n;
 defined('MOODLE_INTERNAL') || die();
 
 class constructor {
-
     const CREAR = 'crear';
     const REEMPLAZAR = 'reemplazar';
     const NUEVA_VERSION = 'nueva_version';
@@ -18,8 +31,10 @@ class constructor {
         if ($DB->record_exists('local_aulasegura_cert', ['courseid' => $courseid])) {
             return true;
         }
-        if ($DB->record_exists_sql("SELECT 1 FROM {quiz_attempts} qa JOIN {quiz} q ON q.id = qa.quiz
-                                     WHERE q.course = ? AND qa.preview = 0", [$courseid])) {
+        if (
+            $DB->record_exists_sql("SELECT 1 FROM {quiz_attempts} qa JOIN {quiz} q ON q.id = qa.quiz
+                                     WHERE q.course = ? AND qa.preview = 0", [$courseid])
+        ) {
             return true;
         }
         return $DB->record_exists_sql("SELECT 1 FROM {course_modules_completion} cmc
@@ -64,8 +79,12 @@ class constructor {
                 }
                 $archivar = $existente;
                 $antiguo = get_course($existente->courseid);
-                $DB->set_field('course', 'shortname',
-                    \core_text::substr($codigo . '-v' . $existente->version . '-' . $antiguo->id, 0, 255), ['id' => $antiguo->id]);
+                $DB->set_field(
+                    'course',
+                    'shortname',
+                    \core_text::substr($codigo . '-v' . $existente->version . '-' . $antiguo->id, 0, 255),
+                    ['id' => $antiguo->id]
+                );
             }
         } else if ($existente) {
             $DB->delete_records(curso::TABLA, ['id' => $existente->id]);
@@ -129,30 +148,62 @@ class constructor {
             'accepted_types' => array_map(fn($e) => '.' . $e, paquete::MEDIA)];
     }
 
-    protected static function rellenar(paquete $p, \stdClass $course, conversor $conversor, string $codigo, int $version,
-            ?string $zip, array $acciones, string $resumen): array {
+    protected static function rellenar(
+        paquete $p,
+        \stdClass $course,
+        conversor $conversor,
+        string $codigo,
+        int $version,
+        ?string $zip,
+        array $acciones,
+        string $resumen
+    ): array {
         global $DB;
         $idiomas = $p->idiomas();
         $contextocurso = \context_course::instance($course->id);
         course_create_sections_if_missing($course, [0, 1, 2]);
         $secciones = $DB->get_records('course_sections', ['course' => $course->id], 'section', 'section, id');
-        course_update_section($course, $DB->get_record('course_sections', ['id' => $secciones[1]->id]),
-            ['name' => i18n::titulo(i18n::cadena('seccioncontenido', $idiomas))]);
-        course_update_section($course, $DB->get_record('course_sections', ['id' => $secciones[2]->id]),
-            ['name' => i18n::titulo(i18n::cadena('seccionevaluacion', $idiomas))]);
+        course_update_section(
+            $course,
+            $DB->get_record('course_sections', ['id' => $secciones[1]->id]),
+            ['name' => i18n::titulo(i18n::cadena('seccioncontenido', $idiomas))]
+        );
+        course_update_section(
+            $course,
+            $DB->get_record('course_sections', ['id' => $secciones[2]->id]),
+            ['name' => i18n::titulo(i18n::cadena('seccionevaluacion', $idiomas))]
+        );
         if ($p->introduccionborrador) {
-            $texto = file_save_draft_area_files($p->introduccionborrador, $contextocurso->id, 'course', 'summary', 0,
-                self::opciones_editor(), $resumen);
+            $texto = file_save_draft_area_files(
+                $p->introduccionborrador,
+                $contextocurso->id,
+                'course',
+                'summary',
+                0,
+                self::opciones_editor(),
+                $resumen
+            );
             $DB->set_field('course', 'summary', $texto, ['id' => $course->id]);
         } else {
             self::guardar_ficheros($contextocurso, 'course', 'summary', 0, $conversor->usados);
         }
         if ($p->portadaborrador) {
-            file_save_draft_area_files($p->portadaborrador, $contextocurso->id, 'course', 'overviewfiles', 0,
-                ['subdirs' => 0, 'maxfiles' => 1, 'accepted_types' => ['web_image']]);
+            file_save_draft_area_files(
+                $p->portadaborrador,
+                $contextocurso->id,
+                'course',
+                'overviewfiles',
+                0,
+                ['subdirs' => 0, 'maxfiles' => 1, 'accepted_types' => ['web_image']]
+            );
         } else if ($p->portada) {
-            self::guardar_ficheros($contextocurso, 'course', 'overviewfiles', 0,
-                [clean_filename(basename($p->portada)) => $p->portada]);
+            self::guardar_ficheros(
+                $contextocurso,
+                'course',
+                'overviewfiles',
+                0,
+                [clean_filename(basename($p->portada)) => $p->portada]
+            );
         }
 
         $cmids = [];
@@ -178,8 +229,15 @@ class constructor {
             $resultado = add_moduleinfo($info, $course);
             $contextomodulo = \context_module::instance($resultado->coursemodule);
             if (isset($leccion['html'])) {
-                $texto = file_save_draft_area_files((int) ($leccion['borrador'] ?? 0), $contextomodulo->id, 'mod_page', 'content', 0,
-                    self::opciones_editor(), $html);
+                $texto = file_save_draft_area_files(
+                    (int) ($leccion['borrador'] ?? 0),
+                    $contextomodulo->id,
+                    'mod_page',
+                    'content',
+                    0,
+                    self::opciones_editor(),
+                    $html
+                );
                 $DB->set_field('page', 'content', $texto, ['id' => $resultado->instance]);
             } else {
                 self::guardar_ficheros($contextomodulo, 'mod_page', 'content', 0, $conversor->usados);
@@ -370,8 +428,10 @@ class constructor {
         $form->name = \core_text::substr(sprintf('%02d · %s', $k + 1, strip_tags(markdown_to_html(strtok($texto, "\n")))), 0, 255);
         $form->questiontext = ['text' => i18n::bloque($p->variantes(fn($x) => $html($x->preguntas[$k]['texto'] ?? ''))),
             'format' => FORMAT_HTML];
-        $form->generalfeedback = ['text' => i18n::bloque($p->variantes(fn($x) => $html(implode("\n",
-            $x->preguntas[$k]['retro'] ?? [])))), 'format' => FORMAT_HTML];
+        $form->generalfeedback = ['text' => i18n::bloque($p->variantes(fn($x) => $html(implode(
+            "\n",
+            $x->preguntas[$k]['retro'] ?? []
+        )))), 'format' => FORMAT_HTML];
         $form->defaultmark = 1;
         $form->penalty = 0;
         $form->status = \core_question\local\bank\question_version_status::QUESTION_STATUS_READY;

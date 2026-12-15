@@ -1,4 +1,18 @@
 <?php
+// This file is part of Moodle - https://moodle.org/
+//
+// Moodle is free software: you can redistribute it and/or modify
+// it under the terms of the GNU General Public License as published by
+// the Free Software Foundation, either version 3 of the License, or
+// (at your option) any later version.
+//
+// Moodle is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU General Public License for more details.
+//
+// You should have received a copy of the GNU General Public License
+// along with Moodle.  If not, see <https://www.gnu.org/licenses/>.
 
 namespace local_aulasegura\form;
 
@@ -12,7 +26,6 @@ defined('MOODLE_INTERNAL') || die();
 require_once($GLOBALS['CFG']->libdir . '/formslib.php');
 
 class crear extends \moodleform {
-
     const OPCIONES = 6;
     const LECCIONES = 3;
     const PREGUNTAS = 5;
@@ -23,8 +36,12 @@ class crear extends \moodleform {
         $mform->updateAttributes(['class' => $mform->getAttribute('class') . ' aulasegura-crear']);
         $editor = constructor::opciones_editor();
         $idiomas = i18n::idiomas_sitio();
-        $texto = fn(string $nombre, string $clave, array $attr = ['size' => 60]) => $mform->createElement('text', $nombre,
-            get_string($clave, 'local_aulasegura'), $attr);
+        $texto = fn(string $nombre, string $clave, array $attr = ['size' => 60]) => $mform->createElement(
+            'text',
+            $nombre,
+            get_string($clave, 'local_aulasegura'),
+            $attr
+        );
 
         $mform->addElement('header', 'datos', get_string('crear_datos', 'local_aulasegura'));
         $mform->addElement('static', 'ayuda', '', get_string('crear_ayuda', 'local_aulasegura'));
@@ -41,8 +58,13 @@ class crear extends \moodleform {
         $mform->addElement('text', 'categoria', get_string('crear_categoria', 'local_aulasegura'), ['size' => 40]);
         $mform->setType('categoria', PARAM_TEXT);
         $mform->setDefault('categoria', get_string('categoriadefecto', 'local_aulasegura'));
-        $mform->addElement('filemanager', 'portada', get_string('crear_portada', 'local_aulasegura'), null,
-            ['subdirs' => 0, 'maxfiles' => 1, 'maxbytes' => 5 * 1048576, 'accepted_types' => ['.png', '.jpg', '.jpeg', '.webp', '.gif']]);
+        $mform->addElement(
+            'filemanager',
+            'portada',
+            get_string('crear_portada', 'local_aulasegura'),
+            null,
+            ['subdirs' => 0, 'maxfiles' => 1, 'maxbytes' => 5 * 1048576, 'accepted_types' => ['.png', '.jpg', '.jpeg', '.webp', '.gif']]
+        );
         $mform->addHelpButton('portada', 'crear_portada', 'local_aulasegura');
 
         $mform->addElement('header', 'reglas', get_string('crear_reglas', 'local_aulasegura'));
@@ -86,8 +108,13 @@ class crear extends \moodleform {
         $mform->addElement('editor', 'introduccion', get_string('crear_introduccion', 'local_aulasegura'), ['rows' => 6], $editor);
         $mform->setType('introduccion', PARAM_RAW);
         $mform->addHelpButton('introduccion', 'crear_introduccion', 'local_aulasegura');
-        $mform->addElement('editor', 'introduccion_tr', get_string('crear_introduccion_tr', 'local_aulasegura'), ['rows' => 4],
-            $editor);
+        $mform->addElement(
+            'editor',
+            'introduccion_tr',
+            get_string('crear_introduccion_tr', 'local_aulasegura'),
+            ['rows' => 4],
+            $editor
+        );
         $mform->setType('introduccion_tr', PARAM_RAW);
         $mform->hideIf('introduccion_tr', 'traducir', 'notchecked');
 
@@ -96,11 +123,21 @@ class crear extends \moodleform {
         $elementos = [
             $mform->createElement('header', 'l_cabecera', get_string('crear_leccion', 'local_aulasegura', '{no}')),
             $texto('l_titulo', 'crear_leccion_titulo'),
-            $mform->createElement('editor', 'l_contenido', get_string('crear_leccion_contenido', 'local_aulasegura'), ['rows' => 12],
-                $editor),
+            $mform->createElement(
+                'editor',
+                'l_contenido',
+                get_string('crear_leccion_contenido', 'local_aulasegura'),
+                ['rows' => 12],
+                $editor
+            ),
             $texto('l_titulo_tr', 'crear_leccion_titulo_tr'),
-            $mform->createElement('editor', 'l_contenido_tr', get_string('crear_leccion_contenido_tr', 'local_aulasegura'),
-                ['rows' => 8], $editor),
+            $mform->createElement(
+                'editor',
+                'l_contenido_tr',
+                get_string('crear_leccion_contenido_tr', 'local_aulasegura'),
+                ['rows' => 8],
+                $editor
+            ),
         ];
         $opciones = [
             'l_titulo' => ['type' => PARAM_TEXT],
@@ -109,8 +146,16 @@ class crear extends \moodleform {
             'l_contenido_tr' => ['type' => PARAM_RAW, 'hideif' => ['traducir', 'notchecked']],
             'l_cabecera' => ['expanded' => true],
         ];
-        $this->repeat_elements($elementos, self::LECCIONES, $opciones, 'l_repeticiones', 'l_anadir', 1,
-            get_string('crear_anadirleccion', 'local_aulasegura'), true);
+        $this->repeat_elements(
+            $elementos,
+            self::LECCIONES,
+            $opciones,
+            'l_repeticiones',
+            'l_anadir',
+            1,
+            get_string('crear_anadirleccion', 'local_aulasegura'),
+            true
+        );
 
         $mform->addElement('header', 'cab_preguntas', get_string('crear_cabpreguntas', 'local_aulasegura'));
         $mform->addElement('static', 'preguntas_ayuda', '', get_string('crear_preguntas_ayuda', 'local_aulasegura'));
@@ -133,19 +178,43 @@ class crear extends \moodleform {
             $opciones['p_opcion_' . $j] = ['type' => PARAM_TEXT];
             $opciones['p_correcta_' . $j] = ['type' => PARAM_INT];
         }
-        $elementos[] = $mform->createElement('textarea', 'p_retro', get_string('crear_explicacion', 'local_aulasegura'),
-            ['rows' => 2, 'cols' => 70]);
-        $elementos[] = $mform->createElement('textarea', 'p_texto_tr', get_string('crear_enunciado_tr', 'local_aulasegura'),
-            ['rows' => 2, 'cols' => 70]);
+        $elementos[] = $mform->createElement(
+            'textarea',
+            'p_retro',
+            get_string('crear_explicacion', 'local_aulasegura'),
+            ['rows' => 2, 'cols' => 70]
+        );
+        $elementos[] = $mform->createElement(
+            'textarea',
+            'p_texto_tr',
+            get_string('crear_enunciado_tr', 'local_aulasegura'),
+            ['rows' => 2, 'cols' => 70]
+        );
         for ($j = 0; $j < self::OPCIONES; $j++) {
-            $elementos[] = $mform->createElement('text', 'p_opcion_tr_' . $j, get_string('crear_opcion_tr', 'local_aulasegura', $j + 1),
-                ['size' => 50]);
+            $elementos[] = $mform->createElement(
+                'text',
+                'p_opcion_tr_' . $j,
+                get_string('crear_opcion_tr', 'local_aulasegura', $j + 1),
+                ['size' => 50]
+            );
             $opciones['p_opcion_tr_' . $j] = ['type' => PARAM_TEXT, 'hideif' => ['traducir', 'notchecked']];
         }
-        $elementos[] = $mform->createElement('textarea', 'p_retro_tr', get_string('crear_explicacion_tr', 'local_aulasegura'),
-            ['rows' => 2, 'cols' => 70]);
-        $this->repeat_elements($elementos, self::PREGUNTAS, $opciones, 'p_repeticiones', 'p_anadir', 1,
-            get_string('crear_anadirpregunta', 'local_aulasegura'), true);
+        $elementos[] = $mform->createElement(
+            'textarea',
+            'p_retro_tr',
+            get_string('crear_explicacion_tr', 'local_aulasegura'),
+            ['rows' => 2, 'cols' => 70]
+        );
+        $this->repeat_elements(
+            $elementos,
+            self::PREGUNTAS,
+            $opciones,
+            'p_repeticiones',
+            'p_anadir',
+            1,
+            get_string('crear_anadirpregunta', 'local_aulasegura'),
+            true
+        );
 
         foreach (['reglas', 'presentacion', 'cab_lecciones', 'cab_preguntas'] as $cabecera) {
             $mform->setExpanded($cabecera, true);
@@ -405,8 +474,11 @@ class crear extends \moodleform {
         foreach ($p->traducciones as $t) {
             $t->introduccion = self::fusionar_borrador($p->introduccionborrador, $t->introduccionborrador, $t->introduccion);
             foreach ($t->lecciones as $k => $leccion) {
-                $t->lecciones[$k]['html'] = self::fusionar_borrador((int) $p->lecciones[$k]['borrador'], (int) $leccion['borrador'],
-                    $leccion['html']);
+                $t->lecciones[$k]['html'] = self::fusionar_borrador(
+                    (int) $p->lecciones[$k]['borrador'],
+                    (int) $leccion['borrador'],
+                    $leccion['html']
+                );
             }
         }
         return $p;

@@ -1,4 +1,18 @@
 <?php
+// This file is part of Moodle - https://moodle.org/
+//
+// Moodle is free software: you can redistribute it and/or modify
+// it under the terms of the GNU General Public License as published by
+// the Free Software Foundation, either version 3 of the License, or
+// (at your option) any later version.
+//
+// Moodle is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU General Public License for more details.
+//
+// You should have received a copy of the GNU General Public License
+// along with Moodle.  If not, see <https://www.gnu.org/licenses/>.
 
 require_once(__DIR__ . '/../../../config.php');
 
@@ -16,7 +30,7 @@ const MODOS = [constructor::CREAR, constructor::NUEVA_VERSION, constructor::REEM
 
 $form = new \local_aulasegura\form\importar($PAGE->url);
 
-$zipborrador = function(int $borrador): ?stored_file {
+$zipborrador = function (int $borrador): ?stored_file {
     global $USER;
     $fs = get_file_storage();
     $ficheros = $fs->get_area_files(context_user::instance($USER->id)->id, 'user', 'draft', $borrador, 'id DESC', false);
@@ -28,13 +42,13 @@ $zipborrador = function(int $borrador): ?stored_file {
     return null;
 };
 $huella = fn(stored_file $f, int $borrador) => hash_hmac('sha256', $f->get_contenthash() . '|' . $borrador, sesskey());
-$cargar = function(stored_file $f): array {
+$cargar = function (stored_file $f): array {
     $tmp = make_request_directory() . '/paquete.zip';
     $f->copy_content_to($tmp);
     return [paquete::desde_zip($tmp), $tmp];
 };
 
-$vistaprevia = function(paquete $p): string {
+$vistaprevia = function (paquete $p): string {
     global $OUTPUT;
     $r = $p->resumen();
     $html = '';
@@ -50,18 +64,24 @@ $vistaprevia = function(paquete $p): string {
     }
     $datos = [
         get_string('codigo', 'local_aulasegura') => html_writer::tag('code', s($r['codigo'])) . ' v' . (int) $r['version'],
-        get_string('res_idiomas', 'local_aulasegura') => implode(' ', array_map(fn($l) => html_writer::span(s($l),
-            'badge text-bg-primary'), $p->idiomas())),
+        get_string('res_idiomas', 'local_aulasegura') => implode(' ', array_map(fn($l) => html_writer::span(
+            s($l),
+            'badge text-bg-primary'
+        ), $p->idiomas())),
         get_string('res_duracion', 'local_aulasegura') => (int) $r['duracion']
             . html_writer::span(' · ' . get_string('res_estimado', 'local_aulasegura') . ': ' . (int) $r['estimado'], 'text-muted'),
         get_string('res_lecciones', 'local_aulasegura') => (int) $r['lecciones'],
         get_string('res_preguntas', 'local_aulasegura') => (int) $r['preguntas'] . ((int) $p->meta('preguntas', 0) > 0
-            ? ' ' . html_writer::span('(' . get_string('vp_porintento', 'local_aulasegura', (int) $p->meta('preguntas')) . ')',
-            'text-muted') : ''),
+            ? ' ' . html_writer::span(
+                '(' . get_string('vp_porintento', 'local_aulasegura', (int) $p->meta('preguntas')) . ')',
+                'text-muted'
+            ) : ''),
         get_string('res_ficheros', 'local_aulasegura') => (int) $r['ficheros'],
         get_string('notaminima', 'local_aulasegura') => (int) $p->meta('nota_minima', 80) . ' %',
-        get_string('audiencia', 'local_aulasegura') => s(\local_aulasegura\curso::audiencia_texto((string) $p->meta('audiencia',
-            'todos'))),
+        get_string('audiencia', 'local_aulasegura') => s(\local_aulasegura\curso::audiencia_texto((string) $p->meta(
+            'audiencia',
+            'todos'
+        ))),
     ];
     $dl = '';
     foreach ($datos as $k => $v) {
@@ -80,8 +100,10 @@ $vistaprevia = function(paquete $p): string {
             $titulo = s($l['titulo']);
             foreach ($p->traducciones as $idioma => $t) {
                 if (isset($t->lecciones[$k])) {
-                    $titulo .= html_writer::div(html_writer::span(s($idioma), 'badge bg-secondary me-1') . s($t->lecciones[$k]['titulo']),
-                        'small text-muted');
+                    $titulo .= html_writer::div(
+                        html_writer::span(s($idioma), 'badge bg-secondary me-1') . s($t->lecciones[$k]['titulo']),
+                        'small text-muted'
+                    );
                 }
             }
             $tabla->data[] = [$k + 1, $titulo, $m['imagenes'] ?: '-', $m['videos'] ?: '-', $m['audios'] ?: '-'];
@@ -94,12 +116,18 @@ $vistaprevia = function(paquete $p): string {
     return $html;
 };
 
-$ayuda = function(): string {
+$ayuda = function (): string {
     global $OUTPUT;
-    $plantilla = html_writer::link(new moodle_url('/local/aulasegura/admin/plantilla.php'),
-        $OUTPUT->pix_icon('f/archive', '') . get_string('descargarplantilla', 'local_aulasegura'), ['class' => 'btn btn-outline-secondary']);
-    $crear = html_writer::link(new moodle_url('/local/aulasegura/admin/crear.php'), get_string('crearcurso', 'local_aulasegura'),
-        ['class' => 'btn btn-link']);
+    $plantilla = html_writer::link(
+        new moodle_url('/local/aulasegura/admin/plantilla.php'),
+        $OUTPUT->pix_icon('f/archive', '') . get_string('descargarplantilla', 'local_aulasegura'),
+        ['class' => 'btn btn-outline-secondary']
+    );
+    $crear = html_writer::link(
+        new moodle_url('/local/aulasegura/admin/crear.php'),
+        get_string('crearcurso', 'local_aulasegura'),
+        ['class' => 'btn btn-link']
+    );
     return html_writer::div(get_string('importar_ayuda', 'local_aulasegura')
         . html_writer::div($plantilla . ' ' . $crear, 'd-flex flex-wrap gap-2 mt-2'), 'alert alert-light border mb-4');
 };
@@ -132,8 +160,11 @@ if ($accion === 'confirmar') {
                     echo $OUTPUT->notification($a, 'warning', false);
                 }
                 echo $OUTPUT->notification(get_string('importado', 'local_aulasegura', $resultado['url']), 'success', false);
-                echo html_writer::link(new moodle_url('/course/view.php', ['id' => $resultado['courseid']]),
-                    get_string('crear_vercurso', 'local_aulasegura'), ['class' => 'btn btn-primary me-2']);
+                echo html_writer::link(
+                    new moodle_url('/course/view.php', ['id' => $resultado['courseid']]),
+                    get_string('crear_vercurso', 'local_aulasegura'),
+                    ['class' => 'btn btn-primary me-2']
+                );
                 echo html_writer::link($PAGE->url, get_string('importarotro', 'local_aulasegura'), ['class' => 'btn btn-link']);
                 echo $OUTPUT->footer();
                 exit;
@@ -167,8 +198,10 @@ if ($accion === 'confirmar') {
             $boton .= html_writer::end_tag('form');
             echo html_writer::tag('p', get_string('modoimportacion', 'local_aulasegura') . ': '
                 . get_string('modo_' . $datos->modo, 'local_aulasegura'), ['class' => 'text-muted mb-2']);
-            echo html_writer::div($boton . ' ' . html_writer::link($PAGE->url, get_string('cancel'), ['class' => 'btn btn-secondary']),
-                'd-flex gap-2 mb-4');
+            echo html_writer::div(
+                $boton . ' ' . html_writer::link($PAGE->url, get_string('cancel'), ['class' => 'btn btn-secondary']),
+                'd-flex gap-2 mb-4'
+            );
             echo $OUTPUT->footer();
             exit;
         }

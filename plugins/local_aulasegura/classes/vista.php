@@ -1,11 +1,24 @@
 <?php
+// This file is part of Moodle - https://moodle.org/
+//
+// Moodle is free software: you can redistribute it and/or modify
+// it under the terms of the GNU General Public License as published by
+// the Free Software Foundation, either version 3 of the License, or
+// (at your option) any later version.
+//
+// Moodle is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU General Public License for more details.
+//
+// You should have received a copy of the GNU General Public License
+// along with Moodle.  If not, see <https://www.gnu.org/licenses/>.
 
 namespace local_aulasegura;
 
 defined('MOODLE_INTERNAL') || die();
 
 class vista {
-
     const CLASES = [
         progreso::PENDIENTE => 'text-bg-light border',
         progreso::ENCURSO => 'text-bg-info',
@@ -41,7 +54,9 @@ class vista {
         return \html_writer::div(
             \html_writer::div('', 'progress-bar', ['role' => 'progressbar', 'style' => 'width: ' . $porcentaje . '%',
                 'aria-valuenow' => $porcentaje, 'aria-valuemin' => 0, 'aria-valuemax' => 100]),
-            'progress', ['style' => 'height: 6px', 'title' => $porcentaje . ' %']);
+            'progress',
+            ['style' => 'height: 6px', 'title' => $porcentaje . ' %']
+        );
     }
 
     public static function fecha(int $marca): string {
@@ -53,21 +68,36 @@ class vista {
         $pestanas = [
             new \tabobject('resumen', new \moodle_url('/local/aulasegura/admin/index.php'), get_string('resumen', 'local_aulasegura')),
             new \tabobject('usuarios', new \moodle_url('/local/aulasegura/admin/usuarios.php'), get_string('usuarios', 'local_aulasegura')),
-            new \tabobject('certificados', new \moodle_url('/local/aulasegura/admin/certificados.php'),
-                get_string('certificados', 'local_aulasegura')),
-            new \tabobject('notificaciones', new \moodle_url('/local/aulasegura/admin/notificaciones.php'),
-                get_string('notificaciones', 'local_aulasegura')),
+            new \tabobject(
+                'certificados',
+                new \moodle_url('/local/aulasegura/admin/certificados.php'),
+                get_string('certificados', 'local_aulasegura')
+            ),
+            new \tabobject(
+                'notificaciones',
+                new \moodle_url('/local/aulasegura/admin/notificaciones.php'),
+                get_string('notificaciones', 'local_aulasegura')
+            ),
             new \tabobject('cursos', new \moodle_url('/local/aulasegura/admin/cursos.php'), get_string('cursos', 'local_aulasegura')),
         ];
         if (has_capability('local/aulasegura:importar', $contexto)) {
-            $pestanas[] = new \tabobject('crear', new \moodle_url('/local/aulasegura/admin/crear.php'),
-                get_string('crearcurso', 'local_aulasegura'));
-            $pestanas[] = new \tabobject('importar', new \moodle_url('/local/aulasegura/admin/importar.php'),
-                get_string('importar', 'local_aulasegura'));
+            $pestanas[] = new \tabobject(
+                'crear',
+                new \moodle_url('/local/aulasegura/admin/crear.php'),
+                get_string('crearcurso', 'local_aulasegura')
+            );
+            $pestanas[] = new \tabobject(
+                'importar',
+                new \moodle_url('/local/aulasegura/admin/importar.php'),
+                get_string('importar', 'local_aulasegura')
+            );
         }
         if (has_capability('moodle/site:config', $contexto) && \core_component::get_component_directory('theme_aulasegura')) {
-            $pestanas[] = new \tabobject('apariencia', new \moodle_url('/theme/aulasegura/apariencia.php'),
-                get_string('apariencia', 'local_aulasegura'));
+            $pestanas[] = new \tabobject(
+                'apariencia',
+                new \moodle_url('/theme/aulasegura/apariencia.php'),
+                get_string('apariencia', 'local_aulasegura')
+            );
         }
         return print_tabs([$pestanas], $actual, null, null, true);
     }

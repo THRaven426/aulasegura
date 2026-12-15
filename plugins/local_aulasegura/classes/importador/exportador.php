@@ -1,4 +1,18 @@
 <?php
+// This file is part of Moodle - https://moodle.org/
+//
+// Moodle is free software: you can redistribute it and/or modify
+// it under the terms of the GNU General Public License as published by
+// the Free Software Foundation, either version 3 of the License, or
+// (at your option) any later version.
+//
+// Moodle is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU General Public License for more details.
+//
+// You should have received a copy of the GNU General Public License
+// along with Moodle.  If not, see <https://www.gnu.org/licenses/>.
 
 namespace local_aulasegura\importador;
 
@@ -7,7 +21,6 @@ use local_aulasegura\curso;
 defined('MOODLE_INTERNAL') || die();
 
 class exportador {
-
     protected $ficheros = [];
     protected $principal = 'es';
 
@@ -78,7 +91,7 @@ class exportador {
                 $html = str_replace('@@PLUGINFILE@@/' . $ref, 'media/' . $nombre, $html);
             }
         }
-        $html = preg_replace_callback('#<p>\s*(<(video|audio)\b.*?</\2>)\s*</p>|<(video|audio)\b.*?</\3>#su', function($m) {
+        $html = preg_replace_callback('#<p>\s*(<(video|audio)\b.*?</\2>)\s*</p>|<(video|audio)\b.*?</\3>#su', function ($m) {
             $tipo = $m[2] !== '' ? $m[2] : $m[3];
             if (!preg_match('#src="(media/[^"]+|https?://[^"]+)"#', $m[0], $src)) {
                 return $m[0];
@@ -148,8 +161,12 @@ class exportador {
         foreach ($modinfo->get_instances_of('page') as $cm) {
             $page = $DB->get_record('page', ['id' => $cm->instance], 'id, name, content', MUST_EXIST);
             $nombres = self::titulos($page->name, $this->principal);
-            $contenidos = self::bloques($this->medios((string) $page->content, \context_module::instance($cm->id), 'mod_page',
-                'content'), $this->principal);
+            $contenidos = self::bloques($this->medios(
+                (string) $page->content,
+                \context_module::instance($cm->id),
+                'mod_page',
+                'content'
+            ), $this->principal);
             foreach ($idiomas as $idioma) {
                 $md[$idioma] .= "\n# " . ($nombres[$idioma] ?? reset($nombres)) . "\n\n" . ($contenidos[$idioma] ?? '') . "\n";
             }

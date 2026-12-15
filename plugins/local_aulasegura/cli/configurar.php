@@ -1,4 +1,18 @@
 <?php
+// This file is part of Moodle - https://moodle.org/
+//
+// Moodle is free software: you can redistribute it and/or modify
+// it under the terms of the GNU General Public License as published by
+// the Free Software Foundation, either version 3 of the License, or
+// (at your option) any later version.
+//
+// Moodle is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU General Public License for more details.
+//
+// You should have received a copy of the GNU General Public License
+// along with Moodle.  If not, see <https://www.gnu.org/licenses/>.
 
 define('CLI_SCRIPT', true);
 
@@ -19,7 +33,7 @@ if ($opciones['help']) {
     exit(0);
 }
 
-$leer = function(string $ruta): array {
+$leer = function (string $ruta): array {
     if (!is_readable($ruta)) {
         return [];
     }
@@ -131,8 +145,10 @@ foreach ($DB->get_fieldset('modules', 'name') as $modulo) {
     $modulos::enable_plugin($modulo, in_array($modulo, ['page', 'quiz', 'qbank'], true) ? 1 : 0);
 }
 $bloques = core_plugin_manager::resolve_plugininfo_class('block');
-foreach (['tag_flickr', 'tag_youtube', 'rss_client', 'globalsearch', 'blog_menu', 'blog_recent', 'blog_tags', 'badges',
-        'online_users', 'login', 'mentees', 'social_activities', 'private_files', 'comments', 'tags'] as $bloque) {
+foreach (
+    ['tag_flickr', 'tag_youtube', 'rss_client', 'globalsearch', 'blog_menu', 'blog_recent', 'blog_tags', 'badges',
+        'online_users', 'login', 'mentees', 'social_activities', 'private_files', 'comments', 'tags'] as $bloque
+) {
     if ($DB->record_exists('block', ['name' => $bloque])) {
         $bloques::enable_plugin($bloque, 0);
     }
@@ -160,8 +176,10 @@ foreach (array_unique([(int) $CFG->defaultuserroleid, (int) $DB->get_field('role
         unassign_capability('moodle/user:manageownfiles', $rolid, context_system::instance()->id);
     }
 }
-$menu = array_filter(preg_split('/\R/', (string) get_config('core', 'customusermenuitems')),
-    fn($l) => trim($l) !== '' && !str_starts_with(trim($l), 'privatefiles,'));
+$menu = array_filter(
+    preg_split('/\R/', (string) get_config('core', 'customusermenuitems')),
+    fn($l) => trim($l) !== '' && !str_starts_with(trim($l), 'privatefiles,')
+);
 set_config('customusermenuitems', implode("\n", $menu));
 
 $paso('Idiomas');
@@ -214,9 +232,11 @@ $paso('Imagen corporativa');
 $color = fn(string $k, string $d = '') => preg_match('/^#[0-9a-fA-F]{6}$/', $v($k)) ? core_text::strtolower($v($k)) : $d;
 $fs = get_file_storage();
 $sistema = context_system::instance();
-$imagen = function(string $ruta, string $componente, string $area, array $tipos) use ($fs, $sistema): bool {
-    if ($ruta === '' || !is_readable($ruta) || filesize($ruta) > 5242880
-            || !in_array(core_text::strtolower(pathinfo($ruta, PATHINFO_EXTENSION)), $tipos, true)) {
+$imagen = function (string $ruta, string $componente, string $area, array $tipos) use ($fs, $sistema): bool {
+    if (
+        $ruta === '' || !is_readable($ruta) || filesize($ruta) > 5242880
+            || !in_array(core_text::strtolower(pathinfo($ruta, PATHINFO_EXTENSION)), $tipos, true)
+    ) {
         if ($ruta !== '') {
             cli_problem('    Imagen no válida o ilegible: ' . $ruta);
         }
@@ -234,7 +254,7 @@ set_config('organizacion', $v('ORGANIZACION'), 'local_aulasegura');
 set_config('color', $color('COLOR', '#111111'), 'local_aulasegura');
 set_config('firmante_nombre', $v('FIRMANTE_NOMBRE'), 'local_aulasegura');
 set_config('firmante_cargo', $v('FIRMANTE_CARGO'), 'local_aulasegura');
-$cambio = function(string $marca, string $valor, callable $aplicar): void {
+$cambio = function (string $marca, string $valor, callable $aplicar): void {
     if (get_config('local_aulasegura', 'conf_' . $marca) !== $valor && $aplicar() !== false) {
         set_config('conf_' . $marca, $valor, 'local_aulasegura');
     }
@@ -246,8 +266,11 @@ foreach (['logo', 'logocompact'] as $area) {
 $cambio('favicon', $huella($v('FAVICON')), fn() => $imagen($v('FAVICON'), 'core_admin', 'favicon', array_merge($tipos, ['ico'])));
 if (core_component::get_component_directory('theme_aulasegura')) {
     require_once($CFG->dirroot . '/theme/aulasegura/lib.php');
-    $tema = fn(string $ajuste, string $valor) => $cambio('tema_' . $ajuste, $valor,
-        fn() => set_config($ajuste, $valor, 'theme_aulasegura'));
+    $tema = fn(string $ajuste, string $valor) => $cambio(
+        'tema_' . $ajuste,
+        $valor,
+        fn() => set_config($ajuste, $valor, 'theme_aulasegura')
+    );
     $modos = ['claro' => 'light', 'oscuro' => 'dark', 'auto' => 'auto', 'light' => 'light', 'dark' => 'dark'];
     $tema('colorprincipal', $color('COLOR', '#111111'));
     $tema('coloracento', $color('COLOR_ACENTO'));
@@ -255,8 +278,11 @@ if (core_component::get_component_directory('theme_aulasegura')) {
     $tema('bienvenida_es', str_replace('\\n', "\n", $v('TEXTO_ACCESO')));
     $tema('bienvenida_en', str_replace('\\n', "\n", $v('TEXTO_ACCESO_EN')));
     $tema('pie', $v('PIE_TEXTO'));
-    $cambio('imagenacceso', $huella($v('IMAGEN_ACCESO')),
-        fn() => $imagen($v('IMAGEN_ACCESO'), 'theme_aulasegura', 'imagenacceso', $tipos));
+    $cambio(
+        'imagenacceso',
+        $huella($v('IMAGEN_ACCESO')),
+        fn() => $imagen($v('IMAGEN_ACCESO'), 'theme_aulasegura', 'imagenacceso', $tipos)
+    );
     set_config('theme', 'aulasegura');
     unset_config('scss', 'theme_boost');
     unset_config('brandcolor', 'theme_boost');
@@ -288,8 +314,10 @@ if (!$categoria) {
     $categoria = (object) ['name' => 'Aula Segura', 'sortorder' => $DB->count_records('user_info_category') + 1];
     $categoria->id = $DB->insert_record('user_info_category', $categoria);
 }
-$multi = fn(string $clave) => \local_aulasegura\i18n::titulo(array_combine($disponibles,
-    array_map(fn($l) => $sm->get_string($clave, 'local_aulasegura', null, $l), $disponibles)));
+$multi = fn(string $clave) => \local_aulasegura\i18n::titulo(array_combine(
+    $disponibles,
+    array_map(fn($l) => $sm->get_string($clave, 'local_aulasegura', null, $l), $disponibles)
+));
 foreach (['puesto' => $multi('campo_puesto'), 'responsable_email' => $multi('campo_responsable')] as $corto => $nombre) {
     if ($DB->record_exists('user_info_field', ['shortname' => $corto])) {
         $DB->set_field('user_info_field', 'name', $nombre, ['shortname' => $corto]);
@@ -372,8 +400,10 @@ if ($tenant !== '' && $cliente !== '' && $secreto !== '') {
         'field_map_profile_field_puesto' => 'jobTitle',
         'field_map_profile_field_responsable_email' => 'manager_email',
     ];
-    foreach (['firstname', 'lastname', 'email', 'department', 'institution', 'profile_field_puesto',
-            'profile_field_responsable_email'] as $campo) {
+    foreach (
+        ['firstname', 'lastname', 'email', 'department', 'institution', 'profile_field_puesto',
+            'profile_field_responsable_email'] as $campo
+    ) {
         $oidc['field_updatelocal_' . $campo] = 'always';
         $oidc['field_lock_' . $campo] = 'locked';
     }
@@ -381,8 +411,11 @@ if ($tenant !== '' && $cliente !== '' && $secreto !== '') {
         set_config($k, $valor, 'auth_oidc');
     }
     $auths[] = 'oidc';
-    set_config('usersync', 'create,update,suspend,reenable,disabledsyncsuspend,disabledsyncreenable,match,matchswitchauth',
-        'local_o365');
+    set_config(
+        'usersync',
+        'create,update,suspend,reenable,disabledsyncsuspend,disabledsyncreenable,match,matchswitchauth',
+        'local_o365'
+    );
     set_config('usersync_suspension_h', 2, 'local_o365');
     set_config('usersync_suspension_m', 0, 'local_o365');
     set_config('coursesync', 'off', 'local_o365');

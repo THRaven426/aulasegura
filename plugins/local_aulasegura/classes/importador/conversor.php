@@ -1,11 +1,24 @@
 <?php
+// This file is part of Moodle - https://moodle.org/
+//
+// Moodle is free software: you can redistribute it and/or modify
+// it under the terms of the GNU General Public License as published by
+// the Free Software Foundation, either version 3 of the License, or
+// (at your option) any later version.
+//
+// Moodle is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU General Public License for more details.
+//
+// You should have received a copy of the GNU General Public License
+// along with Moodle.  If not, see <https://www.gnu.org/licenses/>.
 
 namespace local_aulasegura\importador;
 
 defined('MOODLE_INTERNAL') || die();
 
 class conversor {
-
     const CLASES = [
         'aviso' => 'alert alert-warning',
         'importante' => 'alert alert-danger',
@@ -63,7 +76,7 @@ class conversor {
             return '';
         }
         $html = purify_html(markdown_to_html($texto));
-        $html = preg_replace_callback('/\b(src|href)="([^"]+)"/u', function($m) {
+        $html = preg_replace_callback('/\b(src|href)="([^"]+)"/u', function ($m) {
             $ref = html_entity_decode($m[2]);
             if (preg_match('#^(https?:|mailto:|\#)#i', $ref)) {
                 if ($m[1] === 'href' && preg_match('#^https?:#i', $ref)) {
@@ -130,7 +143,7 @@ class conversor {
         if (stripos($html, '<iframe') === false) {
             return $html;
         }
-        $cambiar = function(array $m): string {
+        $cambiar = function (array $m): string {
             $atributos = $m[1];
             if (!preg_match('/\bsrc="([^"]*)"/i', $atributos, $src)) {
                 return '';

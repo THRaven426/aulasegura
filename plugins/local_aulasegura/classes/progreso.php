@@ -1,11 +1,24 @@
 <?php
+// This file is part of Moodle - https://moodle.org/
+//
+// Moodle is free software: you can redistribute it and/or modify
+// it under the terms of the GNU General Public License as published by
+// the Free Software Foundation, either version 3 of the License, or
+// (at your option) any later version.
+//
+// Moodle is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU General Public License for more details.
+//
+// You should have received a copy of the GNU General Public License
+// along with Moodle.  If not, see <https://www.gnu.org/licenses/>.
 
 namespace local_aulasegura;
 
 defined('MOODLE_INTERNAL') || die();
 
 class progreso {
-
     const PENDIENTE = 'pendiente';
     const ENCURSO = 'encurso';
     const COMPLETADO = 'completado';
@@ -14,14 +27,20 @@ class progreso {
 
     public static function reinicio(int $userid, string $codigo): int {
         global $DB;
-        return (int) $DB->get_field('user_preferences', 'value',
-            ['userid' => $userid, 'name' => 'local_aulasegura_reinicio_' . $codigo]);
+        return (int) $DB->get_field(
+            'user_preferences',
+            'value',
+            ['userid' => $userid, 'name' => 'local_aulasegura_reinicio_' . $codigo]
+        );
     }
 
     public static function emitido_tras_reinicio(\stdClass $cert, int $userid, string $codigo): bool {
         global $DB;
-        $corte = $DB->get_field('user_preferences', 'value',
-            ['userid' => $userid, 'name' => 'local_aulasegura_reiniciocert_' . $codigo]);
+        $corte = $DB->get_field(
+            'user_preferences',
+            'value',
+            ['userid' => $userid, 'name' => 'local_aulasegura_reiniciocert_' . $codigo]
+        );
         if ($corte !== false) {
             return (int) $cert->id > (int) $corte;
         }
@@ -58,7 +77,9 @@ class progreso {
         $totales = $DB->get_records_sql_menu(
             "SELECT course, COUNT(1) FROM {course_modules}
               WHERE course $insql AND completion > 0 AND deletioninprogress = 0
-           GROUP BY course", $params);
+           GROUP BY course",
+            $params
+        );
         $sql = "SELECT " . $DB->sql_concat('cm.course', "'_'", 'cmc.userid') . " AS clave, COUNT(1) AS hechas
                   FROM {course_modules_completion} cmc
                   JOIN {course_modules} cm ON cm.id = cmc.coursemoduleid
@@ -141,8 +162,11 @@ class progreso {
             certificado::emitir($userid, $courseid);
             return;
         }
-        $otroscriterios = $DB->record_exists_select('course_completion_criteria', 'course = ? AND criteriatype <> ?',
-            [$courseid, COMPLETION_CRITERIA_TYPE_ACTIVITY]);
+        $otroscriterios = $DB->record_exists_select(
+            'course_completion_criteria',
+            'course = ? AND criteriatype <> ?',
+            [$courseid, COMPLETION_CRITERIA_TYPE_ACTIVITY]
+        );
         if (!$otroscriterios && certificado::nota($userid, $courseid) !== null) {
             $cc->mark_complete();
         }
@@ -182,8 +206,10 @@ class progreso {
         $DB->delete_records('course_completion_crit_compl', ['userid' => $userid, 'course' => $courseid]);
         \cache::make('core', 'completion')->delete($userid . '_' . $courseid);
         \cache::make('core', 'coursecompletion')->delete($userid . '_' . $courseid);
-        $corte = (int) $DB->get_field_sql('SELECT MAX(id) FROM {' . certificado::TABLA . '} WHERE userid = ? AND cursocodigo = ?',
-            [$userid, $cfg->codigo]);
+        $corte = (int) $DB->get_field_sql(
+            'SELECT MAX(id) FROM {' . certificado::TABLA . '} WHERE userid = ? AND cursocodigo = ?',
+            [$userid, $cfg->codigo]
+        );
         set_user_preference('local_aulasegura_reiniciocert_' . $cfg->codigo, $corte, $userid);
         set_user_preference('local_aulasegura_reinicio_' . $cfg->codigo, time(), $userid);
         event\progreso_reiniciado::create([

@@ -1,11 +1,24 @@
 <?php
+// This file is part of Moodle - https://moodle.org/
+//
+// Moodle is free software: you can redistribute it and/or modify
+// it under the terms of the GNU General Public License as published by
+// the Free Software Foundation, either version 3 of the License, or
+// (at your option) any later version.
+//
+// Moodle is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU General Public License for more details.
+//
+// You should have received a copy of the GNU General Public License
+// along with Moodle.  If not, see <https://www.gnu.org/licenses/>.
 
 namespace local_aulasegura\importador;
 
 defined('MOODLE_INTERNAL') || die();
 
 class paquete {
-
     const CLAVES = ['codigo', 'titulo', 'categoria', 'version', 'duracion', 'repetible', 'validez_meses', 'audiencia',
         'notificar', 'destinatarios', 'notificar_responsable', 'nota_minima', 'intentos', 'preguntas', 'autor', 'idioma', 'portada'];
     const IMAGENES = ['png', 'jpg', 'jpeg', 'gif', 'webp'];
@@ -141,8 +154,11 @@ class paquete {
 
     protected static function demasiado_grande(int $limite): self {
         $p = new self();
-        $p->errores[] = get_string('imp_zipgrande', 'local_aulasegura',
-            (object) ['entradas' => self::MAX_ENTRADAS, 'mb' => (int) floor($limite / 1048576)]);
+        $p->errores[] = get_string(
+            'imp_zipgrande',
+            'local_aulasegura',
+            (object) ['entradas' => self::MAX_ENTRADAS, 'mb' => (int) floor($limite / 1048576)]
+        );
         return $p;
     }
 
@@ -320,8 +336,10 @@ class paquete {
             $this->errores[] = get_string('imp_validezrepetible', 'local_aulasegura');
         }
         $audiencia = trim((string) $this->meta('audiencia', 'todos'));
-        if (!in_array(\core_text::strtolower($audiencia), ['todos', 'voluntario'], true)
-                && \local_aulasegura\curso::departamentos($audiencia) === null) {
+        if (
+            !in_array(\core_text::strtolower($audiencia), ['todos', 'voluntario'], true)
+                && \local_aulasegura\curso::departamentos($audiencia) === null
+        ) {
             $this->errores[] = get_string('imp_audiencia', 'local_aulasegura');
         }
         if (self::si_no($this->meta('notificar', 'no'))) {

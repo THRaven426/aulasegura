@@ -1,4 +1,18 @@
 <?php
+// This file is part of Moodle - https://moodle.org/
+//
+// Moodle is free software: you can redistribute it and/or modify
+// it under the terms of the GNU General Public License as published by
+// the Free Software Foundation, either version 3 of the License, or
+// (at your option) any later version.
+//
+// Moodle is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU General Public License for more details.
+//
+// You should have received a copy of the GNU General Public License
+// along with Moodle.  If not, see <https://www.gnu.org/licenses/>.
 
 define('CLI_SCRIPT', true);
 
@@ -13,19 +27,33 @@ const AVISO = 'AVISO';
 const FALLA = 'FALLA';
 
 $resultados = [];
-$anotar = function(string $medida, string $texto, string $estado, string $detalle = '') use (&$resultados) {
+$anotar = function (string $medida, string $texto, string $estado, string $detalle = '') use (&$resultados) {
     $resultados[] = ['medida' => $medida, 'control' => $texto, 'estado' => $estado, 'ok' => $estado === OK, 'detalle' => $detalle];
 };
-$comprobar = fn(string $medida, string $texto, bool $ok, string $detalle = '') => $anotar($medida, $texto, $ok ? OK : FALLA,
-    $detalle);
+$comprobar = fn(string $medida, string $texto, bool $ok, string $detalle = '') => $anotar(
+    $medida,
+    $texto,
+    $ok ? OK : FALLA,
+    $detalle
+);
 
 $auths = array_filter(explode(',', (string) $CFG->auth));
-$comprobar('op.acc.1', 'Sólo autenticación corporativa (oidc) y cuentas locales (manual)', !array_diff($auths, ['oidc', 'manual']),
-    implode(',', $auths) ?: 'manual');
-$comprobar('op.acc.6', 'Inicio de sesión corporativo con Entra ID (MFA por acceso condicional)',
-    in_array('oidc', $auths, true) && (string) get_config('auth_oidc', 'clientid') !== '');
-$comprobar('op.acc.6', 'MFA de Moodle activo para cuentas locales (TOTP)',
-    get_config('tool_mfa', 'enabled') && get_config('factor_totp', 'enabled'));
+$comprobar(
+    'op.acc.1',
+    'Sólo autenticación corporativa (oidc) y cuentas locales (manual)',
+    !array_diff($auths, ['oidc', 'manual']),
+    implode(',', $auths) ?: 'manual'
+);
+$comprobar(
+    'op.acc.6',
+    'Inicio de sesión corporativo con Entra ID (MFA por acceso condicional)',
+    in_array('oidc', $auths, true) && (string) get_config('auth_oidc', 'clientid') !== ''
+);
+$comprobar(
+    'op.acc.6',
+    'MFA de Moodle activo para cuentas locales (TOTP)',
+    get_config('tool_mfa', 'enabled') && get_config('factor_totp', 'enabled')
+);
 $admins = array_filter(explode(',', $CFG->siteadmins));
 $sintotp = [];
 foreach ($admins as $id) {
@@ -41,8 +69,11 @@ $comprobar('op.acc.6', 'Caducidad de sesión por inactividad <= 8 h', (int) $CFG
 $comprobar('op.acc.1', 'Acceso sólo autenticado (forcelogin) y sin invitados', !empty($CFG->forcelogin) && empty($CFG->guestloginbutton));
 $comprobar('op.acc.1', 'Sin autorregistro', empty($CFG->registerauth));
 $comprobar('mp.com.2', 'Cookies sólo por HTTPS', !empty($CFG->cookiesecure) && str_starts_with($CFG->wwwroot, 'https://'));
-$comprobar('op.exp.8', 'Registro de actividad de Moodle (logstore estándar)',
-    str_contains((string) get_config('tool_log', 'enabled_stores'), 'logstore_standard'));
+$comprobar(
+    'op.exp.8',
+    'Registro de actividad de Moodle (logstore estándar)',
+    str_contains((string) get_config('tool_log', 'enabled_stores'), 'logstore_standard')
+);
 $retencion = (int) get_config('logstore_standard', 'loglifetime');
 $comprobar('op.exp.8', 'Retención de registros >= 365 días', $retencion === 0 || $retencion >= 365, $retencion . ' días');
 $registroauditoria = '/var/log/aulasegura/auditoria.log';
@@ -58,8 +89,12 @@ if (!get_config('local_aulasegura', 'auditoria_syslog')) {
 } else {
     $anotar('op.exp.8', 'Auditoría a syslog', OK, $registroauditoria . ' ' . date('c', $ultimaauditoria));
 }
-$anotar('op.exp.8', 'Copia de la auditoría en un syslog remoto o SIEM', get_config('local_aulasegura', 'syslog_remoto') ? OK : AVISO,
-    get_config('local_aulasegura', 'syslog_remoto') ? '' : 'SYSLOG_REMOTO vacío: la auditoría sólo se guarda en este servidor');
+$anotar(
+    'op.exp.8',
+    'Copia de la auditoría en un syslog remoto o SIEM',
+    get_config('local_aulasegura', 'syslog_remoto') ? OK : AVISO,
+    get_config('local_aulasegura', 'syslog_remoto') ? '' : 'SYSLOG_REMOTO vacío: la auditoría sólo se guarda en este servidor'
+);
 $comprobar('op.exp.6', 'Antivirus en subidas de ficheros', str_contains((string) $CFG->antiviruses, 'clamav'));
 $comprobar('mp.s.2', 'Servicios web y app móvil desactivados', empty($CFG->enablewebservices) && empty($CFG->enablemobilewebservice));
 $comprobar('mp.s.2', 'Sin incrustación en marcos de terceros', empty($CFG->allowframembedding));
@@ -74,10 +109,14 @@ if ($smtp === '') {
 }
 $ficheroclave = \local_aulasegura\certificado::fichero_clave();
 $permisos = is_file($ficheroclave) ? fileperms($ficheroclave) & 0777 : 0;
-$comprobar('mp.com.3', 'Clave de sellado de certificados fuera de la base de datos y protegida',
+$comprobar(
+    'mp.com.3',
+    'Clave de sellado de certificados fuera de la base de datos y protegida',
     is_readable($ficheroclave) && ($permisos & 0007) === 0 && ($permisos & 0222) === 0
-    && get_config('local_aulasegura', 'secreto') === false, $ficheroclave === '' ? 'ruta de config.php fuera de /etc/aulasegura'
-    : $ficheroclave . ' ' . decoct($permisos));
+    && get_config('local_aulasegura', 'secreto') === false,
+    $ficheroclave === '' ? 'ruta de config.php fuera de /etc/aulasegura'
+    : $ficheroclave . ' ' . decoct($permisos)
+);
 $alterados = 0;
 $rs = $DB->get_recordset('local_aulasegura_cert');
 foreach ($rs as $cert) {
@@ -89,8 +128,10 @@ $ultimo = (int) get_config('tool_task', 'lastcronstart');
 $comprobar('op.exp.2', 'Cron ejecutado en los últimos 10 minutos', $ultimo > time() - 600, $ultimo ? date('c', $ultimo) : 'nunca');
 $debug = (int) $CFG->debug;
 $comprobar('op.exp.2', 'Depuración desactivada en producción', $debug === 0 || $debug === DEBUG_MINIMAL);
-$comprobar('mp.per.3/4', 'Hay cursos obligatorios activos', $DB->record_exists_select('local_aulasegura_curso',
-    "activo = 1 AND audiencia <> 'voluntario'"));
+$comprobar('mp.per.3/4', 'Hay cursos obligatorios activos', $DB->record_exists_select(
+    'local_aulasegura_curso',
+    "activo = 1 AND audiencia <> 'voluntario'"
+));
 
 $comprobar('mp.s.2', 'Limpieza forzada del HTML mostrado (forceclean)', !empty($CFG->forceclean));
 
@@ -117,12 +158,16 @@ if ($asignados) {
     }
     $filas->close();
 }
-$comprobar('op.acc.4', 'Roles de usuarios no administradores sin capacidades RISK_XSS no justificadas', !$riesgos,
-    implode(', ', array_slice(array_keys($riesgos), 0, 10)) . (count($riesgos) > 10 ? ' …' : ''));
+$comprobar(
+    'op.acc.4',
+    'Roles de usuarios no administradores sin capacidades RISK_XSS no justificadas',
+    !$riesgos,
+    implode(', ', array_slice(array_keys($riesgos), 0, 10)) . (count($riesgos) > 10 ? ' …' : '')
+);
 
 $host = (string) parse_url($CFG->wwwroot, PHP_URL_HOST);
 $autoconexion = null;
-$motivoconexion = function() use ($host, &$autoconexion): string {
+$motivoconexion = function () use ($host, &$autoconexion): string {
     global $CFG;
     if ($autoconexion === null) {
         if (gethostbyname($host) === $host && !filter_var($host, FILTER_VALIDATE_IP)) {
@@ -164,8 +209,13 @@ if ($opciones['json']) {
 } else {
     foreach ($resultados as $r) {
         $etiqueta = ['OK' => ' OK ', 'AVISO' => 'AVISO', 'FALLA' => 'FALLA'][$r['estado']];
-        cli_writeln(sprintf('  [%s] %-10s %s%s', $etiqueta, $r['medida'], $r['control'],
-            $r['detalle'] !== '' ? ' (' . $r['detalle'] . ')' : ''));
+        cli_writeln(sprintf(
+            '  [%s] %-10s %s%s',
+            $etiqueta,
+            $r['medida'],
+            $r['control'],
+            $r['detalle'] !== '' ? ' (' . $r['detalle'] . ')' : ''
+        ));
     }
 }
 exit(count(array_filter($resultados, fn($r) => $r['estado'] === FALLA)) > 0 ? 1 : 0);

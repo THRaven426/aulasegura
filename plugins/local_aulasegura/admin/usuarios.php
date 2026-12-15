@@ -1,4 +1,18 @@
 <?php
+// This file is part of Moodle - https://moodle.org/
+//
+// Moodle is free software: you can redistribute it and/or modify
+// it under the terms of the GNU General Public License as published by
+// the Free Software Foundation, either version 3 of the License, or
+// (at your option) any later version.
+//
+// Moodle is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU General Public License for more details.
+//
+// You should have received a copy of the GNU General Public License
+// along with Moodle.  If not, see <https://www.gnu.org/licenses/>.
 
 require_once(__DIR__ . '/../../../config.php');
 
@@ -52,11 +66,21 @@ echo vista::pestanas('usuarios');
 echo html_writer::start_tag('form', ['method' => 'get', 'class' => 'row g-2 mb-3 align-items-end']);
 echo html_writer::div(html_writer::empty_tag('input', ['type' => 'search', 'name' => 'q', 'value' => $texto,
     'class' => 'form-control', 'placeholder' => get_string('buscar', 'local_aulasegura')]), 'col-md-4');
-echo html_writer::div(html_writer::select(informe::departamentos(), 'dep', $departamento,
-    ['' => get_string('todoslosdepartamentos', 'local_aulasegura')], ['class' => 'form-select custom-select']), 'col-md-3');
-echo html_writer::div(html_writer::select(['pendientes' => get_string('conpendientes', 'local_aulasegura'),
-    'aldia' => get_string('aldia', 'local_aulasegura')], 'filtro', $filtro,
-    ['' => get_string('todos', 'local_aulasegura')], ['class' => 'form-select custom-select']), 'col-md-2');
+echo html_writer::div(html_writer::select(
+    informe::departamentos(),
+    'dep',
+    $departamento,
+    ['' => get_string('todoslosdepartamentos', 'local_aulasegura')],
+    ['class' => 'form-select custom-select']
+), 'col-md-3');
+echo html_writer::div(html_writer::select(
+    ['pendientes' => get_string('conpendientes', 'local_aulasegura'),
+    'aldia' => get_string('aldia', 'local_aulasegura')],
+    'filtro',
+    $filtro,
+    ['' => get_string('todos', 'local_aulasegura')],
+    ['class' => 'form-select custom-select']
+), 'col-md-2');
 echo html_writer::div(html_writer::empty_tag('input', ['type' => 'submit', 'class' => 'btn btn-primary',
     'value' => get_string('filtrar', 'local_aulasegura')]), 'col-md-1');
 echo html_writer::end_tag('form');
@@ -85,6 +109,10 @@ foreach ($filas as $f) {
 echo html_writer::div(get_string('totalresultados', 'local_aulasegura', $total), 'small text-muted mb-2');
 echo html_writer::table($tabla);
 echo $OUTPUT->paging_bar($total, $pagina, $porpagina, new moodle_url($PAGE->url));
-echo $OUTPUT->download_dataformat_selector(get_string('exportar', 'local_aulasegura'), $PAGE->url->out_omit_querystring(),
-    'exportar', $params + ['sesskey' => sesskey()]);
+echo $OUTPUT->download_dataformat_selector(
+    get_string('exportar', 'local_aulasegura'),
+    $PAGE->url->out_omit_querystring(),
+    'exportar',
+    $params + ['sesskey' => sesskey()]
+);
 echo $OUTPUT->footer();
