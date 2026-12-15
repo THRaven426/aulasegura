@@ -15,6 +15,7 @@ $string['ajustes'] = 'Ajustes';
 $string['ajustes_funcionamiento'] = 'Funcionamiento';
 $string['ajustes_marca'] = 'Imagen corporativa';
 $string['aldia'] = 'Al día';
+$string['apariencia'] = 'Apariencia';
 $string['archivado'] = 'Archivado';
 $string['audiencia'] = 'Audiencia';
 $string['audiencia_help'] = 'A quién se asigna el curso:

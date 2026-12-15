@@ -63,6 +63,10 @@ class vista {
             $pestanas[] = new \tabobject('importar', new \moodle_url('/local/aulasegura/admin/importar.php'),
                 get_string('importar', 'local_aulasegura'));
         }
+        if (has_capability('moodle/site:config', $contexto) && \core_component::get_component_directory('theme_aulasegura')) {
+            $pestanas[] = new \tabobject('apariencia', new \moodle_url('/theme/aulasegura/apariencia.php'),
+                get_string('apariencia', 'local_aulasegura'));
+        }
         return print_tabs([$pestanas], $actual, null, null, true);
     }
 

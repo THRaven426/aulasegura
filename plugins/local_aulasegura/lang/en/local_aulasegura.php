@@ -15,6 +15,7 @@ $string['ajustes'] = 'Settings';
 $string['ajustes_funcionamiento'] = 'Behaviour';
 $string['ajustes_marca'] = 'Branding';
 $string['aldia'] = 'Up to date';
+$string['apariencia'] = 'Appearance';
 $string['archivado'] = 'Archived';
 $string['audiencia'] = 'Audience';
 $string['audiencia_help'] = 'Who the course is assigned to:
