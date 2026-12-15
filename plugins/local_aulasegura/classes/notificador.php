@@ -100,7 +100,7 @@ class notificador {
             'objectid' => $registro->id,
             'context' => \context_course::instance($cert->courseid),
             'relateduserid' => $cert->userid,
-            'other' => ['codigo' => $cert->codigo, 'curso' => $cert->cursocodigo],
+            'other' => ['codigo' => $cert->codigo, 'curso' => $cert->cursocodigo, 'destinatarios' => array_values($emails)],
         ])->trigger();
         return $enviados;
     }

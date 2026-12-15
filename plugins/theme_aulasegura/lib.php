@@ -78,6 +78,15 @@ function theme_aulasegura_pie(): string {
     return format_string($texto, true, ['context' => context_system::instance()]);
 }
 
+function theme_aulasegura_guardar(string $nombre, string $valor, string $plugin): void {
+    $antes = get_config($plugin, $nombre);
+    if ($antes !== false && (string) $antes === $valor) {
+        return;
+    }
+    add_to_config_log($nombre, $antes === false ? null : (string) $antes, $valor, $plugin);
+    set_config($nombre, $valor, $plugin);
+}
+
 function theme_aulasegura_aplicar_modo(): void {
     $modo = (string) get_config('theme_aulasegura', 'modocolor');
     if (!in_array($modo, \theme_boost\colour_mode::get_modes(), true)) {

@@ -2,6 +2,7 @@
 
 defined('MOODLE_INTERNAL') || die();
 
+$string['evento_curso_configurado'] = 'Configuración de curso modificada';
 $string['pluginname'] = 'Aula Segura';
 $string['aulasegura:ver'] = 'Ver el panel de formación';
 $string['aulasegura:gestionar'] = 'Gestionar cursos, progreso y certificados';

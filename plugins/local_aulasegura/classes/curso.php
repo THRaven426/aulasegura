@@ -8,6 +8,8 @@ class curso {
 
     const TABLA = 'local_aulasegura_curso';
 
+    const AUDITADOS = ['destinatarios', 'notificar', 'notificarresponsable', 'notaminima', 'activo', 'audiencia'];
+
     public static function por_curso(int $courseid): ?\stdClass {
         global $DB;
         $registro = $DB->get_record(self::TABLA, ['courseid' => $courseid]);
@@ -43,6 +45,7 @@ class curso {
         global $DB;
         $ahora = time();
         $actual = self::por_curso($datos->courseid);
+        $antes = $actual ? array_intersect_key((array) $actual, array_flip(self::AUDITADOS)) : [];
         $campos = ['codigo', 'version', 'duracion', 'repetible', 'validez', 'audiencia', 'notificar',
             'destinatarios', 'notificarresponsable', 'notaminima', 'origen', 'activo'];
         if ($actual) {
@@ -75,10 +78,26 @@ class curso {
             ];
             $registro->id = $DB->insert_record(self::TABLA, $registro);
         }
+        self::registrar_cambios($registro, $antes);
         self::preparar_matriculacion($registro);
         self::sincronizar_nota_minima((int) $registro->courseid, (int) $registro->notaminima);
         audiencia::sincronizar_curso(self::por_curso($registro->courseid));
         return self::por_curso($registro->courseid);
+    }
+
+    protected static function registrar_cambios(\stdClass $registro, array $antes): void {
+        $despues = array_intersect_key((array) $registro, array_flip(self::AUDITADOS));
+        $cambiados = array_keys(array_filter($despues, fn($valor, $campo) => !array_key_exists($campo, $antes)
+            || (string) $antes[$campo] !== (string) $valor, ARRAY_FILTER_USE_BOTH));
+        if (!$cambiados) {
+            return;
+        }
+        $solo = fn(array $valores) => array_map('strval', array_intersect_key($valores, array_flip($cambiados)));
+        event\curso_configurado::create([
+            'objectid' => $registro->id,
+            'context' => \context_course::instance($registro->courseid),
+            'other' => ['curso' => (string) $registro->codigo, 'antes' => $solo($antes), 'despues' => $solo($despues)],
+        ])->trigger();
     }
 
     public static function sincronizar_nota_minima(int $courseid, int $notaminima): void {
