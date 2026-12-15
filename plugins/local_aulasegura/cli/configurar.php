@@ -143,6 +143,13 @@ foreach (['mathjaxloader', 'displayh5p'] as $filtro) {
         filter_set_global_state($filtro, TEXTFILTER_DISABLED);
     }
 }
+require_once($CFG->dirroot . '/repository/lib.php');
+foreach (['contentbank', 'url', 'user', 'wikimedia'] as $repositorio) {
+    $tipo = repository::get_type_by_typename($repositorio);
+    if ($tipo && $tipo->get_visible()) {
+        $tipo->update_visibility(false);
+    }
+}
 $tarea = \core\task\manager::get_scheduled_task(\core\task\h5p_get_content_types_task::class);
 if ($tarea && !$tarea->get_disabled()) {
     $tarea->set_disabled(true);
