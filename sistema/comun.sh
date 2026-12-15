@@ -11,7 +11,7 @@ AS_TLS="$AS_ETC/tls"
 AS_LOG="${AS_LOG:-/var/log/aulasegura}"
 # Versiones verificadas, rutas de ejecución y usuario web: valores fijos que no se toman del entorno.
 # shellcheck disable=SC2034
-if [[ "$(declare -p AS_COMMIT_MOODLE 2>/dev/null)" != "declare -r "* ]]; then
+if ! [[ "$(declare -p AS_COMMIT_MOODLE 2>/dev/null)" =~ ^declare\ -[a-zA-Z]*r ]]; then
     readonly AS_REF_MOODLE=""
     readonly AS_COMMIT_MOODLE="5fdb0b5b1abfd8d1d084c616fd35d141db8ab27a"
     readonly AS_COMMIT_O365="510cef2cbc098a295b7b30a360dafe0463a9187d"
