@@ -5,6 +5,10 @@
 # Debe ser de root y no modificable por otros (chmod 600). Las variables vacías o
 # ausentes toman el valor por defecto (los ficheros de versiones anteriores siguen
 # valiendo). Borra este fichero tras instalar: contiene secretos.
+# Valores entre comillas dobles; si llevan $, ` o \ (p. ej. una contraseña), entre
+# comillas simples: SMTP_CLAVE='pa$$w0rd'. No se admite un valor que empiece o termine
+# con espacios o comillas, ni uno que combine comillas simples o «;» con $, `, \ o
+# comillas dobles: el instalador lo rechaza antes de cambiar nada.
 
 FQDN="formacion.ejemplo.local"
 ORGANIZACION="Organización de Ejemplo"
@@ -52,6 +56,8 @@ NOREPLY="formacion@ejemplo.local"
 ENTRA_TENANT=""
 ENTRA_CLIENTE=""
 ENTRA_SECRETO=""
+# Para usar certificado en lugar de secreto, deja ENTRA_SECRETO vacío e instala sin Entra ID;
+# después: «sudo aulasegura entra-certificado» y «sudo aulasegura entra» (docs/entra-id.md).
 # Cuentas que reciben los cursos obligatorios: "oidc" = sólo las de Entra ID.
 # Para probar sin Entra ID con cuentas locales creadas a mano: "oidc,manual".
 AUDIENCIA_AUTH="oidc"
@@ -70,6 +76,9 @@ SYSLOG_REMOTO=""
 SYSLOG_CA=""
 COPIAS_DIR="/var/backups/aulasegura"
 COPIAS_DIAS="30"
+# Opcional: copia diaria también fuera del servidor por SSH (rsync) en usuario@servidor:/ruta.
+# Antes: clave SSH de root autorizada en el destino y su huella en /root/.ssh/known_hosts.
+COPIAS_REMOTO=""
 # Obligatorio: clave pública GPG (fichero .asc o huella). La clave privada se guarda fuera del servidor.
 COPIAS_GPG="/root/copias-publica.asc"
 SUBIDA_MB="1024"

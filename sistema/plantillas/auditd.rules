@@ -6,6 +6,7 @@
 -w /usr/local/sbin/aulasegura -p wa -k aulasegura_codigo
 -w /etc/nginx/ -p wa -k aulasegura_web
 -w /etc/php/ -p wa -k aulasegura_web
+-w /etc/fail2ban/ -p wa -k aulasegura_web
 -w /etc/systemd/system/ -p wa -k aulasegura_systemd
 -w /etc/rsyslog.d/ -p wa -k aulasegura_registros
 -w /etc/logrotate.d/ -p wa -k aulasegura_registros
@@ -13,8 +14,50 @@
 -w /var/log/aulasegura/auditoria.log -p a -k aulasegura_registros
 -w /etc/sudoers -p wa -k aulasegura_privilegios
 -w /etc/sudoers.d/ -p wa -k aulasegura_privilegios
+-a always,exit -F arch=b64 -C euid!=uid -F auid!=unset -S execve -k aulasegura_suplantacion
+@X86@-a always,exit -F arch=b32 -C euid!=uid -F auid!=unset -S execve -k aulasegura_suplantacion
 -w /etc/passwd -p wa -k aulasegura_identidades
 -w /etc/shadow -p wa -k aulasegura_identidades
 -w /etc/group -p wa -k aulasegura_identidades
+-w /etc/gshadow -p wa -k aulasegura_identidades
+-w /etc/security/opasswd -p wa -k aulasegura_identidades
+-w /etc/nsswitch.conf -p wa -k aulasegura_identidades
+-w /etc/pam.conf -p wa -k aulasegura_identidades
+-w /etc/pam.d/ -p wa -k aulasegura_identidades
 -w /etc/ssh/sshd_config -p wa -k aulasegura_ssh
+-w /etc/ssh/sshd_config.d/ -p wa -k aulasegura_ssh
+-a always,exit -F arch=b64 -S adjtimex,settimeofday,clock_settime -k aulasegura_hora
+@X86@-a always,exit -F arch=b32 -S adjtimex,settimeofday,clock_settime,stime -k aulasegura_hora
+-w /etc/localtime -p wa -k aulasegura_hora
+-a always,exit -F arch=b64 -S sethostname,setdomainname -k aulasegura_red
+@X86@-a always,exit -F arch=b32 -S sethostname,setdomainname -k aulasegura_red
+-w /etc/hosts -p wa -k aulasegura_red
+-w /etc/hostname -p wa -k aulasegura_red
+-w /etc/netplan/ -p wa -k aulasegura_red
+-w /etc/issue -p wa -k aulasegura_red
+-w /etc/issue.net -p wa -k aulasegura_red
+-w /etc/networks -p wa -k aulasegura_red
+-w /etc/network/ -p wa -k aulasegura_red
+-w /var/run/utmp -p wa -k aulasegura_sesion
+-w /var/log/wtmp -p wa -k aulasegura_sesion
+-w /var/log/btmp -p wa -k aulasegura_sesion
+-w /var/log/lastlog -p wa -k aulasegura_sesion
+-w /etc/apparmor/ -p wa -k aulasegura_mac
+-w /etc/apparmor.d/ -p wa -k aulasegura_mac
+-a always,exit -F arch=b64 -S fchmod,fchmodat,fchown,fchownat,setxattr,lsetxattr,fsetxattr,removexattr,lremovexattr,fremovexattr -F auid>=1000 -F auid!=unset -k aulasegura_perm_mod
+@X86@-a always,exit -F arch=b64 -S chmod,chown,lchown -F auid>=1000 -F auid!=unset -k aulasegura_perm_mod
+@X86@-a always,exit -F arch=b32 -S chmod,fchmod,fchmodat,chown,fchown,fchownat,lchown,setxattr,lsetxattr,fsetxattr,removexattr,lremovexattr,fremovexattr -F auid>=1000 -F auid!=unset -k aulasegura_perm_mod
+-a always,exit -F arch=b64 -S openat,truncate,ftruncate -F exit=-EACCES -F auid>=1000 -F auid!=unset -k aulasegura_acceso
+-a always,exit -F arch=b64 -S openat,truncate,ftruncate -F exit=-EPERM -F auid>=1000 -F auid!=unset -k aulasegura_acceso
+@X86@-a always,exit -F arch=b64 -S creat,open -F exit=-EACCES -F auid>=1000 -F auid!=unset -k aulasegura_acceso
+@X86@-a always,exit -F arch=b64 -S creat,open -F exit=-EPERM -F auid>=1000 -F auid!=unset -k aulasegura_acceso
+@X86@-a always,exit -F arch=b32 -S creat,open,openat,truncate,ftruncate -F exit=-EACCES -F auid>=1000 -F auid!=unset -k aulasegura_acceso
+@X86@-a always,exit -F arch=b32 -S creat,open,openat,truncate,ftruncate -F exit=-EPERM -F auid>=1000 -F auid!=unset -k aulasegura_acceso
+-a always,exit -F arch=b64 -S mount -F auid>=1000 -F auid!=unset -k aulasegura_montajes
+@X86@-a always,exit -F arch=b32 -S mount -F auid>=1000 -F auid!=unset -k aulasegura_montajes
+-a always,exit -F arch=b64 -S unlinkat,renameat -F auid>=1000 -F auid!=unset -k aulasegura_borrado
+@X86@-a always,exit -F arch=b64 -S unlink,rename -F auid>=1000 -F auid!=unset -k aulasegura_borrado
+@X86@-a always,exit -F arch=b32 -S unlink,unlinkat,rename,renameat -F auid>=1000 -F auid!=unset -k aulasegura_borrado
+-a always,exit -F arch=b64 -S init_module,finit_module,delete_module -F auid>=1000 -F auid!=unset -k aulasegura_modulos
+@X86@-a always,exit -F arch=b64 -S create_module,query_module -F auid>=1000 -F auid!=unset -k aulasegura_modulos
 -a always,exit -F arch=b64 -S execve -F euid=33 -k aulasegura_exec_web

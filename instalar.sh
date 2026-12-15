@@ -11,6 +11,7 @@ FUENTES=""
 SIN_CURSOS=0
 SIN_CORTAFUEGOS=0
 SOLO_COMPROBAR=0
+PRUEBAS=0
 AS_SI=0
 AS_MOTIVO_SI="--si"
 AS_NO_INTERACTIVO="${AS_NO_INTERACTIVO:-0}"
@@ -46,6 +47,9 @@ Uso: sudo ./instalar.sh [opciones]
                        (ver docs/instalacion.md)
   --sin-cursos         no importar los cursos incluidos
   --sin-cortafuegos    no configurar ufw
+  --pruebas            permite instalar sin systemd (contenedores de pruebas):
+                       sin ufw, fail2ban, auditd ni temporizadores. NO para
+                       producción
   -h, --ayuda          esta ayuda
 
 Registro detallado de la instalación: $AS_LOG/instalacion.log
@@ -62,6 +66,7 @@ while [[ $# -gt 0 ]]; do
         --si) AS_SI=1; shift ;;
         --sin-cursos) SIN_CURSOS=1; shift ;;
         --sin-cortafuegos) SIN_CORTAFUEGOS=1; shift ;;
+        --pruebas) PRUEBAS=1; shift ;;
         -h|--ayuda) uso; exit 0 ;;
         *) uso >&2; exit 1 ;;
     esac
@@ -121,6 +126,7 @@ lista_paquetes() {
     if con_systemd; then
         PAQUETES+=(ufw fail2ban auditd chrony)
     fi
+    [[ -z "${COPIAS_REMOTO:-}" ]] || PAQUETES+=(rsync openssh-client)
 }
 
 paquetes_pendientes() {
@@ -163,8 +169,10 @@ comprobar_sistema() {
     esac
     if con_systemd; then
         comp ok "systemd" "activo"
+    elif (( PRUEBAS )); then
+        comp aviso "systemd" "no disponible (--pruebas): sin ufw, fail2ban, auditd ni temporizadores; NO apto para producción"
     else
-        comp aviso "systemd" "no disponible: no se configuran ufw, fail2ban, auditd ni temporizadores"
+        comp fallo "systemd" "no disponible: sin él no hay cortafuegos, fail2ban, auditd ni tareas programadas (sólo para pruebas: --pruebas)"
     fi
     mem="$(awk '/MemTotal/ {print int($2/1024)}' /proc/meminfo)"
     cpus="$(nproc 2>/dev/null || echo 1)"
@@ -333,7 +341,8 @@ comprobar_conexiones() {
     if [[ -z "$FUENTES" ]]; then
         hosts+=("github.com|Moodle y plugins de Microsoft|fallo"
                 "download.moodle.org|paquetes de idioma|aviso"
-                "packaging.moodle.org|paquetes de idioma|aviso")
+                "packaging.moodle.org|paquetes de idioma|aviso"
+                "repo.packagist.org|auditoría de dependencias (composer audit)|aviso")
     fi
     if (( PG_REPO_NECESARIO )); then
         hosts+=("apt.postgresql.org|repositorio de PostgreSQL $AS_PG|fallo"
@@ -444,6 +453,8 @@ preguntas() {
     fi
     preguntar COPIAS_DIR "Directorio de copias de seguridad" "/var/backups/aulasegura"
     preguntar COPIAS_DIAS "Días de retención de copias" "30"
+    explicar "Opcional: copia diaria también fuera del servidor por SSH (rsync). Prepara antes la clave SSH de root y known_hosts."
+    preguntar COPIAS_REMOTO "Destino remoto de las copias usuario@servidor:/ruta (vacío para ninguno)" ""
     explicar "Las copias se cifran siempre con una clave pública GPG cuya clave privada se guarda fuera del servidor."
     while :; do
         explicar "Indica la ruta a un fichero .asc o la huella de una clave ya importada."
@@ -457,22 +468,11 @@ preguntas() {
     preguntar ANTIVIRUS "Analizar ficheros subidos con ClamAV (si/no)" "si"
     preguntar ZONA_HORARIA "Zona horaria" "Europe/Madrid"
     conf_validar
+    valores_guardables
 
     AS_TLS_DIFERIDO=1
     titulo "Certificado HTTPS"
     tls_asistente "$FQDN"
-}
-
-fqdn_valido() {
-    [[ "$1" =~ ^[A-Za-z0-9]([A-Za-z0-9.-]{0,251}[A-Za-z0-9])?$ ]] && return 0
-    aviso "Nombre DNS no válido: «$1» (letras, números, puntos y guiones)."
-    return 1
-}
-
-usuario_valido() {
-    [[ "$1" =~ ^[a-z0-9._-]{3,30}$ ]] && return 0
-    aviso "Usuario no válido: «$1» (3 a 30 minúsculas, números, . _ -)."
-    return 1
 }
 
 si_no() {
@@ -495,7 +495,7 @@ plan_mostrar() {
     ui_fila info "Correo (SMTP)" "$(si_no "$SMTP_HOST" "$SMTP_HOST" "se configurará después")"
     ui_fila info "Entra ID" "$(si_no "$ENTRA_TENANT" "inquilino $ENTRA_TENANT" "se configurará después («aulasegura entra»)")"
     ui_fila info "Certificado HTTPS" "$tls"
-    ui_fila info "Copias" "$COPIAS_DIR, $COPIAS_DIAS días, cifradas con ${COPIAS_GPG:0:16}…"
+    ui_fila info "Copias" "$COPIAS_DIR, $COPIAS_DIAS días, cifradas con ${COPIAS_GPG:0:16}…${COPIAS_REMOTO:+; también en $COPIAS_REMOTO}"
     ui_fila info "Antivirus" "$ANTIVIRUS"
     comprobar_fqdn "$FQDN"
 
@@ -507,7 +507,10 @@ plan_mostrar() {
         "/etc/php/$AS_PHPV/fpm/pool.d/aulasegura.conf (sin www)" "/etc/php/$AS_PHPV/cli/conf.d/90-aulasegura.ini"
         "/etc/rsyslog.d/30-aulasegura.conf" "/etc/logrotate.d/aulasegura" "/etc/apt/apt.conf.d/20auto-upgrades")
     (( PG_REPO_NECESARIO )) && ficheros+=("/etc/apt/sources.list.d/pgdg.list" "/etc/apt/apt.conf.d/51aulasegura-pgdg")
-    con_systemd && ficheros+=("/etc/systemd/system/aulasegura-*" "/etc/audit/rules.d/aulasegura.rules")
+    ficheros+=("/etc/nginx/nginx.conf (server_tokens, ssl_protocols)" "postgresql.auto.conf (log_connections, log_disconnections)")
+    con_systemd && ficheros+=("/etc/systemd/system/aulasegura-*" "/etc/audit/rules.d/aulasegura.rules y 99-aulasegura-final.rules (-e 2)"
+        "/etc/audit/auditd.conf (keep_logs, space_left_action)" "/etc/fail2ban/jail.d/aulasegura.conf, filter.d/aulasegura-acceso.conf")
+    [[ -z "$(getent ahosts "$FQDN" 2>/dev/null)" ]] && ficheros+=("/etc/hosts (127.0.1.1 $FQDN: no resuelve)")
     [[ "${ANTIVIRUS,,}" =~ ^(si|sí|yes)$ ]] && ficheros+=("/etc/clamav/clamd.conf (límites de tamaño)")
     for d in "$DIR_REPO"/cursos/*/; do
         [[ -f "$d/curso.md" && "$(basename "$d")" != "plantilla" ]] && ncursos=$(( ncursos + 1 ))
@@ -534,7 +537,7 @@ plan_mostrar() {
     done
     ui_fila info "Aplicación" "$AS_RAIZ/ y $AS_DATOS/"
     ui_fila info "Registros y copias" "$AS_LOG/, $COPIAS_DIR/"
-    ui_fila info "Otros" "/usr/local/sbin/aulasegura, /root/aulasegura-credenciales.txt"
+    ui_fila info "Otros" "/usr/local/sbin/aulasegura, $AS_CREDENCIALES (temporal)"
     ui_fila info "Base de datos" "rol y base «aulasegura» en PostgreSQL $AS_PG"
     if (( SIN_CURSOS )); then
         ui_fila info "Cursos" "no se importan (--sin-cursos)"
@@ -546,9 +549,23 @@ plan_mostrar() {
 preparar_registro() {
     permisos_registros
     UI_REGISTRO="$AS_LOG/instalacion.log"
-    [[ -e "$UI_REGISTRO" ]] || install -m 0640 -o root -g adm /dev/null "$UI_REGISTRO"
+    registro_preparar "$UI_REGISTRO"
     printf '\n===== Aula Segura %s: instalación %s =====\n' "$AS_VERSION" "$(date -Is)" >> "$UI_REGISTRO"
     nota "Registro detallado: $UI_REGISTRO"
+}
+
+CLAVES_CONF=(FQDN ORGANIZACION NOMBRE_CORTO FIRMANTE_NOMBRE FIRMANTE_CARGO ADMIN_USUARIO ADMIN_EMAIL
+    EMAIL_SOPORTE NOREPLY SMTP_HOST SMTP_PUERTO SMTP_SEGURIDAD SMTP_USUARIO ENTRA_TENANT ENTRA_CLIENTE
+    SESION_HORAS REGISTROS_DIAS SYSLOG_REMOTO SYSLOG_CA COPIAS_DIR COPIAS_DIAS COPIAS_REMOTO COPIAS_GPG SUBIDA_MB ANTIVIRUS
+    IDIOMA IDIOMAS ZONA_HORARIA)
+CLAVES_SECRETOS=(SMTP_CLAVE ENTRA_SECRETO)
+
+valores_guardables() {
+    local k malas=()
+    for k in "${CLAVES_CONF[@]}" "${AS_CLAVES_APARIENCIA[@]}" "${CLAVES_SECRETOS[@]}" AUDIENCIA_AUTH; do
+        conf_valor_admisible "${!k:-}" || malas+=("$k")
+    done
+    (( ${#malas[@]} == 0 )) || error "No se pueden guardar ${malas[*]}: cada valor $(conf_valor_motivo)."
 }
 
 guardar_configuracion() {
@@ -560,10 +577,7 @@ guardar_configuracion() {
     copias_gpg_preparar "${COPIAS_GPG_ORIGEN:-$COPIAS_GPG}" || error "No se pudo importar la clave GPG de las copias."
     apariencia_guardar
     local k
-    for k in FQDN ORGANIZACION NOMBRE_CORTO FIRMANTE_NOMBRE FIRMANTE_CARGO ADMIN_USUARIO ADMIN_EMAIL \
-             EMAIL_SOPORTE NOREPLY SMTP_HOST SMTP_PUERTO SMTP_SEGURIDAD SMTP_USUARIO ENTRA_TENANT ENTRA_CLIENTE \
-             SESION_HORAS REGISTROS_DIAS SYSLOG_REMOTO SYSLOG_CA COPIAS_DIR COPIAS_DIAS COPIAS_GPG SUBIDA_MB ANTIVIRUS \
-             IDIOMA IDIOMAS ZONA_HORARIA; do
+    for k in "${CLAVES_CONF[@]}"; do
         conf_poner "$k" "${!k:-}" "$AS_CONF"
     done
     conf_poner AUDIENCIA_AUTH "${AUDIENCIA_AUTH:-oidc}" "$AS_CONF"
@@ -571,22 +585,25 @@ guardar_configuracion() {
     conf_poner VERIFICACION_PUBLICA "${VERIFICACION_PUBLICA:-si}" "$AS_CONF"
     conf_poner AVISO_DIAS "${AVISO_DIAS:-30}" "$AS_CONF"
     conf_poner VERSION "$AS_VERSION" "$AS_CONF"
-    conf_poner SMTP_CLAVE "${SMTP_CLAVE:-}" "$AS_SECRETOS"
-    conf_poner ENTRA_SECRETO "${ENTRA_SECRETO:-}" "$AS_SECRETOS"
+    for k in "${CLAVES_SECRETOS[@]}"; do
+        conf_poner "$k" "${!k:-}" "$AS_SECRETOS"
+    done
     ok "Configuración en $AS_CONF (secretos en $AS_SECRETOS)"
+    fqdn_local_asegurar "$FQDN"
     [[ -n "$LOGO$IMAGEN_ACCESO$FAVICON" ]] && ok "Imágenes copiadas en $AS_ETC (root:$AS_USUARIO_WEB 0640)"
     return 0
 }
 
 pgdg_clave() {
-    local destino=/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc huella
+    local destino=/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc huella claves
     install -d /usr/share/postgresql-common/pgdg
     curl -fsSL --proto '=https' https://www.postgresql.org/media/keys/ACCC4CF8.asc -o "$destino" \
         || { echo "No se pudo descargar la clave del repositorio de PostgreSQL."; return 1; }
+    claves="$(gpg --batch --show-keys --with-colons "$destino" 2>/dev/null | awk -F: '$1 == "pub" || $1 == "sec" {n++} END {print n+0}')"
     huella="$(gpg --batch --show-keys --with-colons "$destino" 2>/dev/null | awk -F: '$1 == "fpr" {print $10; exit}')"
-    if [[ "$huella" != "$AS_HUELLA_PGDG" ]]; then
+    if [[ "$claves" != "1" || "$huella" != "$AS_HUELLA_PGDG" ]]; then
         rm -f "$destino"
-        echo "La clave descargada del repositorio de PostgreSQL no tiene la huella esperada ($AS_HUELLA_PGDG)."
+        echo "La clave descargada del repositorio de PostgreSQL debe ser exactamente una, con la huella $AS_HUELLA_PGDG (hay $claves; huella ${huella:-ninguna})."
         return 1
     fi
 }
@@ -609,17 +626,6 @@ Unattended-Upgrade::Origins-Pattern {
 EOF
     ui_ejecutar "Actualizando la lista de paquetes con el repositorio de PostgreSQL" apt-get update -q \
         || error "apt-get update falló."
-}
-
-fuente_verificada() {
-    local dir="$1" commit="$2" head
-    [[ -d "$dir/.git" ]] || error "$dir debe ser un clon de git para verificar la versión (ver docs/instalacion.md)."
-    head="$(git -c safe.directory="$dir" -C "$dir" rev-parse HEAD 2>/dev/null)"
-    [[ "$head" == "$commit" ]] || error "$dir está en $head y la versión verificada es $commit. No se instala."
-    if ! git -c safe.directory="$dir" -C "$dir" diff --quiet HEAD -- \
-            || [[ -n "$(git -c safe.directory="$dir" -C "$dir" ls-files --others --exclude-standard)" ]]; then
-        error "$dir tiene ficheros modificados o añadidos respecto al commit $commit. No se instala."
-    fi
 }
 
 paquetes() {
@@ -683,6 +689,8 @@ base_de_datos() {
         sudo -u postgres createdb -p "$PGPORT" -E UTF8 -T template0 -O "$BD_USUARIO" "$BD_NOMBRE"
     fi
     sudo -u postgres psql -p "$PGPORT" -qc "revoke all on database $BD_NOMBRE from public" >/dev/null
+    postgresql_registro "$PGPORT" || error "No se pudo activar el registro de conexiones de PostgreSQL."
+    ok "PostgreSQL registra conexiones y desconexiones (log_connections, log_disconnections)"
     conf_poner BD_CLAVE "$BD_CLAVE" "$AS_SECRETOS"
     conf_poner BD_PUERTO "$BD_PUERTO" "$AS_CONF"
     ok "PostgreSQL $AS_PG (puerto $BD_PUERTO): base de datos $BD_NOMBRE, usuario $BD_USUARIO (clave aleatoria de 40 caracteres)"
@@ -722,9 +730,16 @@ codigo() {
             || error "No se pudieron descargar los plugins de Microsoft 365."
     fi
     instalar_plugins
-    if [[ ! -f "$AS_MOODLE/vendor/autoload.php" ]]; then
-        ui_ejecutar "Instalando dependencias PHP de Moodle (composer)" composer_instalar \
-            || error "composer install falló."
+    local cache=""
+    if [[ -n "$FUENTES" ]]; then
+        cache="$FUENTES/composer-cache"
+        [[ -d "$cache" ]] || error "Falta $cache: prepara la caché de composer en el equipo con conexión (ver docs/instalacion.md)."
+    fi
+    ui_ejecutar "Instalando dependencias PHP de Moodle (composer.lock fijado)" composer_instalar "$cache" \
+        || error "composer install falló."
+    if [[ -z "$FUENTES" ]]; then
+        ui_ejecutar --opcional "Auditoría de dependencias (composer audit)" composer_auditar \
+            || aviso "composer audit: hay avisos de seguridad en las dependencias de Moodle o no se pudo consultar (detalles en $UI_REGISTRO)."
     fi
     permisos_codigo
     ok "Código en $AS_MOODLE (root:$AS_USUARIO_WEB, sólo lectura para la web)"
@@ -811,13 +826,12 @@ web() {
     chmod 0640 "$AS_LOG/auditoria.log"
     rm -f /etc/nginx/sites-enabled/default
     plantillas_aplicar
-    sed -i 's/^\s*#\?\s*server_tokens .*/\tserver_tokens off;/' /etc/nginx/nginx.conf
     nginx -t >/dev/null 2>&1 || { nginx -t; error "Configuración de nginx no válida."; }
     servicio enable "php$AS_PHPV-fpm" || true
     servicio restart "php$AS_PHPV-fpm" || error "No arranca php-fpm."
     servicio enable nginx || true
     servicio restart nginx || error "No arranca nginx."
-    ok "nginx (TLS 1.2/1.3, HSTS, cabeceras de seguridad) y PHP-FPM en marcha"
+    ok "nginx (TLS 1.2/1.3, HSTS, CSP, cabeceras de seguridad) y PHP-FPM (open_basedir) en marcha"
 }
 
 esperar_clamd() {
@@ -905,7 +919,7 @@ cursos() {
 }
 
 credenciales() {
-    local f=/root/aulasegura-credenciales.txt
+    local f="$AS_CREDENCIALES"
     (umask 077
     cat > "$f" <<EOF
 Aula Segura $AS_VERSION - credenciales iniciales ($(date '+%Y-%m-%d %H:%M'))
@@ -914,7 +928,8 @@ URL:                 https://$FQDN/
 Cuenta local:        $ADMIN_USUARIO
 Contraseña:          $ADMIN_CLAVE
 
-Guarda esta contraseña en el gestor de secretos de la organización y BORRA este fichero.
+Guarda esta contraseña en el gestor de contraseñas de la organización y borra este fichero:
+    sudo aulasegura credenciales-borrar
 En el primer inicio de sesión se pedirá registrar una app TOTP (MFA).
 Para entrar con la cuenta local cuando Entra ID está activo: https://$FQDN/login/index.php?noredirect=1
 EOF
@@ -974,7 +989,7 @@ verificacion_final() {
     else
         ok "Verificación correcta."
     fi
-    titulo "Controles ENS"
+    titulo "Controles de seguridad"
     nota "Es normal que fallen Entra ID (hasta configurarlo) y el TOTP del administrador (primer inicio de sesión)."
     as_cli comprobar.php || true
 }
@@ -985,7 +1000,7 @@ resumen() {
     ui_fila info "Dirección" "https://$FQDN/"
     ui_fila info "Cuenta local" "$ADMIN_USUARIO"
     ui_fila info "Contraseña" "$ADMIN_CLAVE"
-    ui_fila info "" "(también en /root/aulasegura-credenciales.txt, sólo root; bórralo tras guardarla)"
+    ui_fila info "" "(también en $AS_CREDENCIALES, sólo root)"
     ui_fila info "Registro" "$UI_REGISTRO"
     titulo "Siguientes pasos"
     info "1. Entra con la cuenta local y registra el TOTP (Preferencias > Autenticación multifactor)."
@@ -1001,7 +1016,15 @@ resumen() {
         info "6. Sustituye el certificado autofirmado: aulasegura certificado"
     fi
     echo
-    nota "Comprobación ENS en cualquier momento: aulasegura comprobar"
+    nota "Comprobación de los controles de seguridad en cualquier momento: aulasegura comprobar"
+}
+
+credenciales_final() {
+    echo
+    aviso "IMPORTANTE: la contraseña de la cuenta local está en $AS_CREDENCIALES. Guárdala en el gestor de contraseñas de la organización y borra el fichero con «sudo aulasegura credenciales-borrar» (lo sobrescribe con shred antes de borrarlo; equivale a «shred -u $AS_CREDENCIALES»). «aulasegura comprobar» lo marca como fallo mientras exista."
+    if [[ "$AS_NO_INTERACTIVO" != "1" && -t 0 ]] && preguntar_si "¿Ya la has guardado en el gestor de contraseñas? Si respondes «s», se borra ahora el fichero" n; then
+        credenciales_borrar
+    fi
 }
 
 main() {
@@ -1060,6 +1083,7 @@ main() {
     paso "Verificación final"
     verificacion_final
     resumen
+    credenciales_final
     if (( VERIF_FALLOS )); then
         aviso "Instalación completada, pero la verificación encontró $(plural "$VERIF_FALLOS" problema problemas) (ver arriba)."
         exit 1
