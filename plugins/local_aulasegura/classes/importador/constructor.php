@@ -3,6 +3,7 @@
 namespace local_aulasegura\importador;
 
 use local_aulasegura\curso;
+use local_aulasegura\i18n;
 
 defined('MOODLE_INTERNAL') || die();
 
@@ -76,13 +77,15 @@ class constructor {
 
         $conversor = new conversor($p);
         $categoria = self::categoria((string) $p->meta('categoria', get_string('categoriadefecto', 'local_aulasegura')));
-        $titulo = (string) $p->meta('titulo');
+        $titulo = i18n::titulo($p->variantes(fn($x) => $x->meta('titulo')));
+        $resumen = i18n::bloque($p->variantes(fn($x) => $p->directorio === null
+            ? $x->introduccion : $conversor->html($x->introduccion)));
         $course = create_course((object) [
             'fullname' => $titulo,
             'shortname' => $codigo,
             'idnumber' => 'aulasegura:' . $codigo . ':v' . $version,
             'category' => $categoria->id,
-            'summary' => $conversor->html($p->introduccion),
+            'summary' => $p->introduccionborrador ? '' : $resumen,
             'summaryformat' => FORMAT_HTML,
             'format' => 'topics',
             'numsections' => 2,
@@ -96,7 +99,7 @@ class constructor {
             'visible' => 1,
         ]);
         try {
-            $resultado = self::rellenar($p, $course, $conversor, $codigo, $version, $zip, $acciones);
+            $resultado = self::rellenar($p, $course, $conversor, $codigo, $version, $zip, $acciones, $resumen);
         } catch (\Throwable $e) {
             delete_course($course->id, false);
             if ($archivar) {
@@ -118,24 +121,52 @@ class constructor {
         return $resultado;
     }
 
+    public static function opciones_editor(): array {
+        global $CFG;
+        return ['subdirs' => 0, 'maxfiles' => EDITOR_UNLIMITED_FILES, 'maxbytes' => (int) $CFG->maxbytes, 'trusttext' => false,
+            'noclean' => true, 'context' => \context_system::instance(),
+            'accepted_types' => array_map(fn($e) => '.' . $e, paquete::MEDIA)];
+    }
+
     protected static function rellenar(paquete $p, \stdClass $course, conversor $conversor, string $codigo, int $version,
-            ?string $zip, array $acciones): array {
+            ?string $zip, array $acciones, string $resumen): array {
         global $DB;
+        $idiomas = $p->idiomas();
+        $contextocurso = \context_course::instance($course->id);
         course_create_sections_if_missing($course, [0, 1, 2]);
         $secciones = $DB->get_records('course_sections', ['course' => $course->id], 'section', 'section, id');
         course_update_section($course, $DB->get_record('course_sections', ['id' => $secciones[1]->id]),
-            ['name' => get_string('seccioncontenido', 'local_aulasegura')]);
+            ['name' => i18n::titulo(i18n::cadena('seccioncontenido', $idiomas))]);
         course_update_section($course, $DB->get_record('course_sections', ['id' => $secciones[2]->id]),
-            ['name' => get_string('seccionevaluacion', 'local_aulasegura')]);
-        self::guardar_ficheros(\context_course::instance($course->id), 'course', 'summary', 0, $conversor->usados);
+            ['name' => i18n::titulo(i18n::cadena('seccionevaluacion', $idiomas))]);
+        if ($p->introduccionborrador) {
+            $texto = file_save_draft_area_files($p->introduccionborrador, $contextocurso->id, 'course', 'summary', 0,
+                self::opciones_editor(), $resumen);
+            $DB->set_field('course', 'summary', $texto, ['id' => $course->id]);
+        } else {
+            self::guardar_ficheros($contextocurso, 'course', 'summary', 0, $conversor->usados);
+        }
+        if ($p->portadaborrador) {
+            file_save_draft_area_files($p->portadaborrador, $contextocurso->id, 'course', 'overviewfiles', 0,
+                ['subdirs' => 0, 'maxfiles' => 1, 'accepted_types' => ['web_image']]);
+        } else if ($p->portada) {
+            self::guardar_ficheros($contextocurso, 'course', 'overviewfiles', 0,
+                [clean_filename(basename($p->portada)) => $p->portada]);
+        }
 
         $cmids = [];
         $anterior = null;
-        foreach ($p->lecciones as $leccion) {
+        foreach ($p->lecciones as $k => $leccion) {
             $conversor->usados = [];
-            $html = $conversor->html($leccion['markdown']);
-            $info = self::modulo_base('page', $course, 1, $leccion['titulo'], $anterior);
-            $info->content = $html;
+            $nombre = i18n::titulo($p->variantes(fn($x) => $x->lecciones[$k]['titulo'] ?? ''), 255);
+            if (isset($leccion['html'])) {
+                $html = i18n::bloque($p->variantes(fn($x) => $x->lecciones[$k]['html'] ?? ''));
+            } else {
+                $html = i18n::bloque($p->variantes(fn($x) => isset($x->lecciones[$k]['markdown'])
+                    ? $conversor->html($x->lecciones[$k]['markdown']) : ''));
+            }
+            $info = self::modulo_base('page', $course, 1, $nombre, $anterior);
+            $info->content = isset($leccion['html']) ? '' : $html;
             $info->contentformat = FORMAT_HTML;
             $info->display = RESOURCELIB_DISPLAY_OPEN;
             $info->printintro = 0;
@@ -143,8 +174,14 @@ class constructor {
             $info->completion = COMPLETION_TRACKING_AUTOMATIC;
             $info->completionview = 1;
             $resultado = add_moduleinfo($info, $course);
-            self::guardar_ficheros(\context_module::instance($resultado->coursemodule), 'mod_page', 'content', 0,
-                $conversor->usados);
+            $contextomodulo = \context_module::instance($resultado->coursemodule);
+            if (isset($leccion['html'])) {
+                $texto = file_save_draft_area_files((int) ($leccion['borrador'] ?? 0), $contextomodulo->id, 'mod_page', 'content', 0,
+                    self::opciones_editor(), $html);
+                $DB->set_field('page', 'content', $texto, ['id' => $resultado->instance]);
+            } else {
+                self::guardar_ficheros($contextomodulo, 'mod_page', 'content', 0, $conversor->usados);
+            }
             $cmids[] = $resultado->coursemodule;
             $anterior = $resultado->coursemodule;
         }
@@ -178,7 +215,7 @@ class constructor {
             'destinatarios' => implode('; ', array_map(fn($d) => $d['nombre'] . ' <' . $d['email'] . '>', $destinatarios)),
             'notificarresponsable' => paquete::si_no($p->meta('notificar_responsable', 'no')),
             'notaminima' => (int) $p->meta('nota_minima', 80),
-            'origen' => 'importado',
+            'origen' => $p->directorio === null ? 'asistente' : 'importado',
             'activo' => 1,
         ]);
         if ($zip !== null && is_readable($zip)) {
@@ -244,13 +281,20 @@ class constructor {
         $porintento = (int) $p->meta('preguntas', 0);
         $total = count($p->preguntas);
         $num = $porintento > 0 ? $porintento : $total;
-        $info = self::modulo_base('quiz', $course, 2, get_string('evaluacionfinal', 'local_aulasegura'), null);
+        $idiomas = $p->idiomas();
+        $info = self::modulo_base('quiz', $course, 2, i18n::titulo(i18n::cadena('evaluacionfinal', $idiomas)), null);
         if ($cmids) {
             $condiciones = array_map(fn($id) => ['type' => 'completion', 'cm' => (int) $id, 'e' => COMPLETION_COMPLETE], $cmids);
             $info->availability = json_encode(['op' => '&', 'c' => $condiciones, 'showc' => array_fill(0, count($cmids), true)]);
         }
-        $info->intro = get_string('evaluacionintro', 'local_aulasegura', (object) ['nota' => $nota,
-            'intentos' => $intentos ?: get_string('ilimitados', 'local_aulasegura'), 'preguntas' => $num]);
+        $sm = get_string_manager();
+        $intro = [];
+        foreach ($idiomas as $idioma) {
+            $intro[$idioma] = $sm->get_string('evaluacionintro', 'local_aulasegura', (object) ['nota' => $nota,
+                'intentos' => $intentos ?: $sm->get_string('ilimitados', 'local_aulasegura', null, $idioma),
+                'preguntas' => $num], $idioma);
+        }
+        $info->intro = i18n::bloque($intro);
         $ajustes = [
             'timeopen' => 0, 'timeclose' => 0, 'timelimit' => 0, 'overduehandling' => 'autosubmit', 'graceperiod' => 0,
             'preferredbehaviour' => 'deferredfeedback', 'canredoquestions' => 0, 'attempts' => $intentos,
@@ -284,7 +328,7 @@ class constructor {
 
         $ids = [];
         foreach ($p->preguntas as $k => $pregunta) {
-            $ids[] = self::pregunta($pregunta, $categoria, $k + 1);
+            $ids[] = self::pregunta($p, $k, $categoria);
         }
         $quizrecord = $quiz->get_quiz();
         if ($porintento > 0 && $porintento < $total) {
@@ -312,16 +356,20 @@ class constructor {
         return $permitidas[$n - 1] ?? 0.2;
     }
 
-    protected static function pregunta(array $pregunta, \stdClass $categoria, int $numero): int {
+    protected static function pregunta(paquete $p, int $k, \stdClass $categoria): int {
+        $pregunta = $p->preguntas[$k];
+        $idiomas = $p->idiomas();
         $correctas = count(array_filter($pregunta['opciones'], fn($o) => $o['correcta']));
         $unica = $correctas === 1;
         $texto = trim($pregunta['texto']);
-        $retro = trim(implode("\n", $pregunta['retro']));
+        $html = fn(string $md) => trim($md) !== '' ? purify_html(markdown_to_html(trim($md))) : '';
         $form = new \stdClass();
         $form->category = $categoria->id . ',' . $categoria->contextid;
-        $form->name = \core_text::substr(sprintf('%02d · %s', $numero, strip_tags(markdown_to_html(strtok($texto, "\n")))), 0, 255);
-        $form->questiontext = ['text' => purify_html(markdown_to_html($texto)), 'format' => FORMAT_HTML];
-        $form->generalfeedback = ['text' => $retro !== '' ? purify_html(markdown_to_html($retro)) : '', 'format' => FORMAT_HTML];
+        $form->name = \core_text::substr(sprintf('%02d · %s', $k + 1, strip_tags(markdown_to_html(strtok($texto, "\n")))), 0, 255);
+        $form->questiontext = ['text' => i18n::bloque($p->variantes(fn($x) => $html($x->preguntas[$k]['texto'] ?? ''))),
+            'format' => FORMAT_HTML];
+        $form->generalfeedback = ['text' => i18n::bloque($p->variantes(fn($x) => $html(implode("\n",
+            $x->preguntas[$k]['retro'] ?? [])))), 'format' => FORMAT_HTML];
         $form->defaultmark = 1;
         $form->penalty = 0;
         $form->status = \core_question\local\bank\question_version_status::QUESTION_STATUS_READY;
@@ -330,15 +378,17 @@ class constructor {
         $form->showstandardinstruction = 1;
         $form->single = $unica ? '1' : '0';
         $form->shownumcorrect = $unica ? 0 : 1;
-        $form->correctfeedback = ['text' => get_string('retro_correcta', 'local_aulasegura'), 'format' => FORMAT_HTML];
-        $form->partiallycorrectfeedback = ['text' => get_string('retro_parcial', 'local_aulasegura'), 'format' => FORMAT_HTML];
-        $form->incorrectfeedback = ['text' => get_string('retro_incorrecta', 'local_aulasegura'), 'format' => FORMAT_HTML];
+        $form->correctfeedback = ['text' => i18n::bloque(i18n::cadena('retro_correcta', $idiomas)), 'format' => FORMAT_HTML];
+        $form->partiallycorrectfeedback = ['text' => i18n::bloque(i18n::cadena('retro_parcial', $idiomas)),
+            'format' => FORMAT_HTML];
+        $form->incorrectfeedback = ['text' => i18n::bloque(i18n::cadena('retro_incorrecta', $idiomas)), 'format' => FORMAT_HTML];
         $form->noanswers = count($pregunta['opciones']);
         $form->answer = [];
         $form->fraction = [];
         $form->feedback = [];
-        foreach ($pregunta['opciones'] as $opcion) {
-            $form->answer[] = ['text' => $opcion['texto'], 'format' => FORMAT_PLAIN];
+        foreach ($pregunta['opciones'] as $j => $opcion) {
+            $form->answer[] = ['text' => i18n::bloque($p->variantes(fn($x) => s((string) ($x->preguntas[$k]['opciones'][$j]['texto']
+                ?? ''))), true), 'format' => FORMAT_HTML];
             if ($unica) {
                 $form->fraction[] = $opcion['correcta'] ? '1.0' : '0.0';
             } else {

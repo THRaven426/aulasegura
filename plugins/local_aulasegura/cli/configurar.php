@@ -110,7 +110,6 @@ $ajustes = [
     'profileroles' => '',
     'enableaccessibilitytools' => 1,
     'navshowallcourses' => 0,
-    'langmenu' => 0,
     'allowindexing' => 2,
     'agedigitalconsentverification' => 0,
     'sitepolicyhandler' => '',
@@ -119,11 +118,36 @@ $paso('Bastionado de Moodle');
 foreach ($ajustes as $k => $valor) {
     set_config($k, $valor);
 }
-$idioma = $v('IDIOMA', 'es');
-if (get_string_manager()->translation_exists($idioma, false)) {
-    set_config('lang', $idioma);
-    set_config('autolang', 0);
+
+$paso('Idiomas');
+require_once($CFG->libdir . '/filterlib.php');
+$idioma = core_text::strtolower($v('IDIOMA', 'es'));
+$idiomas = array_map(fn($l) => core_text::strtolower(trim($l)), explode(',', $v('IDIOMAS', 'es,en')));
+array_unshift($idiomas, $idioma);
+$sm = get_string_manager();
+$disponibles = [];
+foreach (array_unique(array_filter($idiomas)) as $l) {
+    if (!\local_aulasegura\i18n::valido($l)) {
+        cli_writeln('    aviso: código de idioma no válido: ' . $l);
+    } else if (!$sm->translation_exists($l, false)) {
+        cli_writeln('    aviso: el paquete de idioma «' . $l . '» no está instalado (aulasegura idioma ' . $l . ').');
+    } else {
+        $disponibles[] = $l;
+    }
 }
+if (!in_array($idioma, $disponibles, true)) {
+    $idioma = $disponibles[0] ?? 'en';
+}
+set_config('lang', $idioma);
+set_config('autolang', 0);
+set_config('langlist', count($disponibles) > 1 ? implode(',', $disponibles) : '');
+set_config('langmenu', count($disponibles) > 1 ? 1 : 0);
+set_config('langmenuinsecurelayout', count($disponibles) > 1 ? 1 : 0);
+set_config('langstringcache', 1);
+filter_set_global_state('multilang', TEXTFILTER_ON);
+filter_set_applies_to_strings('multilang', true);
+set_config('formatstringstriptags', 1);
+$sm->reset_caches();
 set_config('loglifetime', max(365, (int) $v('REGISTROS_DIAS', '730')), 'logstore_standard');
 set_config('enabled_stores', 'logstore_standard', 'tool_log');
 set_config('logguests', 0, 'logstore_standard');
@@ -218,8 +242,11 @@ if (!$categoria) {
     $categoria = (object) ['name' => 'Aula Segura', 'sortorder' => $DB->count_records('user_info_category') + 1];
     $categoria->id = $DB->insert_record('user_info_category', $categoria);
 }
-foreach (['puesto' => 'Puesto', 'responsable_email' => 'Email del responsable'] as $corto => $nombre) {
+$multi = fn(string $clave) => \local_aulasegura\i18n::titulo(array_combine($disponibles,
+    array_map(fn($l) => $sm->get_string($clave, 'local_aulasegura', null, $l), $disponibles)));
+foreach (['puesto' => $multi('campo_puesto'), 'responsable_email' => $multi('campo_responsable')] as $corto => $nombre) {
     if ($DB->record_exists('user_info_field', ['shortname' => $corto])) {
+        $DB->set_field('user_info_field', 'name', $nombre, ['shortname' => $corto]);
         continue;
     }
     $campo = (object) [
@@ -234,12 +261,11 @@ foreach (['puesto' => 'Puesto', 'responsable_email' => 'Email del responsable'] 
 $paso('Rol «Gestor de formación»');
 $rol = $DB->get_record('role', ['shortname' => 'gestorformacion']);
 if (!$rol) {
-    $rolid = create_role('Gestor de formación', 'gestorformacion',
-        'Prepara cursos y consulta el estado de la formación y los certificados de Aula Segura. No administra usuarios ni el sistema.',
-        'editingteacher');
+    $rolid = create_role($multi('rol_gestor'), 'gestorformacion', $multi('rol_gestor_desc'), 'editingteacher');
 } else {
     $rolid = $rol->id;
-    $DB->set_field('role', 'archetype', 'editingteacher', ['id' => $rolid]);
+    $DB->update_record('role', (object) ['id' => $rolid, 'archetype' => 'editingteacher', 'name' => $multi('rol_gestor'),
+        'description' => $multi('rol_gestor_desc')]);
 }
 set_role_contextlevels($rolid, [CONTEXT_SYSTEM]);
 $DB->delete_records('role_capabilities', ['roleid' => $rolid]);

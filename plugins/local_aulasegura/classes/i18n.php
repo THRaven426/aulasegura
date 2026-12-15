@@ -1,0 +1,90 @@
+<?php
+
+namespace local_aulasegura;
+
+defined('MOODLE_INTERNAL') || die();
+
+class i18n {
+
+    const IDIOMAS_CSS = ['es', 'en', 'ca', 'gl', 'eu', 'fr', 'pt'];
+
+    public static function valido(string $idioma): bool {
+        return (bool) preg_match('/^[a-z]{2,3}(_[a-z0-9]{2,})*$/', $idioma);
+    }
+
+    public static function idiomas_sitio(): array {
+        $lista = array_filter(array_map('trim', explode(',', (string) get_config('core', 'langlist'))));
+        $instalados = get_string_manager()->get_list_of_translations();
+        $resultado = [];
+        foreach ($lista ?: array_keys($instalados) as $l) {
+            if (isset($instalados[$l])) {
+                $resultado[$l] = $instalados[$l];
+            }
+        }
+        return $resultado ?: $instalados;
+    }
+
+    public static function texto(array $variantes): string {
+        $variantes = array_filter(array_map(fn($t) => trim(strip_tags((string) $t)), $variantes), fn($t) => $t !== '');
+        if (count($variantes) <= 1) {
+            return (string) reset($variantes);
+        }
+        $html = '';
+        foreach ($variantes as $idioma => $texto) {
+            $html .= '<span lang="' . $idioma . '" class="multilang">' . $texto . '</span>';
+        }
+        return $html;
+    }
+
+    public static function titulo(array $variantes, int $max = 254): string {
+        $variantes = array_filter(array_map(fn($t) => trim(strip_tags((string) $t)), $variantes), fn($t) => $t !== '');
+        if (count($variantes) <= 1) {
+            return \core_text::substr((string) reset($variantes), 0, $max);
+        }
+        $html = self::texto($variantes);
+        if (\core_text::strlen($html) <= $max) {
+            return $html;
+        }
+        $marcas = \core_text::strlen($html) - array_sum(array_map(fn($t) => \core_text::strlen($t), $variantes));
+        $cupo = max(1, intdiv($max - $marcas, count($variantes)));
+        return self::texto(array_map(fn($t) => \core_text::substr($t, 0, $cupo), $variantes));
+    }
+
+    public static function bloque(array $variantes, bool $enlinea = false): string {
+        $variantes = array_filter($variantes, fn($t) => trim((string) $t) !== '');
+        if (count($variantes) <= 1) {
+            return (string) reset($variantes);
+        }
+        $etiqueta = $enlinea ? 'span' : 'div';
+        $html = '';
+        $primero = true;
+        foreach ($variantes as $idioma => $contenido) {
+            $html .= '<' . $etiqueta . ' lang="' . $idioma . '"' . ($primero ? ' class="aulasegura-i18n-defecto"' : '') . '>'
+                . $contenido . '</' . $etiqueta . '>';
+            $primero = false;
+        }
+        return '<' . $etiqueta . ' class="aulasegura-i18n" data-idiomas="' . implode(' ', array_keys($variantes)) . '">'
+            . $html . '</' . $etiqueta . '>';
+    }
+
+    public static function cadena(string $clave, array $idiomas, $a = null): array {
+        $sm = get_string_manager();
+        $resultado = [];
+        foreach ($idiomas as $idioma) {
+            $resultado[$idioma] = $sm->get_string($clave, 'local_aulasegura', $a, $idioma);
+        }
+        return $resultado;
+    }
+
+    public static function en_idioma(string $idioma, callable $funcion) {
+        if ($idioma === '' || !get_string_manager()->translation_exists($idioma, false)) {
+            return $funcion();
+        }
+        $anterior = force_current_language($idioma);
+        try {
+            return $funcion();
+        } finally {
+            force_current_language($anterior);
+        }
+    }
+}

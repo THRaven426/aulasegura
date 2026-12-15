@@ -37,6 +37,8 @@ foreach (curso::todos(false) as $cfg) {
             $acciones[] = html_writer::link($url, get_string('paquete', 'local_aulasegura'), ['title' => $f->get_filename()]);
             break;
         }
+        $acciones[] = html_writer::link(new moodle_url('/local/aulasegura/admin/exportar.php', ['id' => $cfg->courseid,
+            'sesskey' => sesskey()]), get_string('crear_descargarpaquete', 'local_aulasegura'));
     }
     $nombre = format_string($cfg->fullname);
     if (empty($cfg->activo)) {
@@ -46,11 +48,12 @@ foreach (curso::todos(false) as $cfg) {
         $nombre,
         s($cfg->codigo) . ' v' . (int) $cfg->version,
         get_string('minutos', 'local_aulasegura', $cfg->duracion),
-        s($cfg->audiencia),
+        s(\local_aulasegura\curso::audiencia_texto((string) $cfg->audiencia)),
         $cfg->repetible ? get_string('yes') : get_string('no'),
         $cfg->validez ? get_string('meses', 'local_aulasegura', $cfg->validez) : '-',
         $cfg->notificar ? get_string('yes') : get_string('no'),
-        s($cfg->origen),
+        get_string_manager()->string_exists('origen_' . $cfg->origen, 'local_aulasegura')
+            ? get_string('origen_' . $cfg->origen, 'local_aulasegura') : s($cfg->origen),
         implode(' · ', $acciones),
     ];
 }

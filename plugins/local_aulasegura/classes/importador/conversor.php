@@ -12,6 +12,11 @@ class conversor {
         'consejo' => 'alert alert-success',
         'ejemplo' => 'alert alert-secondary',
         'nota' => 'alert alert-info',
+        'warning' => 'alert alert-warning',
+        'important' => 'alert alert-danger',
+        'tip' => 'alert alert-success',
+        'example' => 'alert alert-secondary',
+        'note' => 'alert alert-info',
     ];
 
     protected $paquete;

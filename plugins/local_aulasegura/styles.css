@@ -9,3 +9,34 @@
 .path-local-aulasegura .card .card-title {
     font-weight: 600;
 }
+.aulasegura-i18n > [lang]:not(.aulasegura-i18n-defecto) {
+    display: none;
+}
+html[lang|="es"] .aulasegura-i18n > [lang="es"],
+html[lang|="en"] .aulasegura-i18n > [lang="en"],
+html[lang|="ca"] .aulasegura-i18n > [lang="ca"],
+html[lang|="gl"] .aulasegura-i18n > [lang="gl"],
+html[lang|="eu"] .aulasegura-i18n > [lang="eu"],
+html[lang|="fr"] .aulasegura-i18n > [lang="fr"],
+html[lang|="pt"] .aulasegura-i18n > [lang="pt"] {
+    display: revert;
+}
+html[lang|="es"] .aulasegura-i18n:has(> [lang="es"]) > [lang]:not([lang="es"]),
+html[lang|="en"] .aulasegura-i18n:has(> [lang="en"]) > [lang]:not([lang="en"]),
+html[lang|="ca"] .aulasegura-i18n:has(> [lang="ca"]) > [lang]:not([lang="ca"]),
+html[lang|="gl"] .aulasegura-i18n:has(> [lang="gl"]) > [lang]:not([lang="gl"]),
+html[lang|="eu"] .aulasegura-i18n:has(> [lang="eu"]) > [lang]:not([lang="eu"]),
+html[lang|="fr"] .aulasegura-i18n:has(> [lang="fr"]) > [lang]:not([lang="fr"]),
+html[lang|="pt"] .aulasegura-i18n:has(> [lang="pt"]) > [lang]:not([lang="pt"]) {
+    display: none;
+}
+.aulasegura-portada {
+    height: 140px;
+    background-size: cover;
+    background-position: center;
+    border-top-left-radius: inherit;
+    border-top-right-radius: inherit;
+}
+.aulasegura-crear .fitem .form-control[name^="p_opcion"] {
+    min-width: 18rem;
+}

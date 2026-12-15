@@ -181,7 +181,8 @@ class certificado {
             'userid' => $userid,
             'courseid' => $courseid,
             'cursocodigo' => $cfg->codigo,
-            'cursotitulo' => \core_text::substr(format_string($course->fullname, true, ['escape' => false]), 0, 255),
+            'cursotitulo' => \core_text::substr(i18n::en_idioma((string) $usuario->lang, fn() => format_string($course->fullname,
+                true, ['escape' => false, 'context' => \context_course::instance($courseid)])), 0, 255),
             'cursoversion' => (int) $cfg->version,
             'duracion' => (int) $cfg->duracion,
             'nota' => min(100, (int) round($nota)),
@@ -224,6 +225,10 @@ class certificado {
         if (!$usuario) {
             return;
         }
+        i18n::en_idioma((string) $usuario->lang, fn() => self::enviar_emision($c, $cfg, $usuario));
+    }
+
+    protected static function enviar_emision(\stdClass $c, \stdClass $cfg, \stdClass $usuario): void {
         $url = new \moodle_url('/local/aulasegura/index.php');
         $datos = (object) ['curso' => $c->cursotitulo, 'codigo' => $c->codigo, 'url' => $url->out(false)];
         $mensaje = new \core\message\message();
@@ -298,6 +303,10 @@ class certificado {
         if (!$usuario || $usuario->deleted || $usuario->suspended) {
             return;
         }
+        i18n::en_idioma((string) $usuario->lang, fn() => self::enviar_caducidad($c, $caducado, $usuario));
+    }
+
+    protected static function enviar_caducidad(\stdClass $c, bool $caducado, \stdClass $usuario): void {
         $url = new \moodle_url('/local/aulasegura/index.php');
         $datos = (object) ['curso' => $c->cursotitulo, 'fecha' => marca::fecha((int) $c->fechacaducidad),
             'url' => $url->out(false)];
