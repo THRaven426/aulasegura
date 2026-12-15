@@ -640,20 +640,6 @@ EOF
         || error "apt-get update falló."
 }
 
-fuente_verificada() {
-    local dir="$1" commit="$2" head extra
-    local -a g=(git -c safe.directory="$dir" -c core.fileMode=true -C "$dir")
-    [[ -d "$dir/.git" && ! -L "$dir/.git" ]] || error "$dir debe ser un clon de git para verificar la versión (ver docs/instalacion.md)."
-    head="$("${g[@]}" rev-parse HEAD 2>/dev/null)"
-    [[ "$head" == "$commit" ]] || error "$dir está en $head y la versión verificada es $commit. No se instala."
-    "${g[@]}" fsck --full --strict --no-dangling >/dev/null 2>&1 \
-        || error "$dir: git fsck --full --strict encuentra objetos dañados o no válidos. No se instala."
-    extra="$("${g[@]}" status --porcelain --ignored --untracked-files=all 2>/dev/null | grep -v '^!! vendor/' | head -n 5 || true)"
-    if [[ -n "$extra" ]] || ! "${g[@]}" diff --quiet HEAD --; then
-        error "$dir tiene ficheros modificados, añadidos o ignorados respecto al commit $commit (${extra//$'\n'/, }). No se instala."
-    fi
-}
-
 paquetes() {
     export DEBIAN_FRONTEND=noninteractive
     ui_ejecutar "Actualizando la lista de paquetes (apt-get update)" apt-get update -q || error "apt-get update falló."

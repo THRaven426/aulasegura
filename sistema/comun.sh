@@ -781,6 +781,34 @@ git_fijado() {
         || error "$url: la versión descargada ($(git -C "$destino" rev-parse HEAD)) no es la esperada ($commit). No se instala."
 }
 
+fuente_git_config_segura() {
+    local dir="$1" clave
+    while IFS= read -r clave; do
+        [[ "$clave" =~ ^(core\.(repositoryformatversion|filemode|bare|logallrefupdates|ignorecase|precomposeunicode|symlinks)|remote\.[^.]+\.(url|fetch|tagopt|promisor|partialclonefilter)|branch\.[^.]+\.(remote|merge)|extensions\.(objectformat|partialclone)|gc\.auto)$ ]] \
+            || { printf '%s' "$clave"; return 1; }
+    done < <(git config --file "$dir/.git/config" --name-only --list 2>/dev/null | tr 'A-Z' 'a-z')
+}
+
+fuente_verificada() {
+    local dir="$1" commit="$2" head extra clave
+    local -a g=(env GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null GIT_NO_REPLACE_OBJECTS=1 GIT_ATTR_NOSYSTEM=1
+        git -c safe.directory="$dir" -c core.fileMode=true -c core.fsmonitor=false -c core.hooksPath=/dev/null
+        -c core.untrackedCache=false -c protocol.allow=never -C "$dir")
+    [[ -d "$dir/.git" && ! -L "$dir/.git" ]] || error "$dir debe ser un clon de git para verificar la versión (ver docs/instalacion.md)."
+    [[ ! -e "$dir/.git/objects/info/alternates" && ! -e "$dir/.git/commondir" ]] \
+        || error "$dir usa objetos de otro repositorio (alternates o worktree enlazado). Usa un clon independiente."
+    clave="$(fuente_git_config_segura "$dir")" \
+        || error "$dir/.git/config contiene «$clave», que no se admite en un clon verificado (filtros, hooks u órdenes). Usa un clon recién hecho."
+    head="$("${g[@]}" rev-parse --verify 'HEAD^{commit}' 2>/dev/null || true)"
+    [[ "$head" == "$commit" ]] || error "$dir está en ${head:-ninguna versión} y la versión verificada es $commit. No se instala."
+    "${g[@]}" fsck --full --strict --no-dangling --no-progress >/dev/null 2>&1 \
+        || error "$dir: git fsck --full --strict encuentra objetos dañados o no válidos. No se instala."
+    extra="$("${g[@]}" status --porcelain=v1 --ignored=matching --untracked-files=all 2>/dev/null | head -n 5 || true)"
+    if [[ -n "$extra" ]] || ! "${g[@]}" diff --quiet --no-ext-diff --no-textconv HEAD -- 2>/dev/null; then
+        error "$dir tiene ficheros modificados, añadidos o ignorados (vendor/ incluido) respecto al commit $commit (${extra//$'\n'/, }). Déjalo limpio con «git -C $dir clean -xdff && git -C $dir checkout -f $commit». No se instala."
+    fi
+}
+
 idioma_descargar() {
     local lang="$1" zip="$2" esperado
     idioma_valido "$lang"
