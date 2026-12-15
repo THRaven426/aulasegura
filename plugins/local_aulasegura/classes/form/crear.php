@@ -163,8 +163,8 @@ class crear extends \moodleform {
     }
 
     protected static function html($editor): string {
-        $texto = is_array($editor) ? (string) ($editor['text'] ?? '') : '';
-        return trim(html_to_text($texto, 0, false)) === '' && !preg_match('/<(img|video|audio|iframe)\b/i', $texto) ? '' : $texto;
+        $texto = is_array($editor) ? purify_html((string) ($editor['text'] ?? '')) : '';
+        return trim(html_to_text($texto, 0, false)) === '' && !preg_match('/<(img|video|audio)\b/i', $texto) ? '' : $texto;
     }
 
     protected static function borrador($editor): int {
