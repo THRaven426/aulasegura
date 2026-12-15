@@ -265,25 +265,61 @@ clave_aleatoria() {
     done
 }
 
+# aulasegura.conf y secretos.conf se leen en bash (conf_valor y «source» de los ficheros de respuestas) y en
+# PHP (parse_ini_file con INI_SCANNER_RAW, que no interpreta escapes, y trim de espacios y comillas en los
+# extremos). conf_linea elige la única forma que ambos leen igual: entre comillas dobles si el valor no tiene
+# $ ` \ ni comillas dobles; si no, entre comillas simples si no tiene comillas simples ni «;». Lo demás no
+# se puede representar y se rechaza.
+conf_linea() {
+    local clave="$1" valor="$2"
+    [[ "$valor" != *[[:cntrl:]]* ]] || return 1
+    [[ "$valor" =~ ^[\ \"\'] || "$valor" =~ [\ \"\']$ ]] && return 1
+    if [[ "$valor" != *[\$\`\\\"]* ]]; then
+        printf '%s="%s"' "$clave" "$valor"
+    elif [[ "$valor" != *\'* && "$valor" != *\;* ]]; then
+        printf "%s='%s'" "$clave" "$valor"
+    else
+        return 1
+    fi
+}
+
+conf_valor_admisible() {
+    conf_linea X "$1" >/dev/null
+}
+
+conf_valor_motivo() {
+    printf '%s' "no puede empezar ni terminar con espacios o comillas, ni contener tabuladores o saltos de línea, ni combinar comillas simples o «;» con \$, \`, \\ o comillas dobles"
+}
+
 conf_valor() {
-    local clave="$1" fichero="${2:-$AS_CONF}"
+    local clave="$1" fichero="${2:-$AS_CONF}" l linea="" v
     [[ -r "$fichero" ]] || return 0
-    sed -n "s/^${clave}=\"\{0,1\}\([^\"]*\)\"\{0,1\}\s*$/\1/p" "$fichero" | tail -n1
+    while IFS= read -r l || [[ -n "$l" ]]; do
+        [[ "$l" == "$clave="* ]] && linea="$l"
+    done < "$fichero"
+    [[ -n "$linea" ]] || return 0
+    v="${linea#*=}"
+    if [[ "$v" =~ ^\"(.*)\"[[:space:]]*$ || "$v" =~ ^\'(.*)\'[[:space:]]*$ ]]; then
+        v="${BASH_REMATCH[1]}"
+    else
+        v="${v%"${v##*[![:space:]]}"}"
+    fi
+    printf '%s' "$v"
 }
 
 conf_poner() {
-    local clave="$1" valor="$2" fichero="${3:-$AS_CONF}"
-    valor="${valor//\"/}"
+    local clave="$1" valor="$2" fichero="${3:-$AS_CONF}" linea tmp
+    [[ "$clave" =~ ^[A-Z][A-Z0-9_]*$ ]] || error "Nombre de clave de configuración no válido: $clave"
+    linea="$(conf_linea "$clave" "$valor")" \
+        || error "No se puede guardar $clave en $fichero: el valor $(conf_valor_motivo)."
     [[ -e "$fichero" ]] || (umask 077; : > "$fichero")
-    if grep -q "^${clave}=" "$fichero"; then
-        local tmp
-        tmp="$(mktemp)"
-        K="$clave" V="$valor" awk 'BEGIN{FS=OFS="="} $1==ENVIRON["K"] {print ENVIRON["K"] "=\"" ENVIRON["V"] "\""; next} {print}' "$fichero" > "$tmp"
-        cat "$tmp" > "$fichero"
-        rm -f "$tmp"
-    else
-        printf '%s="%s"\n' "$clave" "$valor" >> "$fichero"
-    fi
+    tmp="$(mktemp)"
+    K="$clave=" L="$linea" awk 'BEGIN {k = ENVIRON["K"]; l = ENVIRON["L"]}
+        index($0, k) == 1 {if (!hecho) print l; hecho = 1; next}
+        {print}
+        END {if (!hecho) print l}' "$fichero" > "$tmp"
+    cat "$tmp" > "$fichero"
+    rm -f "$tmp"
 }
 
 moodle_cli() {

@@ -468,6 +468,7 @@ preguntas() {
     preguntar ANTIVIRUS "Analizar ficheros subidos con ClamAV (si/no)" "si"
     preguntar ZONA_HORARIA "Zona horaria" "Europe/Madrid"
     conf_validar
+    valores_guardables
 
     AS_TLS_DIFERIDO=1
     titulo "Certificado HTTPS"
@@ -560,9 +561,23 @@ plan_mostrar() {
 preparar_registro() {
     permisos_registros
     UI_REGISTRO="$AS_LOG/instalacion.log"
-    [[ -e "$UI_REGISTRO" ]] || install -m 0640 -o root -g adm /dev/null "$UI_REGISTRO"
+    registro_preparar "$UI_REGISTRO"
     printf '\n===== Aula Segura %s: instalación %s =====\n' "$AS_VERSION" "$(date -Is)" >> "$UI_REGISTRO"
     nota "Registro detallado: $UI_REGISTRO"
+}
+
+CLAVES_CONF=(FQDN ORGANIZACION NOMBRE_CORTO FIRMANTE_NOMBRE FIRMANTE_CARGO ADMIN_USUARIO ADMIN_EMAIL
+    EMAIL_SOPORTE NOREPLY SMTP_HOST SMTP_PUERTO SMTP_SEGURIDAD SMTP_USUARIO ENTRA_TENANT ENTRA_CLIENTE
+    SESION_HORAS REGISTROS_DIAS SYSLOG_REMOTO SYSLOG_CA COPIAS_DIR COPIAS_DIAS COPIAS_REMOTO COPIAS_GPG SUBIDA_MB ANTIVIRUS
+    IDIOMA IDIOMAS ZONA_HORARIA)
+CLAVES_SECRETOS=(SMTP_CLAVE ENTRA_SECRETO)
+
+valores_guardables() {
+    local k malas=()
+    for k in "${CLAVES_CONF[@]}" "${AS_CLAVES_APARIENCIA[@]}" "${CLAVES_SECRETOS[@]}" AUDIENCIA_AUTH; do
+        conf_valor_admisible "${!k:-}" || malas+=("$k")
+    done
+    (( ${#malas[@]} == 0 )) || error "No se pueden guardar ${malas[*]}: cada valor $(conf_valor_motivo)."
 }
 
 guardar_configuracion() {
@@ -574,10 +589,7 @@ guardar_configuracion() {
     copias_gpg_preparar "${COPIAS_GPG_ORIGEN:-$COPIAS_GPG}" || error "No se pudo importar la clave GPG de las copias."
     apariencia_guardar
     local k
-    for k in FQDN ORGANIZACION NOMBRE_CORTO FIRMANTE_NOMBRE FIRMANTE_CARGO ADMIN_USUARIO ADMIN_EMAIL \
-             EMAIL_SOPORTE NOREPLY SMTP_HOST SMTP_PUERTO SMTP_SEGURIDAD SMTP_USUARIO ENTRA_TENANT ENTRA_CLIENTE \
-             SESION_HORAS REGISTROS_DIAS SYSLOG_REMOTO SYSLOG_CA COPIAS_DIR COPIAS_DIAS COPIAS_REMOTO COPIAS_GPG SUBIDA_MB ANTIVIRUS \
-             IDIOMA IDIOMAS ZONA_HORARIA; do
+    for k in "${CLAVES_CONF[@]}"; do
         conf_poner "$k" "${!k:-}" "$AS_CONF"
     done
     conf_poner AUDIENCIA_AUTH "${AUDIENCIA_AUTH:-oidc}" "$AS_CONF"
@@ -585,8 +597,9 @@ guardar_configuracion() {
     conf_poner VERIFICACION_PUBLICA "${VERIFICACION_PUBLICA:-si}" "$AS_CONF"
     conf_poner AVISO_DIAS "${AVISO_DIAS:-30}" "$AS_CONF"
     conf_poner VERSION "$AS_VERSION" "$AS_CONF"
-    conf_poner SMTP_CLAVE "${SMTP_CLAVE:-}" "$AS_SECRETOS"
-    conf_poner ENTRA_SECRETO "${ENTRA_SECRETO:-}" "$AS_SECRETOS"
+    for k in "${CLAVES_SECRETOS[@]}"; do
+        conf_poner "$k" "${!k:-}" "$AS_SECRETOS"
+    done
     ok "Configuración en $AS_CONF (secretos en $AS_SECRETOS)"
     fqdn_local_asegurar "$FQDN"
     [[ -n "$LOGO$IMAGEN_ACCESO$FAVICON" ]] && ok "Imágenes copiadas en $AS_ETC (root:$AS_USUARIO_WEB 0640)"
