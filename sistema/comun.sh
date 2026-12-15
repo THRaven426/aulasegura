@@ -20,17 +20,212 @@ AS_PHPV="${AS_PHPV:-8.3}"
 AS_PG="${AS_PG:-17}"
 AS_USUARIO_WEB="${AS_USUARIO_WEB:-www-data}"
 
-if [[ -t 1 ]]; then
-    C_OK=$'\e[32m'; C_AV=$'\e[33m'; C_ER=$'\e[31m'; C_TI=$'\e[1;36m'; C_NO=$'\e[0m'
-else
-    C_OK=''; C_AV=''; C_ER=''; C_TI=''; C_NO=''
-fi
+AS_NOMBRE="Aula Segura"
+AS_IMAGEN_MAX_MB=5
+UI_REGISTRO="${UI_REGISTRO:-}"
+UI_PASO=0
+UI_PASOS_TOTAL="${UI_PASOS_TOTAL:-0}"
 
-titulo() { printf '\n%s== %s ==%s\n' "$C_TI" "$*" "$C_NO"; }
+ui_iniciar() {
+    UI_TTY=0
+    [[ -t 1 ]] && UI_TTY=1
+    UI_UTF8=0
+    case "${LC_ALL:-${LC_CTYPE:-${LANG:-}}}" in
+        *[Uu][Tt][Ff]-8*|*[Uu][Tt][Ff]8*) UI_UTF8=1 ;;
+    esac
+    UI_ANCHO=80
+    if (( UI_TTY )); then
+        local columnas
+        columnas="$(tput cols 2>/dev/null || true)"
+        [[ "$columnas" =~ ^[0-9]+$ ]] && (( columnas >= 40 && columnas < 80 )) && UI_ANCHO="$columnas"
+    fi
+    if (( UI_TTY )) && [[ -z "${NO_COLOR:-}" && "${TERM:-dumb}" != "dumb" ]]; then
+        C_OK=$'\e[32m'; C_AV=$'\e[33m'; C_ER=$'\e[31m'; C_TI=$'\e[1m'; C_TE=$'\e[2m'; C_AC=$'\e[36m'; C_NO=$'\e[0m'
+    else
+        C_OK=''; C_AV=''; C_ER=''; C_TI=''; C_TE=''; C_AC=''; C_NO=''
+    fi
+    if (( UI_UTF8 )); then
+        M_OK='✔'; M_AV='!'; M_ER='✘'; M_IN='·'; M_SE='■'
+        B_LLENO='█'; B_VACIO='░'; B_IZQ='▕'; B_DER='▏'
+        R_H='─'; R_V='│'; R_SI='┌'; R_SD='┐'; R_II='└'; R_ID='┘'
+        UI_GIRO=('⠋' '⠙' '⠹' '⠸' '⠼' '⠴' '⠦' '⠧' '⠇' '⠏')
+    else
+        M_OK='+'; M_AV='!'; M_ER='x'; M_IN='-'; M_SE='=='
+        B_LLENO='#'; B_VACIO='.'; B_IZQ='['; B_DER=']'
+        R_H='-'; R_V='|'; R_SI='+'; R_SD='+'; R_II='+'; R_ID='+'
+        UI_GIRO=('|' '/' '-' "\\")
+    fi
+}
+ui_iniciar
+
+ui_repetir() {
+    local n="$1" c="$2" s=""
+    while (( n-- > 0 )); do s+="$c"; done
+    printf '%s' "$s"
+}
+
+ui_rellenar() {
+    local texto="$1" ancho="$2" largo
+    # Cuenta caracteres y no bytes aunque el terminal use la configuración regional C.
+    largo="$(printf '%s' "$texto" | LC_ALL=C.UTF-8 wc -m 2>/dev/null)" || largo="${#texto}"
+    printf '%s%s' "$texto" "$(ui_repetir $(( ancho - largo )) ' ')"
+}
+
+ui_cabecera() {
+    local linea1="$AS_NOMBRE ${AS_VERSION:-}" linea2="${1:-}" interior=$(( UI_ANCHO - 4 )) borde
+    if (( ! UI_TTY )); then
+        printf '%s · %s\n%s\n' "$linea1" "$linea2" "$(ui_repetir $(( ${#linea1} + ${#linea2} + 3 )) '=')"
+        return 0
+    fi
+    borde="$(ui_repetir $(( interior + 2 )) "$R_H")"
+    printf '%s%s%s%s%s\n' "$C_TE" "$R_SI" "$borde" "$R_SD" "$C_NO"
+    printf '%s%s%s %s%s%s %s%s%s\n' "$C_TE" "$R_V" "$C_NO" "$C_TI" "$(ui_rellenar "$linea1" "$interior")" "$C_NO" "$C_TE" "$R_V" "$C_NO"
+    printf '%s%s%s %s %s%s%s\n' "$C_TE" "$R_V" "$C_NO" "$(ui_rellenar "$linea2" "$interior")" "$C_TE" "$R_V" "$C_NO"
+    printf '%s%s%s%s%s\n' "$C_TE" "$R_II" "$borde" "$R_ID" "$C_NO"
+}
+
+ui_barra() {
+    local actual="$1" total="$2" ancho="${3:-20}" llenos
+    (( total > 0 )) || total=1
+    llenos=$(( actual * ancho / total ))
+    printf '%s%s%s%s' "$B_IZQ" "$(ui_repetir "$llenos" "$B_LLENO")" "$C_TE$(ui_repetir $(( ancho - llenos )) "$B_VACIO")$C_NO" "$B_DER"
+}
+
+paso() {
+    UI_PASO=$(( UI_PASO + 1 ))
+    local total=$(( UI_PASOS_TOTAL > UI_PASO ? UI_PASOS_TOTAL : UI_PASO ))
+    printf '\n%sPaso %d/%d%s %s %s%s%s\n' "$C_TI" "$UI_PASO" "$total" "$C_NO" "$(ui_barra "$UI_PASO" "$total")" "$C_TI" "$*" "$C_NO"
+}
+
+titulo() {
+    if (( UI_TTY )); then
+        printf '\n%s%s %s%s\n' "$C_TI" "$M_SE" "$*" "$C_NO"
+    else
+        printf '\n== %s ==\n' "$*"
+    fi
+}
 info() { printf '  %s\n' "$*"; }
-ok() { printf '  %s✔%s %s\n' "$C_OK" "$C_NO" "$*"; }
-aviso() { printf '  %s!%s %s\n' "$C_AV" "$C_NO" "$*" >&2; }
-error() { printf '%sERROR:%s %s\n' "$C_ER" "$C_NO" "$*" >&2; exit 1; }
+nota() {
+    local -a palabras=()
+    read -r -a palabras <<<"$*"
+    printf '%s' "$C_TE"
+    ui_lista "  " "${palabras[@]}"
+    printf '%s' "$C_NO"
+}
+ui_mensaje() {
+    local prefijo="$1" texto="$2" palabra linea="" ancho=$(( UI_ANCHO - 5 )) primera=1
+    local -a palabras=()
+    read -r -a palabras <<<"$texto"
+    for palabra in "${palabras[@]}"; do
+        if [[ -n "$linea" ]] && (( ${#linea} + ${#palabra} + 1 > ancho )); then
+            if (( primera )); then printf '  %s %s\n' "$prefijo" "$linea"; else printf '    %s\n' "$linea"; fi
+            primera=0
+            linea=""
+        fi
+        linea+="${linea:+ }$palabra"
+    done
+    if (( primera )); then printf '  %s %s\n' "$prefijo" "$linea"; else printf '    %s\n' "$linea"; fi
+}
+ok() { ui_mensaje "$C_OK$M_OK$C_NO" "$*"; }
+aviso() { ui_mensaje "$C_AV$M_AV$C_NO" "$*" >&2; }
+fallo() { ui_mensaje "$C_ER$M_ER$C_NO" "$*" >&2; }
+error() { printf '\n' >&2; ui_mensaje "$C_ER$M_ER ERROR:$C_NO" "$*" >&2; exit 1; }
+
+plural() {
+    if (( $1 == 1 )); then printf '%s %s' "$1" "$2"; else printf '%s %s' "$1" "$3"; fi
+}
+
+ui_fila() {
+    local estado="$1" etiqueta="$2" detalle="${3:-}" marca color
+    case "$estado" in
+        ok) marca="$M_OK"; color="$C_OK" ;;
+        aviso) marca="$M_AV"; color="$C_AV" ;;
+        fallo) marca="$M_ER"; color="$C_ER" ;;
+        *) marca="$M_IN"; color="$C_TE" ;;
+    esac
+    local -a palabras=()
+    local linea="" palabra max=$(( UI_ANCHO - 28 )) primera=1
+    read -r -a palabras <<<"$detalle"
+    for palabra in "${palabras[@]}"; do
+        if [[ -n "$linea" ]] && (( ${#linea} + ${#palabra} + 1 > max )); then
+            ui_fila_linea "$primera" "$color" "$marca" "$etiqueta" "$linea"
+            primera=0
+            linea=""
+        fi
+        linea+="${linea:+ }$palabra"
+    done
+    ui_fila_linea "$primera" "$color" "$marca" "$etiqueta" "$linea"
+}
+
+ui_fila_linea() {
+    if (( $1 )); then
+        printf '  %s%s%s %s %s\n' "$2" "$3" "$C_NO" "$(ui_rellenar "$4" 22)" "$5"
+    else
+        printf '%s%s\n' "$(ui_repetir 27 ' ')" "$5"
+    fi
+}
+
+ui_lista() {
+    local sangria="$1" linea="" palabra max
+    shift
+    max=$(( UI_ANCHO - ${#sangria} - 1 ))
+    for palabra in "$@"; do
+        if [[ -n "$linea" ]] && (( ${#linea} + ${#palabra} + 1 > max )); then
+            printf '%s%s\n' "$sangria" "$linea"
+            linea=""
+        fi
+        linea+="${linea:+ }$palabra"
+    done
+    [[ -z "$linea" ]] || printf '%s%s\n' "$sangria" "$linea"
+}
+
+ui_registro_preparar() {
+    local r="${UI_REGISTRO:-$AS_LOG/instalacion.log}"
+    if [[ ! -w "$r" ]] && ! { [[ ! -e "$r" && -d "${r%/*}" && -w "${r%/*}" ]] && (umask 027; : > "$r"); }; then
+        r="$(mktemp -t aulasegura-XXXXXX.log)"
+    fi
+    UI_REGISTRO="$r"
+}
+
+ui_girar() {
+    local pid="$1" texto="$2" inicio="$SECONDS" i=0 max=$(( UI_ANCHO - 16 ))
+    (( ${#texto} <= max )) || texto="${texto:0:max-1}…"
+    while kill -0 "$pid" 2>/dev/null; do
+        printf '\r  %s%s%s %s %s(%d s)%s' "$C_AC" "${UI_GIRO[i % ${#UI_GIRO[@]}]}" "$C_NO" "$texto" "$C_TE" $(( SECONDS - inicio )) "$C_NO"
+        i=$(( i + 1 ))
+        sleep 0.1
+    done
+    printf '\r\e[K'
+}
+
+ui_ejecutar() {
+    local opcional=0
+    if [[ "${1:-}" == "--opcional" ]]; then opcional=1; shift; fi
+    local texto="$1"
+    shift
+    local inicio="$SECONDS" rc=0 pid linea0
+    ui_registro_preparar
+    linea0="$(wc -l < "$UI_REGISTRO")"
+    printf '\n[%s] %s\n' "$(date '+%F %T')" "$texto" >> "$UI_REGISTRO"
+    (( UI_TTY )) || info "$texto..."
+    { trap - ERR INT TERM; "$@"; } </dev/null >>"$UI_REGISTRO" 2>&1 &
+    pid=$!
+    trap 'kill -TERM "$pid" 2>/dev/null; wait "$pid" 2>/dev/null; printf "\n"; error "Interrumpido durante: $texto (registro: $UI_REGISTRO)"' INT TERM
+    (( UI_TTY )) && ui_girar "$pid" "$texto"
+    wait "$pid" || rc=$?
+    trap - INT TERM
+    printf '[%s] código %d\n' "$(date '+%F %T')" "$rc" >> "$UI_REGISTRO"
+    if (( rc == 0 )); then
+        ok "$texto ${C_TE}($(( SECONDS - inicio )) s)${C_NO}"
+    elif (( opcional )); then
+        aviso "$texto: no se pudo completar (detalles en $UI_REGISTRO)"
+    else
+        fallo "$texto (código $rc). Últimas líneas del registro:"
+        tail -n +"$(( linea0 + 3 ))" "$UI_REGISTRO" | sed '$d' | tail -n 15 | sed "s/^/      $R_V /" >&2
+        nota "Registro completo: $UI_REGISTRO" >&2
+    fi
+    return "$rc"
+}
 
 es_root() { [[ $EUID -eq 0 ]] || error "Ejecuta como root (sudo)."; }
 
@@ -110,12 +305,67 @@ preguntar() {
         return 0
     fi
     if [[ -n "$defecto" ]]; then
-        read -r -p "  $texto [$defecto]: " respuesta </dev/tty || true
+        read -r -p "  $texto ${C_TE}[$defecto]${C_NO}: " respuesta </dev/tty || true
         respuesta="${respuesta:-$defecto}"
     else
         read -r -p "  $texto: " respuesta </dev/tty || true
     fi
     printf -v "$var" '%s' "$respuesta"
+}
+
+preguntar_valido() {
+    local var="$1" texto="$2" defecto="$3" validador="$4" opcional="${5:-}"
+    if [[ -n "$opcional" && -n "$defecto" ]]; then
+        texto+=" («-» para quitarlo)"
+    elif [[ -n "$opcional" ]]; then
+        texto+=" (opcional)"
+    fi
+    while :; do
+        printf -v "$var" '%s' ""
+        preguntar "$var" "$texto" "$defecto"
+        [[ -n "$opcional" && "${!var}" == "-" ]] && printf -v "$var" '%s' ""
+        [[ -n "$opcional" && -z "${!var}" ]] && return 0
+        "$validador" "${!var}" && return 0
+        [[ "${AS_NO_INTERACTIVO:-0}" == "1" ]] && error "Valor no válido para $var en el fichero de respuestas."
+        [[ "${!var}" == "$defecto" ]] && defecto=""
+    done
+}
+
+preguntar_imagen() {
+    local var="$1" texto="$2" tipo="${3:-}" defecto="${!1:-}" ruta
+    if [[ -n "$defecto" ]]; then
+        texto+=" (ruta; «-» para quitarlo)"
+    else
+        texto+=" (ruta; vacío para ninguno)"
+    fi
+    while :; do
+        printf -v "$var" '%s' ""
+        preguntar "$var" "$texto" "$defecto"
+        ruta="${!var}"
+        [[ "$ruta" == "-" ]] && ruta=""
+        if [[ -z "$ruta" ]]; then
+            printf -v "$var" '%s' ""
+            return 0
+        fi
+        # shellcheck disable=SC2088
+        [[ "$ruta" == "~/"* ]] && ruta="$HOME/${ruta:2}"
+        ruta="$(readlink -f -- "$ruta" 2>/dev/null || printf '%s' "$ruta")"
+        if imagen_valida "$ruta" "$tipo"; then
+            printf -v "$var" '%s' "$ruta"
+            return 0
+        fi
+        [[ "${AS_NO_INTERACTIVO:-0}" == "1" ]] && error "Imagen no válida en $var: ${!var}"
+        [[ "${!var}" == "$defecto" ]] && defecto=""
+    done
+}
+
+confirmar() {
+    local texto="$1"
+    if [[ "${AS_NO_INTERACTIVO:-0}" == "1" || "${AS_SI:-0}" == "1" ]]; then
+        nota "Confirmación asumida (${AS_MOTIVO_SI:---si})."
+        return 0
+    fi
+    preguntar_si "$texto" n
 }
 
 preguntar_secreto() {
@@ -203,21 +453,36 @@ tls_instalar() {
 }
 
 copias_gpg_preparar() {
-    local origen="$1" huella
+    local origen="$1" modo="${2:-}" huella casa="" r=0
+    local -a g=(gpg --batch)
     [[ -n "$origen" ]] || { aviso "Las copias deben cifrarse: indica la clave pública GPG (fichero .asc o huella)."; return 1; }
     if [[ -f "$origen" ]]; then
-        huella="$(gpg --batch --with-colons --import-options show-only --import "$origen" 2>/dev/null | awk -F: '$1=="fpr"{print $10; exit}')"
-        [[ -n "$huella" ]] || { aviso "$origen no contiene una clave pública GPG."; return 1; }
-        gpg --batch --quiet --import "$origen" 2>/dev/null || { aviso "No se pudo importar $origen."; return 1; }
+        if [[ "$modo" == "validar" ]]; then
+            casa="$(mktemp -d)"
+            g+=(--homedir "$casa")
+        fi
+        huella="$("${g[@]}" --with-colons --import-options show-only --import "$origen" 2>/dev/null | awk -F: '$1=="fpr"{print $10; exit}')"
+        if [[ -z "$huella" ]]; then
+            aviso "$origen no contiene una clave pública GPG."
+            r=1
+        elif ! "${g[@]}" --quiet --import "$origen" 2>/dev/null; then
+            aviso "No se pudo importar $origen."
+            r=1
+        fi
     else
         huella="$(gpg --batch --with-colons --list-keys "$origen" 2>/dev/null | awk -F: '$1=="fpr"{print $10; exit}')"
         [[ -n "$huella" ]] || { aviso "No hay ninguna clave pública GPG «$origen» en el anillo de root."; return 1; }
     fi
-    if ! printf 'prueba' | gpg --batch --trust-model always -r "$huella" -e >/dev/null 2>&1; then
+    if (( r == 0 )) && ! printf 'prueba' | "${g[@]}" --trust-model always -r "$huella" -e >/dev/null 2>&1; then
         aviso "La clave $huella no sirve para cifrar (¿caducada o revocada?)."
-        return 1
+        r=1
     fi
-    if gpg --batch --list-secret-keys "$huella" >/dev/null 2>&1; then
+    if [[ -n "$casa" ]]; then
+        gpgconf --homedir "$casa" --kill all >/dev/null 2>&1 || true
+        rm -rf "${casa:?}"
+    fi
+    (( r == 0 )) || return 1
+    if [[ "$modo" != "validar" ]] && gpg --batch --list-secret-keys "$huella" >/dev/null 2>&1; then
         aviso "La clave privada $huella está en este servidor: guárdala fuera y bórrala de aquí (gpg --delete-secret-keys)."
     fi
     COPIAS_GPG="$huella"
@@ -243,6 +508,11 @@ conf_validar() {
         [SYSLOG_REMOTO]='^([A-Za-z0-9.-]+:[0-9]{1,5})?$'
         [SYSLOG_CA]='^(/[A-Za-z0-9._/-]+)?$'
         [COPIAS_DIR]='^/[A-Za-z0-9._/-]+$'
+        [COLOR]='^#[0-9A-Fa-f]{6}$'
+        [COLOR_ACENTO]='^#[0-9A-Fa-f]{6}$'
+        [MODO_COLOR]='^(claro|oscuro|auto)$'
+        [IDIOMA]='^[a-z]{2,3}(_[a-z]+)?$'
+        [IDIOMAS]='^[a-z]{2,3}(_[a-z]+)?(,[a-z]{2,3}(_[a-z]+)?)*$'
     )
     local k v
     for k in "${!re[@]}"; do
@@ -254,7 +524,8 @@ conf_validar() {
 
 conf_cargar() {
     local k
-    for k in FQDN SUBIDA_MB REGISTROS_DIAS COPIAS_DIAS COPIAS_DIR SESION_HORAS SMTP_PUERTO SYSLOG_REMOTO SYSLOG_CA ANTIVIRUS; do
+    for k in FQDN SUBIDA_MB REGISTROS_DIAS COPIAS_DIAS COPIAS_DIR SESION_HORAS SMTP_PUERTO SYSLOG_REMOTO SYSLOG_CA ANTIVIRUS \
+             COLOR COLOR_ACENTO MODO_COLOR IDIOMA IDIOMAS; do
         printf -v "$k" '%s' "$(conf_valor "$k")"
     done
     SUBIDA_MB="${SUBIDA_MB:-1024}"; REGISTROS_DIAS="${REGISTROS_DIAS:-730}"
@@ -278,6 +549,7 @@ plantillas_aplicar() {
     [[ -s /proc/net/if_inet6 ]] || sed -i '/listen \[::\]/d' /etc/nginx/sites-available/aulasegura
     install -m 0644 "$pl/nginx-php.conf" /etc/nginx/snippets/aulasegura-php.conf
     ln -sf /etc/nginx/sites-available/aulasegura /etc/nginx/sites-enabled/aulasegura
+    rm -f /etc/nginx/sites-enabled/default
     if [[ -n "${SYSLOG_REMOTO:-}" ]]; then
         local host="${SYSLOG_REMOTO%:*}" puerto="${SYSLOG_REMOTO##*:}" tls=""
         if [[ -n "${SYSLOG_CA:-}" ]]; then
@@ -372,8 +644,12 @@ idioma_descargar() {
     fi
 }
 
+idioma_codigo_ok() {
+    [[ "$1" =~ ^[a-z]{2,3}(_[a-z]+)?$ ]]
+}
+
 idioma_valido() {
-    [[ "$1" =~ ^[a-z]{2,3}(_[a-z]+)?$ ]] || error "Código de idioma no válido: $1"
+    idioma_codigo_ok "$1" || error "Código de idioma no válido: $1"
 }
 
 idioma_desde_zip() {
@@ -431,16 +707,47 @@ tls_autofirmado() {
     chmod 0644 "$AS_TLS/fullchain.pem"
 }
 
+tls_decidir() {
+    if [[ "${AS_TLS_DIFERIDO:-0}" == "1" ]]; then
+        AS_TLS_PENDIENTE=("$@")
+    elif [[ "$1" == "autofirmado" ]]; then
+        tls_autofirmado "$2"
+    else
+        tls_instalar "$@"
+    fi
+}
+
+tls_aplicar() {
+    local -a pendiente=("${AS_TLS_PENDIENTE[@]}")
+    if [[ "${pendiente[0]:-}" == "autofirmado" ]]; then
+        tls_autofirmado "${pendiente[1]}"
+    else
+        tls_instalar "${pendiente[@]}"
+    fi
+    if [[ -n "${AS_TLS_TEMPORAL:-}" ]]; then
+        rm -rf "${AS_TLS_TEMPORAL:?}"
+        AS_TLS_TEMPORAL=""
+    fi
+}
+
+composer_instalar() {
+    cd "$AS_MOODLE" && COMPOSER_ALLOW_SUPERUSER=1 COMPOSER_HOME=/root/.composer \
+        composer install --no-dev --classmap-authoritative --no-interaction --no-plugins --no-scripts
+}
+
 tls_asistente() {
     local fqdn="$1" opcion cert clave cadena pfx clave_pfx tmp r
     echo
     info "Certificado HTTPS para $fqdn"
-    info "  1) La organización ya tiene certificado: ficheros PEM (certificado, clave privada y cadena)"
-    info "  2) La organización ya tiene certificado: fichero PFX/P12 exportado de Windows"
-    info "  3) No hay certificado todavía: generar uno autofirmado temporal (90 días, NO apto para producción)"
+    info "  1) Ya hay certificado: ficheros PEM (certificado, clave privada y cadena)"
+    info "  2) Ya hay certificado: fichero PFX/P12 exportado de Windows"
+    info "  3) No hay certificado: autofirmado temporal de 90 días (NO para producción)"
     while :; do
         opcion="${AS_TLS_OPCION:-}"
-        [[ -n "$opcion" ]] || read -r -p "  Opción [1]: " opcion </dev/tty || true
+        if [[ -z "$opcion" ]]; then
+            [[ "${AS_NO_INTERACTIVO:-0}" == "1" ]] && error "Falta AS_TLS_OPCION en el fichero de respuestas (1, 2 o 3)."
+            read -r -p "  Opción [1]: " opcion </dev/tty || true
+        fi
         opcion="${opcion:-1}"
         case "$opcion" in
             1)
@@ -458,7 +765,7 @@ tls_asistente() {
                     [[ "${AS_NO_INTERACTIVO:-0}" == "1" ]] && error "Certificado no válido."
                     continue
                 fi
-                tls_instalar "$cert" "$clave" "$cadena"
+                tls_decidir "$cert" "$clave" "$cadena"
                 AS_TLS_TIPO="organizacion"
                 return 0
                 ;;
@@ -479,14 +786,18 @@ tls_asistente() {
                     [[ "${AS_NO_INTERACTIVO:-0}" == "1" ]] && error "Certificado no válido."
                     continue
                 fi
-                tls_instalar "$tmp/cert.pem" "$tmp/clave.pem" "$tmp/cadena.pem"
-                rm -rf "$tmp"
+                tls_decidir "$tmp/cert.pem" "$tmp/clave.pem" "$tmp/cadena.pem"
+                if [[ "${AS_TLS_DIFERIDO:-0}" == "1" ]]; then
+                    AS_TLS_TEMPORAL="$tmp"
+                else
+                    rm -rf "${tmp:?}"
+                fi
                 AS_TLS_TIPO="organizacion"
                 return 0
                 ;;
             3)
-                aviso "Se generará un certificado autofirmado. Sustitúyelo con «aulasegura certificado» antes de producción."
-                tls_autofirmado "$fqdn"
+                aviso "Se usará un certificado autofirmado: cámbialo con «aulasegura certificado»."
+                tls_decidir autofirmado "$fqdn"
                 AS_TLS_TIPO="autofirmado"
                 return 0
                 ;;
@@ -495,4 +806,243 @@ tls_asistente() {
                 AS_TLS_OPCION="" ;;
         esac
     done
+}
+
+color_valido() {
+    [[ "$1" =~ ^#[0-9A-Fa-f]{6}$ ]] && return 0
+    aviso "Color no válido: «$1». Usa el formato #RRGGBB (p. ej. #111111)."
+    return 1
+}
+
+modo_color_valido() {
+    [[ "$1" =~ ^(claro|oscuro|auto)$ ]] && return 0
+    aviso "Modo de color no válido: «$1». Usa claro, oscuro o auto."
+    return 1
+}
+
+texto_corto_valido() {
+    if (( ${#1} > 300 )); then
+        aviso "El texto es demasiado largo (${#1} caracteres; máximo 300)."
+        return 1
+    fi
+    if [[ "$1" == *[[:cntrl:]]* || "$1" == *'"'* || "$1" == *\\* ]]; then
+        aviso "El texto no puede contener comillas dobles, barras invertidas ni caracteres de control."
+        return 1
+    fi
+}
+
+idioma_principal_valido() {
+    idioma_codigo_ok "$1" && return 0
+    aviso "Código de idioma no válido: «$1» (p. ej. es, en, ca, gl, eu, pt_br)."
+    return 1
+}
+
+idiomas_lista() {
+    local entrada="${1,,}" codigo
+    local -a codigos
+    read -r -a codigos <<<"${entrada//,/ }"
+    for codigo in "${codigos[@]}"; do
+        printf '%s\n' "$codigo"
+    done
+}
+
+idiomas_validos() {
+    local codigo n=0
+    while IFS= read -r codigo; do
+        n=$(( n + 1 ))
+        idioma_principal_valido "$codigo" || return 1
+    done < <(idiomas_lista "$1")
+    (( n > 0 )) && return 0
+    aviso "Indica al menos un idioma (p. ej. es,en)."
+    return 1
+}
+
+idiomas_normalizar() {
+    local lista="$1" principal="$2" codigo resultado=""
+    while IFS= read -r codigo; do
+        [[ ",$resultado," == *",$codigo,"* ]] || resultado+="${resultado:+,}$codigo"
+    done < <(idiomas_lista "$principal,$lista")
+    printf '%s' "$resultado"
+}
+
+imagen_tipo() {
+    local ruta="$1" mime cabecera
+    if command -v file >/dev/null 2>&1; then
+        mime="$(file -b --mime-type -- "$ruta" 2>/dev/null || true)"
+    else
+        cabecera="$(od -An -tx1 -N12 -- "$ruta" 2>/dev/null | tr -d ' \n')"
+        case "$cabecera" in
+            89504e470d0a1a0a*) mime="image/png" ;;
+            ffd8ff*) mime="image/jpeg" ;;
+            52494646????????57454250) mime="image/webp" ;;
+            00000100*) mime="image/vnd.microsoft.icon" ;;
+            *) mime="desconocido" ;;
+        esac
+    fi
+    IMAGEN_MIME="${mime:-desconocido}"
+    case "$IMAGEN_MIME" in
+        image/png) IMAGEN_EXT="png" ;;
+        image/jpeg) IMAGEN_EXT="jpg" ;;
+        image/webp) IMAGEN_EXT="webp" ;;
+        image/vnd.microsoft.icon|image/x-icon) IMAGEN_EXT="ico" ;;
+        *) IMAGEN_EXT=""; return 1 ;;
+    esac
+}
+
+imagen_valida() {
+    local ruta="$1" tipo="${2:-}" tam max=$(( AS_IMAGEN_MAX_MB * 1024 * 1024 )) admitidos="PNG, JPG o WebP"
+    [[ "$tipo" == "ico" ]] && admitidos="PNG, JPG, WebP o ICO"
+    IMAGEN_EXT=""
+    if [[ "$ruta" != /* || ! -f "$ruta" || ! -r "$ruta" ]]; then
+        aviso "No existe o no se puede leer la imagen «$ruta»."
+        return 1
+    fi
+    tam="$(stat -L -c %s -- "$ruta")"
+    if (( tam == 0 || tam > max )); then
+        aviso "La imagen «$ruta» ocupa $(( (tam + 1023) / 1024 )) KB; el máximo es $AS_IMAGEN_MAX_MB MB."
+        return 1
+    fi
+    imagen_tipo "$ruta" || true
+    if [[ -z "$IMAGEN_EXT" || ( "$IMAGEN_EXT" == "ico" && "$tipo" != "ico" ) ]]; then
+        aviso "«$ruta» no es una imagen $admitidos (tipo real: $IMAGEN_MIME)."
+        IMAGEN_EXT=""
+        return 1
+    fi
+}
+
+imagen_instalar() {
+    local origen="$1" nombre="$2" tipo="${3:-}" destino e
+    imagen_valida "$origen" "$tipo" || return 1
+    destino="${AS_ETC:?}/${nombre:?}.$IMAGEN_EXT"
+    if [[ "$(readlink -f -- "$origen")" != "$(readlink -f -- "$destino" 2>/dev/null || true)" ]]; then
+        install -m 0640 -o root -g "$AS_USUARIO_WEB" -- "$origen" "$destino.nuevo"
+        mv -f -- "$destino.nuevo" "$destino"
+    else
+        chown root:"$AS_USUARIO_WEB" -- "$destino"
+        chmod 0640 -- "$destino"
+    fi
+    for e in png jpg jpeg webp ico; do
+        [[ "$e" == "$IMAGEN_EXT" ]] || rm -f -- "${AS_ETC:?}/${nombre:?}.$e"
+    done
+    IMAGEN_DESTINO="$destino"
+}
+
+AS_CLAVES_APARIENCIA=(COLOR COLOR_ACENTO MODO_COLOR LOGO IMAGEN_ACCESO FAVICON TEXTO_ACCESO TEXTO_ACCESO_EN PIE_TEXTO)
+
+explicar() {
+    [[ "${AS_NO_INTERACTIVO:-0}" == "1" ]] || nota "$*"
+}
+
+preguntas_apariencia() {
+    titulo "Apariencia"
+    explicar "Todo esto se puede cambiar después en la web (Panel de formación > Apariencia)"
+    explicar "o con «aulasegura apariencia». Imágenes: PNG, JPG o WebP de hasta $AS_IMAGEN_MAX_MB MB."
+    explicar "Color de la interfaz: blanco y negro por defecto, o el corporativo."
+    preguntar_valido COLOR "Color principal (#RRGGBB)" "${COLOR:-#111111}" color_valido
+    explicar "Botones y enlaces destacados; vacío para usar el principal."
+    preguntar_valido COLOR_ACENTO "Color de acento (#RRGGBB)" "${COLOR_ACENTO:-}" color_valido opcional
+    explicar "Modo inicial; cada usuario puede cambiarlo. «auto» sigue al sistema del usuario."
+    preguntar_valido MODO_COLOR "Modo de color (claro/oscuro/auto)" "${MODO_COLOR:-auto}" modo_color_valido
+    explicar "Logotipo de la organización en la cabecera y en los certificados."
+    preguntar_imagen LOGO "Logotipo"
+    explicar "Imagen de fondo de la pantalla de inicio de sesión."
+    preguntar_imagen IMAGEN_ACCESO "Imagen de acceso"
+    explicar "Icono de la pestaña del navegador (admite también ICO)."
+    preguntar_imagen FAVICON "Icono del navegador" ico
+    explicar "Mensaje de bienvenida en la pantalla de acceso (máx. 300 caracteres)."
+    preguntar_valido TEXTO_ACCESO "Texto de acceso" "${TEXTO_ACCESO:-}" texto_corto_valido opcional
+    explicar "El mismo mensaje en inglés, para quien use la plataforma en inglés (opcional)."
+    preguntar_valido TEXTO_ACCESO_EN "Texto de acceso en inglés" "${TEXTO_ACCESO_EN:-}" texto_corto_valido opcional
+    explicar "Pie de página, p. ej. aviso legal o contacto (máx. 300 caracteres)."
+    preguntar_valido PIE_TEXTO "Pie de página" "${PIE_TEXTO:-}" texto_corto_valido opcional
+}
+
+preguntas_idiomas() {
+    titulo "Idiomas"
+    explicar "Cada usuario elige su idioma en sus preferencias; los cursos pueden tener una versión por idioma."
+    explicar "Idioma por defecto del sitio y de los usuarios nuevos."
+    preguntar_valido IDIOMA "Idioma principal (es, en, ca, gl, eu...)" "${IDIOMA:-es}" idioma_principal_valido
+    explicar "Idiomas que se instalan y se ofrecen a los usuarios, separados por comas."
+    preguntar_valido IDIOMAS "Idiomas disponibles" "${IDIOMAS:-es,en}" idiomas_validos
+    IDIOMAS="$(idiomas_normalizar "$IDIOMAS" "$IDIOMA")"
+}
+
+apariencia_guardar() {
+    local par clave nombre tipo k e
+    for par in LOGO:logo IMAGEN_ACCESO:acceso FAVICON:favicon; do
+        clave="${par%%:*}"; nombre="${par#*:}"; tipo=""
+        [[ "$clave" == "FAVICON" ]] && tipo="ico"
+        if [[ -n "${!clave:-}" ]]; then
+            imagen_instalar "${!clave}" "$nombre" "$tipo" || error "No se pudo copiar la imagen de $clave."
+            printf -v "$clave" '%s' "$IMAGEN_DESTINO"
+        else
+            for e in png jpg jpeg webp ico; do
+                rm -f -- "${AS_ETC:?}/${nombre:?}.$e"
+            done
+        fi
+    done
+    for k in "${AS_CLAVES_APARIENCIA[@]}"; do
+        conf_poner "$k" "${!k:-}" "$AS_CONF"
+    done
+}
+
+idioma_instalar() {
+    local lang="$1" fuentes="${2:-}" zip r=0
+    idioma_valido "$lang"
+    [[ "$lang" == "en" ]] && return 0
+    zip="$(mktemp --suffix=.zip)"
+    if [[ -n "$fuentes" && -f "$fuentes/idioma/$lang.zip" ]]; then
+        echo "Paquete de idioma tomado de $fuentes/idioma/$lang.zip"
+        cp -- "$fuentes/idioma/$lang.zip" "$zip"
+    else
+        [[ -z "$fuentes" ]] || echo "No existe $fuentes/idioma/$lang.zip; se intenta descargar."
+        idioma_descargar "$lang" "$zip" || r=1
+    fi
+    if (( r == 0 )); then
+        idioma_desde_zip "$zip" "$lang" || { echo "El paquete de idioma «$lang» no es válido."; r=1; }
+    fi
+    rm -f -- "$zip"
+    return "$r"
+}
+
+AS_PLUGINS_PROPIOS=(
+    "local_aulasegura:local/aulasegura:obligatorio"
+    "quizaccess_aulasegura:mod/quiz/accessrule/aulasegura:obligatorio"
+    "theme_aulasegura:theme/aulasegura:opcional"
+)
+
+plugins_copiar() {
+    local pub="${AS_MOODLE:?}/public" p origen destino uso
+    rm -rf "$pub/auth/oidc" "$pub/local/o365"
+    cp -a "${AS_RAIZ:?}/o365/auth/oidc" "$pub/auth/oidc"
+    cp -a "$AS_RAIZ/o365/local/o365" "$pub/local/o365"
+    for p in "${AS_PLUGINS_PROPIOS[@]}"; do
+        IFS=: read -r origen destino uso <<<"$p"
+        origen="${AS_REPO:?}/plugins/${origen:?}"
+        destino="$pub/${destino:?}"
+        if [[ ! -d "$origen" ]]; then
+            [[ "$uso" == "obligatorio" ]] && error "Falta el plugin $origen."
+            aviso "No se encuentra $origen; se omite (se usará el tema por defecto de Moodle)."
+            continue
+        fi
+        rm -rf "$destino"
+        cp -a "$origen" "$destino"
+    done
+}
+
+plugins_rutas() {
+    local p destino
+    printf '%s\n' public/auth/oidc public/local/o365
+    for p in "${AS_PLUGINS_PROPIOS[@]}"; do
+        destino="${p#*:}"
+        printf 'public/%s\n' "${destino%%:*}"
+    done
+}
+
+servicio_activo() {
+    if con_systemd; then
+        systemctl is-active --quiet "$1"
+    else
+        service "$1" status >/dev/null 2>&1
+    fi
 }

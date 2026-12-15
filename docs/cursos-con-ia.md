@@ -62,3 +62,5 @@ No uses nombres reales de personas ni de la organización salvo los que te he da
 6. Hazlo tú primero con un usuario de prueba antes de anunciarlo.
 
 Si más adelante cambias el contenido, sube `version` y usa el modo «nueva versión» (ver [cursos.md](cursos.md)).
+
+**Versión en inglés**: pide después a la IA «Traduce este curso.md al inglés como curso.en.md: conserva exactamente la misma estructura (mismas lecciones, preguntas y opciones en el mismo orden, con las mismas correctas), traduce los títulos, deja en la cabecera sólo `titulo` y usa `# Quiz` para el cuestionario». Guárdalo junto a `curso.md`; la validación comprueba que la estructura coincide (ver [formato-curso.md](formato-curso.md#traducciones-cursos-en-varios-idiomas)).

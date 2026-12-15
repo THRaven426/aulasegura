@@ -8,6 +8,9 @@ else
 fi
 
 REGISTRO_OP="$AS_LOG/operaciones.log"
+# shellcheck disable=SC2034
+AS_VERSION="$(cat "$AS_REPO/VERSION" 2>/dev/null || true)"
+UI_REGISTRO="${UI_REGISTRO:-$AS_LOG/ordenes.log}"
 
 registrar() {
     printf '%s %s %s\n' "$(date -Is)" "${SUDO_USER:-${USER:-root}}" "$*" >> "$REGISTRO_OP" 2>/dev/null || true
@@ -27,7 +30,8 @@ Configuración
   configurar                  vuelve a aplicar /etc/aulasegura/aulasegura.conf
   entra                       configura o cambia los datos de Microsoft Entra ID
   certificado                 sustituye el certificado HTTPS (PEM o PFX) con validación
-  idioma CODIGO               instala o actualiza un paquete de idioma (es, ca, gl, eu...)
+  apariencia                  colores, modo claro/oscuro, logotipo, imágenes y textos
+  idioma CODIGO [CODIGO...]   instala o actualiza paquetes de idioma (es, en, ca, gl, eu...)
 
 Usuarios
   gestor --anadir EMAIL       concede el rol «Gestor de formación»
@@ -109,16 +113,60 @@ orden_certificado() {
     ok "Certificado instalado y nginx recargado."
 }
 
+orden_apariencia() {
+    local k
+    for k in "${AS_CLAVES_APARIENCIA[@]}"; do
+        printf -v "$k" '%s' "$(conf_valor "$k")"
+    done
+    AS_NO_INTERACTIVO=0
+    ui_cabecera "Apariencia de la plataforma"
+    nota "Intro mantiene el valor actual (entre corchetes)."
+    preguntas_apariencia
+    titulo "Resumen"
+    ui_fila info "Colores" "principal $COLOR${COLOR_ACENTO:+, acento $COLOR_ACENTO}, modo $MODO_COLOR"
+    ui_fila info "Logotipo" "${LOGO:-ninguno}"
+    ui_fila info "Imagen de acceso" "${IMAGEN_ACCESO:-ninguna}"
+    ui_fila info "Icono" "${FAVICON:-ninguno}"
+    ui_fila info "Texto de acceso" "${TEXTO_ACCESO:-ninguno}"
+    ui_fila info "Pie de página" "${PIE_TEXTO:-ninguno}"
+    echo
+    confirmar "¿Guardar y aplicar estos cambios?" || { info "No se ha cambiado nada."; return 0; }
+    apariencia_guardar
+    as_cli configurar.php
+    registrar "apariencia color=$COLOR acento=${COLOR_ACENTO:-} modo=$MODO_COLOR"
+    ok "Apariencia guardada en $AS_CONF y aplicada."
+}
+
 orden_idioma() {
-    local lang="${1:-es}" zip
-    idioma_valido "$lang"
-    zip="$(mktemp --suffix=.zip)"
-    idioma_descargar "$lang" "$zip" || { rm -f "$zip"; error "No se pudo descargar o verificar el idioma $lang."; }
-    idioma_desde_zip "$zip" "$lang" || { rm -f "$zip"; error "El paquete de idioma $lang no es válido."; }
-    rm -f "$zip"
-    moodle_cli admin/cli/purge_caches.php
-    registrar "idioma $lang"
-    ok "Idioma $lang instalado."
+    local arg lang principal actuales
+    local -a codigos=() instalados=() fallidos=()
+    (( $# )) || set -- es
+    for arg in "$@"; do
+        while IFS= read -r lang; do
+            idioma_valido "$lang"
+            codigos+=("$lang")
+        done < <(idiomas_lista "$arg")
+    done
+    for lang in "${codigos[@]}"; do
+        if [[ "$lang" == "en" ]]; then
+            ok "Inglés (en): incluido en Moodle"
+            instalados+=("$lang")
+        elif ui_ejecutar "Paquete de idioma «$lang» (descarga verificada)" idioma_instalar "$lang"; then
+            instalados+=("$lang")
+        else
+            fallidos+=("$lang")
+        fi
+    done
+    if (( ${#instalados[@]} )); then
+        moodle_cli admin/cli/purge_caches.php
+        principal="$(conf_valor IDIOMA)"; principal="${principal:-es}"
+        actuales="$(conf_valor IDIOMAS)"
+        conf_poner IDIOMAS "$(idiomas_normalizar "${actuales:-$principal},$(IFS=,; printf '%s' "${instalados[*]}")" "$principal")"
+        as_cli configurar.php >/dev/null || aviso "No se pudo aplicar la configuración; ejecuta «aulasegura configurar»."
+        registrar "idioma ${instalados[*]}"
+        ok "Idiomas disponibles: $(conf_valor IDIOMAS)"
+    fi
+    (( ${#fallidos[@]} == 0 )) || error "No se pudieron descargar o verificar: ${fallidos[*]} (registro: $UI_REGISTRO)."
 }
 
 orden_gestor() {
@@ -330,6 +378,18 @@ orden_restaurar() {
     ok "Restaurado desde $copia. Los ficheros anteriores quedan en $AS_DATOS.anterior"
 }
 
+ACTUALIZAR_LIMPIO=0
+actualizar_interrumpida() {
+    local rc=$?
+    (( ACTUALIZAR_LIMPIO )) && return 0
+    ACTUALIZAR_LIMPIO=1
+    trap - ERR EXIT
+    moodle_cli admin/cli/maintenance.php --disable >/dev/null 2>&1 || true
+    if con_systemd; then systemctl start aulasegura-cron.timer || true; fi
+    aviso "Actualización interrumpida: revisa el error. Hay copia previa."
+    exit "$(( rc == 0 ? 1 : rc ))"
+}
+
 orden_actualizar() {
     local repo=""
     if [[ "${1:-}" == "--repo" ]]; then
@@ -340,7 +400,7 @@ orden_actualizar() {
     titulo "Actualización"
     moodle_cli admin/cli/maintenance.php --enable >/dev/null
     con_systemd && systemctl stop aulasegura-cron.timer || true
-    trap 'moodle_cli admin/cli/maintenance.php --disable >/dev/null 2>&1; con_systemd && systemctl start aulasegura-cron.timer; aviso "Actualización interrumpida: revisa el error. Hay copia previa."' ERR
+    trap actualizar_interrumpida ERR EXIT
     if [[ -n "$repo" ]]; then
         rm -rf "$AS_REPO.nuevo"
         cp -a "$repo" "$AS_REPO.nuevo"
@@ -356,22 +416,21 @@ orden_actualizar() {
     fi
     if [[ -d "$AS_MOODLE/.git" ]]; then
         git_fijado "$AS_URL_MOODLE" "$AS_REF_MOODLE" "$AS_COMMIT_MOODLE" "$AS_MOODLE"
-        git -C "$AS_MOODLE" clean -qfd -e config.php -e vendor -e public/auth/oidc -e public/local/o365 \
-            -e public/local/aulasegura -e public/mod/quiz/accessrule/aulasegura
+        local -a excluir=(-e config.php -e vendor)
+        local ruta
+        while IFS= read -r ruta; do
+            excluir+=(-e "$ruta")
+        done < <(plugins_rutas)
+        git -C "$AS_MOODLE" clean -qfd "${excluir[@]}"
         ok "Moodle $(git -C "$AS_MOODLE" log -1 --format='%h %cs')"
     fi
     if [[ -d "$AS_RAIZ/o365/.git" ]]; then
         git_fijado "$AS_URL_O365" "" "$AS_COMMIT_O365" "$AS_RAIZ/o365"
         ok "Plugins Microsoft $(git -C "$AS_RAIZ/o365" log -1 --format='%h %cs')"
     fi
-    local pub="$AS_MOODLE/public"
-    rm -rf "$pub/auth/oidc" "$pub/local/o365" "$pub/local/aulasegura" "$pub/mod/quiz/accessrule/aulasegura"
-    cp -a "$AS_RAIZ/o365/auth/oidc" "$pub/auth/oidc"
-    cp -a "$AS_RAIZ/o365/local/o365" "$pub/local/o365"
-    cp -a "$AS_REPO/plugins/local_aulasegura" "$pub/local/aulasegura"
-    cp -a "$AS_REPO/plugins/quizaccess_aulasegura" "$pub/mod/quiz/accessrule/aulasegura"
-    (cd "$AS_MOODLE" && COMPOSER_ALLOW_SUPERUSER=1 COMPOSER_HOME=/root/.composer \
-        composer install --no-dev --classmap-authoritative --no-interaction --no-plugins --no-scripts -q)
+    plugins_copiar
+    ok "Plugins copiados"
+    ui_ejecutar "Dependencias PHP de Moodle (composer)" composer_instalar || error "composer install falló."
     permisos_codigo
     conf_cargar
     plantillas_aplicar
@@ -382,7 +441,7 @@ orden_actualizar() {
     servicio restart rsyslog || true
     moodle_cli admin/cli/maintenance.php --disable >/dev/null
     con_systemd && systemctl start aulasegura-cron.timer || true
-    trap - ERR
+    trap - ERR EXIT
     registrar "actualizar"
     ok "Actualización completada."
 }
@@ -411,6 +470,7 @@ main() {
         configurar) es_root; orden_configurar ;;
         entra) es_root; orden_entra ;;
         certificado) es_root; orden_certificado ;;
+        apariencia) es_root; orden_apariencia ;;
         idioma) es_root; orden_idioma "$@" ;;
         gestor) es_root; orden_gestor "$@" ;;
         clave-local) es_root; orden_clave_local ;;
@@ -422,7 +482,7 @@ main() {
         restaurar) es_root; orden_restaurar "$@" ;;
         actualizar) es_root; orden_actualizar "$@" ;;
         mantenimiento) es_root; orden_mantenimiento "$@" ;;
-        cron) es_root; moodle_cli admin/cli/cron.php ;;
+        cron) es_root; moodle_cli admin/cli/cron.php --keep-alive=0 ;;
         prueba) es_root; sudo -u "$AS_USUARIO_WEB" -H AS_MOODLE="$AS_MOODLE" "$AS_PHP" "$AS_REPO/pruebas/aceptacion.php" --confirmar "$@"; registrar "prueba" ;;
         *) uso; exit 1 ;;
     esac

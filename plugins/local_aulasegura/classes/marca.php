@@ -43,10 +43,6 @@ class marca {
         if ($marca <= 0) {
             return '';
         }
-        $meses = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto',
-            'septiembre', 'octubre', 'noviembre', 'diciembre'];
-        $tz = \core_date::get_server_timezone_object();
-        $d = (new \DateTime('@' . $marca))->setTimezone($tz);
-        return $d->format('j') . ' de ' . $meses[(int) $d->format('n') - 1] . ' de ' . $d->format('Y');
+        return userdate($marca, get_string('formatofecha', 'local_aulasegura'), \core_date::get_server_timezone(), true);
     }
 }

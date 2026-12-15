@@ -110,7 +110,6 @@ $ajustes = [
     'profileroles' => '',
     'enableaccessibilitytools' => 1,
     'navshowallcourses' => 0,
-    'langmenu' => 0,
     'allowindexing' => 2,
     'agedigitalconsentverification' => 0,
     'sitepolicyhandler' => '',
@@ -119,11 +118,36 @@ $paso('Bastionado de Moodle');
 foreach ($ajustes as $k => $valor) {
     set_config($k, $valor);
 }
-$idioma = $v('IDIOMA', 'es');
-if (get_string_manager()->translation_exists($idioma, false)) {
-    set_config('lang', $idioma);
-    set_config('autolang', 0);
+
+$paso('Idiomas');
+require_once($CFG->libdir . '/filterlib.php');
+$idioma = core_text::strtolower($v('IDIOMA', 'es'));
+$idiomas = array_map(fn($l) => core_text::strtolower(trim($l)), explode(',', $v('IDIOMAS', 'es,en')));
+array_unshift($idiomas, $idioma);
+$sm = get_string_manager();
+$disponibles = [];
+foreach (array_unique(array_filter($idiomas)) as $l) {
+    if (!\local_aulasegura\i18n::valido($l)) {
+        cli_writeln('    aviso: código de idioma no válido: ' . $l);
+    } else if (!$sm->translation_exists($l, false)) {
+        cli_writeln('    aviso: el paquete de idioma «' . $l . '» no está instalado (aulasegura idioma ' . $l . ').');
+    } else {
+        $disponibles[] = $l;
+    }
 }
+if (!in_array($idioma, $disponibles, true)) {
+    $idioma = $disponibles[0] ?? 'en';
+}
+set_config('lang', $idioma);
+set_config('autolang', 0);
+set_config('langlist', count($disponibles) > 1 ? implode(',', $disponibles) : '');
+set_config('langmenu', count($disponibles) > 1 ? 1 : 0);
+set_config('langmenuinsecurelayout', count($disponibles) > 1 ? 1 : 0);
+set_config('langstringcache', 1);
+filter_set_global_state('multilang', TEXTFILTER_ON);
+filter_set_applies_to_strings('multilang', true);
+set_config('formatstringstriptags', 1);
+$sm->reset_caches();
 set_config('loglifetime', max(365, (int) $v('REGISTROS_DIAS', '730')), 'logstore_standard');
 set_config('enabled_stores', 'logstore_standard', 'tool_log');
 set_config('logguests', 0, 'logstore_standard');
@@ -142,34 +166,67 @@ if ($v('SMTP_HOST') !== '') {
 }
 
 $paso('Imagen corporativa');
-set_config('organizacion', $v('ORGANIZACION'), 'local_aulasegura');
-set_config('color', $v('COLOR', '#1f4e79'), 'local_aulasegura');
-set_config('firmante_nombre', $v('FIRMANTE_NOMBRE'), 'local_aulasegura');
-set_config('firmante_cargo', $v('FIRMANTE_CARGO'), 'local_aulasegura');
-set_config('brandcolor', $v('COLOR', '#1f4e79'), 'theme_boost');
-set_config('theme', 'boost');
-$logo = $v('LOGO');
+$color = fn(string $k, string $d = '') => preg_match('/^#[0-9a-fA-F]{6}$/', $v($k)) ? core_text::strtolower($v($k)) : $d;
 $fs = get_file_storage();
 $sistema = context_system::instance();
-if ($logo !== '' && is_readable($logo)) {
-    $nombre = clean_filename(basename($logo));
-    foreach (['logo', 'logocompact'] as $area) {
-        $fs->delete_area_files($sistema->id, 'core_admin', $area, 0);
-        $fs->create_file_from_pathname(['contextid' => $sistema->id, 'component' => 'core_admin', 'filearea' => $area,
-            'itemid' => 0, 'filepath' => '/', 'filename' => $nombre], $logo);
-        set_config($area, '/' . $nombre, 'core_admin');
+$imagen = function(string $ruta, string $componente, string $area, array $tipos) use ($fs, $sistema): bool {
+    if ($ruta === '' || !is_readable($ruta) || filesize($ruta) > 5242880
+            || !in_array(core_text::strtolower(pathinfo($ruta, PATHINFO_EXTENSION)), $tipos, true)) {
+        if ($ruta !== '') {
+            cli_problem('    Imagen no válida o ilegible: ' . $ruta);
+        }
+        return false;
     }
+    $nombre = clean_filename(basename($ruta));
+    $fs->delete_area_files($sistema->id, $componente, $area, 0);
+    $fs->create_file_from_pathname(['contextid' => $sistema->id, 'component' => $componente, 'filearea' => $area,
+        'itemid' => 0, 'filepath' => '/', 'filename' => $nombre], $ruta);
+    set_config($area, '/' . $nombre, $componente);
+    return true;
+};
+$tipos = ['png', 'jpg', 'jpeg', 'webp'];
+set_config('organizacion', $v('ORGANIZACION'), 'local_aulasegura');
+set_config('color', $color('COLOR', '#111111'), 'local_aulasegura');
+set_config('firmante_nombre', $v('FIRMANTE_NOMBRE'), 'local_aulasegura');
+set_config('firmante_cargo', $v('FIRMANTE_CARGO'), 'local_aulasegura');
+$cambio = function(string $marca, string $valor, callable $aplicar): void {
+    if (get_config('local_aulasegura', 'conf_' . $marca) !== $valor && $aplicar() !== false) {
+        set_config('conf_' . $marca, $valor, 'local_aulasegura');
+    }
+};
+$huella = fn(string $ruta) => $ruta !== '' && is_readable($ruta) ? $ruta . ':' . filesize($ruta) . ':' . filemtime($ruta) : '';
+foreach (['logo', 'logocompact'] as $area) {
+    $cambio($area, $huella($v('LOGO')), fn() => $imagen($v('LOGO'), 'core_admin', $area, $tipos));
 }
-$favicon = $v('FAVICON');
-if ($favicon !== '' && is_readable($favicon)) {
-    $fs->delete_area_files($sistema->id, 'core_admin', 'favicon', 0);
-    $nombre = clean_filename(basename($favicon));
-    $fs->create_file_from_pathname(['contextid' => $sistema->id, 'component' => 'core_admin', 'filearea' => 'favicon',
-        'itemid' => 0, 'filepath' => '/', 'filename' => $nombre], $favicon);
-    set_config('favicon', '/' . $nombre, 'core_admin');
+$cambio('favicon', $huella($v('FAVICON')), fn() => $imagen($v('FAVICON'), 'core_admin', 'favicon', array_merge($tipos, ['ico'])));
+if (core_component::get_component_directory('theme_aulasegura')) {
+    require_once($CFG->dirroot . '/theme/aulasegura/lib.php');
+    $tema = fn(string $ajuste, string $valor) => $cambio('tema_' . $ajuste, $valor,
+        fn() => set_config($ajuste, $valor, 'theme_aulasegura'));
+    $modos = ['claro' => 'light', 'oscuro' => 'dark', 'auto' => 'auto', 'light' => 'light', 'dark' => 'dark'];
+    $tema('colorprincipal', $color('COLOR', '#111111'));
+    $tema('coloracento', $color('COLOR_ACENTO'));
+    $tema('modocolor', $modos[core_text::strtolower($v('MODO_COLOR', 'auto'))] ?? 'auto');
+    $tema('bienvenida_es', str_replace('\\n', "\n", $v('TEXTO_ACCESO')));
+    $tema('bienvenida_en', str_replace('\\n', "\n", $v('TEXTO_ACCESO_EN')));
+    $tema('pie', $v('PIE_TEXTO'));
+    $cambio('imagenacceso', $huella($v('IMAGEN_ACCESO')),
+        fn() => $imagen($v('IMAGEN_ACCESO'), 'theme_aulasegura', 'imagenacceso', $tipos));
+    set_config('theme', 'aulasegura');
+    unset_config('scss', 'theme_boost');
+    unset_config('brandcolor', 'theme_boost');
+    theme_aulasegura_aplicar_modo();
+} else {
+    set_config('brandcolor', $color('COLOR', '#1f4e79'), 'theme_boost');
+    set_config('theme', 'boost');
 }
-$scss = ".aulasegura-bloque{border-left:4px solid currentColor}\n.navbar .logo img{max-height:36px}\n";
-set_config('scss', $scss, 'theme_boost');
+foreach (['allowuserthemes', 'allowcoursethemes', 'allowcategorythemes', 'allowcohortthemes', 'allowthemechangeonurl'] as $k) {
+    set_config($k, 0);
+}
+set_config('themelist', '');
+$DB->set_field('tool_usertours_tours', 'enabled', 0);
+cache::make('tool_usertours', 'tourdata')->purge();
+theme_reset_all_caches();
 
 $paso('Ajustes de la plataforma');
 set_config('audiencia_auth', $v('AUDIENCIA_AUTH', 'oidc'), 'local_aulasegura');
@@ -185,8 +242,11 @@ if (!$categoria) {
     $categoria = (object) ['name' => 'Aula Segura', 'sortorder' => $DB->count_records('user_info_category') + 1];
     $categoria->id = $DB->insert_record('user_info_category', $categoria);
 }
-foreach (['puesto' => 'Puesto', 'responsable_email' => 'Email del responsable'] as $corto => $nombre) {
+$multi = fn(string $clave) => \local_aulasegura\i18n::titulo(array_combine($disponibles,
+    array_map(fn($l) => $sm->get_string($clave, 'local_aulasegura', null, $l), $disponibles)));
+foreach (['puesto' => $multi('campo_puesto'), 'responsable_email' => $multi('campo_responsable')] as $corto => $nombre) {
     if ($DB->record_exists('user_info_field', ['shortname' => $corto])) {
+        $DB->set_field('user_info_field', 'name', $nombre, ['shortname' => $corto]);
         continue;
     }
     $campo = (object) [
@@ -201,12 +261,11 @@ foreach (['puesto' => 'Puesto', 'responsable_email' => 'Email del responsable'] 
 $paso('Rol «Gestor de formación»');
 $rol = $DB->get_record('role', ['shortname' => 'gestorformacion']);
 if (!$rol) {
-    $rolid = create_role('Gestor de formación', 'gestorformacion',
-        'Prepara cursos y consulta el estado de la formación y los certificados de Aula Segura. No administra usuarios ni el sistema.',
-        'editingteacher');
+    $rolid = create_role($multi('rol_gestor'), 'gestorformacion', $multi('rol_gestor_desc'), 'editingteacher');
 } else {
     $rolid = $rol->id;
-    $DB->set_field('role', 'archetype', 'editingteacher', ['id' => $rolid]);
+    $DB->update_record('role', (object) ['id' => $rolid, 'archetype' => 'editingteacher', 'name' => $multi('rol_gestor'),
+        'description' => $multi('rol_gestor_desc')]);
 }
 set_role_contextlevels($rolid, [CONTEXT_SYSTEM]);
 $DB->delete_records('role_capabilities', ['roleid' => $rolid]);

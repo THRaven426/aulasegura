@@ -46,7 +46,7 @@ foreach ($cursos as $f) {
     if (empty($cfg->activo)) {
         $nombre .= ' ' . html_writer::span(get_string('archivado', 'local_aulasegura'), 'badge bg-secondary');
     }
-    $tabla->data[] = [$nombre, s($cfg->codigo) . ' v' . (int) $cfg->version, s($cfg->audiencia), $f->matriculados,
+    $tabla->data[] = [$nombre, s($cfg->codigo) . ' v' . (int) $cfg->version, s(\local_aulasegura\curso::audiencia_texto((string) $cfg->audiencia)), $f->matriculados,
         $f->completados, $f->caducados, vista::barra($f->porcentaje) . html_writer::span($f->porcentaje . ' %', 'small')];
 }
 if (!$cursos) {

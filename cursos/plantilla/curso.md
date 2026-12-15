@@ -14,9 +14,13 @@ nota_minima: 80
 intentos: 3
 preguntas: 5
 autor: Nombre de quien lo redacta
+idioma: es
+portada: media/ejemplo.png
 ---
 
 Texto de presentación del curso (lo que aparece en la ficha del curso): qué se aprende, para quién es y por qué importa. Puede tener **negritas**, listas y enlaces.
+
+Para ofrecer el curso también en inglés, añade junto a este fichero un `curso.en.md` con la misma estructura (mismas lecciones, mismas preguntas y mismas opciones correctas, en el mismo orden). Cada persona verá el curso en el idioma que tenga elegido en sus preferencias.
 
 # Primera lección
 

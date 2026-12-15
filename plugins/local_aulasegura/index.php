@@ -40,7 +40,21 @@ foreach (curso::todos(true) as $cfg) {
     }
 }
 
-$tarjeta = function(stdClass $cfg) use ($USER, $OUTPUT): string {
+$portada = function(int $courseid): string {
+    global $CFG;
+    require_once($CFG->dirroot . '/course/lib.php');
+    $elemento = new core_course_list_element(get_course($courseid));
+    foreach ($elemento->get_course_overviewfiles() as $f) {
+        if ($f->is_valid_image()) {
+            $url = moodle_url::make_pluginfile_url($f->get_contextid(), $f->get_component(), $f->get_filearea(), null,
+                $f->get_filepath(), $f->get_filename());
+            return html_writer::div('', 'aulasegura-portada', ['style' => 'background-image: url("' . $url->out() . '")']);
+        }
+    }
+    return '';
+};
+
+$tarjeta = function(stdClass $cfg) use ($USER, $OUTPUT, $portada): string {
     $estado = progreso::estado((int) $USER->id, $cfg);
     $cert = $estado['cert'];
     $urlcurso = new moodle_url('/course/view.php', ['id' => $cfg->courseid]);
@@ -63,7 +77,7 @@ $tarjeta = function(stdClass $cfg) use ($USER, $OUTPUT): string {
                     'small text-muted');
             }
             $acciones[] = html_writer::link(new moodle_url('/local/aulasegura/certificado.php', ['id' => $cert->id]),
-                get_string('descargarcertificado', 'local_aulasegura'), ['class' => 'btn btn-success btn-sm']);
+                get_string('descargarcertificado', 'local_aulasegura'), ['class' => 'btn btn-primary btn-sm']);
             if (!empty($cfg->notificar)) {
                 $enviadas = notificador::enviadas((int) $cert->id);
                 if ($enviadas) {
@@ -73,7 +87,7 @@ $tarjeta = function(stdClass $cfg) use ($USER, $OUTPUT): string {
                 }
                 $acciones[] = html_writer::link(new moodle_url('/local/aulasegura/notificar.php', ['id' => $cert->id]),
                     get_string($enviadas ? 'notificardenuevo' : 'notificar', 'local_aulasegura'),
-                    ['class' => $enviadas ? 'btn btn-outline-secondary btn-sm' : 'btn btn-warning btn-sm']);
+                    ['class' => $enviadas ? 'btn btn-outline-secondary btn-sm' : 'btn btn-outline-primary btn-sm']);
             }
             if (!empty($cfg->repetible)) {
                 $acciones[] = html_writer::link(new moodle_url('/local/aulasegura/repetir.php', ['id' => $cfg->courseid]),
@@ -97,7 +111,7 @@ $tarjeta = function(stdClass $cfg) use ($USER, $OUTPUT): string {
             break;
     }
     $cuerpo .= html_writer::div(implode(' ', $acciones), 'mt-3 d-flex flex-wrap gap-2');
-    return html_writer::div(html_writer::div($cuerpo, 'card-body'), 'card h-100 shadow-sm');
+    return html_writer::div($portada((int) $cfg->courseid) . html_writer::div($cuerpo, 'card-body'), 'card h-100 shadow-sm');
 };
 
 $rejilla = function(array $lista) use ($tarjeta): string {
@@ -118,7 +132,7 @@ foreach ($obligatorios as $cfg) {
 }
 if ($obligatorios) {
     echo $OUTPUT->notification($pendientes > 0
-        ? get_string('tienespendientes', 'local_aulasegura', $pendientes)
+        ? get_string($pendientes === 1 ? 'tienespendiente' : 'tienespendientes', 'local_aulasegura', $pendientes)
         : get_string('todocompletado', 'local_aulasegura'), $pendientes > 0 ? 'info' : 'success', false);
 }
 
@@ -137,7 +151,8 @@ if ($disponibles) {
         $cuerpo .= html_writer::div(get_string('minutos', 'local_aulasegura', $cfg->duracion), 'small text-muted mb-2');
         $cuerpo .= html_writer::link(new moodle_url('/enrol/index.php', ['id' => $cfg->courseid]),
             get_string('inscribirme', 'local_aulasegura'), ['class' => 'btn btn-outline-primary btn-sm']);
-        $html .= html_writer::div(html_writer::div(html_writer::div($cuerpo, 'card-body'), 'card h-100'), 'col-md-6 col-lg-4 mb-3');
+        $html .= html_writer::div(html_writer::div($portada((int) $cfg->courseid) . html_writer::div($cuerpo, 'card-body'), 'card h-100'),
+            'col-md-6 col-lg-4 mb-3');
     }
     echo html_writer::div($html, 'row');
 }
