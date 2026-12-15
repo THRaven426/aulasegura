@@ -86,7 +86,7 @@ foreach (curso::todos(false) as $cfg) {
         get_string('minutos', 'local_aulasegura', $cfg->duracion),
         s(\local_aulasegura\curso::audiencia_texto((string) $cfg->audiencia)),
         $cfg->repetible ? get_string('yes') : get_string('no'),
-        $cfg->validez ? get_string('meses', 'local_aulasegura', $cfg->validez) : '-',
+        $cfg->validez ? get_string((int) $cfg->validez === 1 ? 'mes' : 'meses', 'local_aulasegura', $cfg->validez) : '-',
         $cfg->notificar ? get_string('yes') : get_string('no'),
         get_string_manager()->string_exists('origen_' . $cfg->origen, 'local_aulasegura')
             ? get_string('origen_' . $cfg->origen, 'local_aulasegura') : s($cfg->origen),

@@ -179,11 +179,11 @@ class paquete {
         }
         $a = (object) ['esperado' => count($principal->lecciones), 'encontrado' => count($this->lecciones)];
         if ($a->esperado !== $a->encontrado) {
-            $this->errores[] = get_string('imp_tr_lecciones', 'local_aulasegura', $a);
+            $this->errores[] = get_string($a->encontrado === 1 ? 'imp_tr_leccion' : 'imp_tr_lecciones', 'local_aulasegura', $a);
         }
         $a = (object) ['esperado' => count($principal->preguntas), 'encontrado' => count($this->preguntas)];
         if ($a->esperado !== $a->encontrado) {
-            $this->errores[] = get_string('imp_tr_preguntas', 'local_aulasegura', $a);
+            $this->errores[] = get_string($a->encontrado === 1 ? 'imp_tr_pregunta' : 'imp_tr_preguntas', 'local_aulasegura', $a);
         } else {
             foreach ($principal->preguntas as $k => $p) {
                 $q = $this->preguntas[$k];

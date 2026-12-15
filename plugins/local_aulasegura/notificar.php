@@ -63,7 +63,7 @@ if ($datos = $form->get_data()) {
     $enviados = notificador::enviar($cert, $form->seleccionados($datos), (string) $datos->comentario);
     redirect(
         $volver,
-        get_string('notificacionenviada', 'local_aulasegura', $enviados),
+        get_string($enviados === 1 ? 'notificacionenviadauno' : 'notificacionenviada', 'local_aulasegura', $enviados),
         null,
         \core\output\notification::NOTIFY_SUCCESS
     );

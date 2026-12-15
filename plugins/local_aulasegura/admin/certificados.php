@@ -154,7 +154,7 @@ foreach ($registros as $c) {
         $acciones,
     ];
 }
-echo html_writer::div(get_string('totalresultados', 'local_aulasegura', $total), 'small text-muted mb-2');
+echo html_writer::div(get_string((int) $total === 1 ? 'totalresultado' : 'totalresultados', 'local_aulasegura', $total), 'small text-muted mb-2');
 echo html_writer::table($tabla);
 echo $OUTPUT->paging_bar($total, $pagina, $porpagina, new moodle_url($PAGE->url));
 echo $OUTPUT->download_dataformat_selector(
