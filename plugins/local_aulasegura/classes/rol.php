@@ -18,6 +18,7 @@ class rol {
         'moodle/course:ignoreavailabilityrestrictions',
         'mod/quiz:view',
         'mod/quiz:preview',
+        'moodle/question:useall',
     ];
 
     public static function configurar_gestor(string $nombre = '', string $descripcion = ''): int {
