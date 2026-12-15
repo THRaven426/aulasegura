@@ -1033,7 +1033,7 @@ resumen() {
 
 credenciales_final() {
     echo
-    aviso "IMPORTANTE: la contraseña de la cuenta local está en $AS_CREDENCIALES. Guárdala en el gestor de contraseñas de la organización y borra el fichero con «sudo aulasegura credenciales-borrar» (lo sobrescribe antes de borrarlo). «aulasegura comprobar» lo marca como fallo mientras exista."
+    aviso "IMPORTANTE: la contraseña de la cuenta local está en $AS_CREDENCIALES. Guárdala en el gestor de contraseñas de la organización y borra el fichero con «sudo aulasegura credenciales-borrar» (lo sobrescribe con shred antes de borrarlo; equivale a «shred -u $AS_CREDENCIALES»). «aulasegura comprobar» lo marca como fallo mientras exista."
     if [[ "$AS_NO_INTERACTIVO" != "1" && -t 0 ]] && preguntar_si "¿Ya la has guardado en el gestor de contraseñas? Si respondes «s», se borra ahora el fichero" n; then
         credenciales_borrar
     fi

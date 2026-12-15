@@ -766,7 +766,7 @@ permisos_registros() {
     chmod 0751 "$AS_LOG"
     install -d -m 0750 -o "$AS_USUARIO_WEB" -g adm "$AS_LOG/php"
     local f
-    for f in operaciones.log copias.log ordenes.log; do
+    for f in operaciones.log copias.log ordenes.log instalacion.log; do
         registro_preparar "$AS_LOG/$f"
     done
     if [[ -f "$AS_LOG/php-error.log" && ! -e "$AS_LOG/php/php-error.log" ]]; then
