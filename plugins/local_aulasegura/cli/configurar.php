@@ -297,7 +297,7 @@ $paso('Entra ID (Microsoft 365)');
 $tenant = $v('ENTRA_TENANT');
 $cliente = $v('ENTRA_CLIENTE');
 $secreto = $v('ENTRA_SECRETO');
-$auths = array_filter(explode(',', (string) get_config('core', 'auth')));
+$auths = [];
 if ($tenant !== '' && $cliente !== '' && $secreto !== '') {
     $base = 'https://login.microsoftonline.com/' . $tenant;
     $oidc = [
@@ -332,9 +332,7 @@ if ($tenant !== '' && $cliente !== '' && $secreto !== '') {
     foreach ($oidc as $k => $valor) {
         set_config($k, $valor, 'auth_oidc');
     }
-    if (!in_array('oidc', $auths, true)) {
-        $auths[] = 'oidc';
-    }
+    $auths[] = 'oidc';
     set_config('usersync', 'create,update,suspend,reenable,disabledsyncsuspend,disabledsyncreenable,match,matchswitchauth',
         'local_o365');
     set_config('usersync_suspension_h', 2, 'local_o365');
@@ -344,7 +342,7 @@ if ($tenant !== '' && $cliente !== '' && $secreto !== '') {
 } else {
     cli_writeln('    aviso: sin datos de Entra ID; sólo podrá entrar el usuario local de seguridad.');
 }
-set_config('auth', implode(',', array_unique($auths)));
+set_config('auth', implode(',', $auths));
 
 $paso('Matriculación');
 $enrols = array_filter(explode(',', (string) $CFG->enrol_plugins_enabled));
