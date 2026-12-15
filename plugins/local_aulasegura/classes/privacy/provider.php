@@ -103,9 +103,23 @@ class provider implements
                 'id, codigo, cursocodigo, fecharevocacion, motivo'));
             $notifs = array_values($DB->get_records('local_aulasegura_notif', ['userid' => $userid], 'id',
                 'id, certid, destinatarios, comentario, ip, timecreated'));
-            writer::with_context($contexto)->export_data([get_string('pluginname', 'local_aulasegura')],
-                (object) ['certificados' => $certs, 'revocados' => $revocados, 'notificaciones' => $notifs]);
+            writer::with_context($contexto)->export_data([get_string('pluginname', 'local_aulasegura')], (object) [
+                'certificados' => self::fechas($certs),
+                'revocados' => self::fechas($revocados),
+                'notificaciones' => self::fechas($notifs),
+            ]);
         }
+    }
+
+    protected static function fechas(array $registros): array {
+        foreach ($registros as $registro) {
+            foreach (['fechaemision', 'fechacaducidad', 'fecharevocacion', 'timecreated'] as $campo) {
+                if (isset($registro->$campo)) {
+                    $registro->$campo = (int) $registro->$campo > 0 ? transform::datetime((int) $registro->$campo) : '';
+                }
+            }
+        }
+        return $registros;
     }
 
     protected static function anonimizar(array $userids): void {
