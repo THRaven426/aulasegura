@@ -20,15 +20,20 @@ class provider implements
 
     public static function get_metadata(collection $collection): collection {
         $collection->add_database_table('local_aulasegura_cert', [
+            'codigo' => 'privacy:metadata:cert:codigo',
             'userid' => 'privacy:metadata:cert:userid',
+            'cursotitulo' => 'privacy:metadata:cert:cursotitulo',
             'nombre' => 'privacy:metadata:cert:nombre',
             'email' => 'privacy:metadata:cert:email',
             'departamento' => 'privacy:metadata:cert:departamento',
             'puesto' => 'privacy:metadata:cert:puesto',
             'nota' => 'privacy:metadata:cert:nota',
             'fechaemision' => 'privacy:metadata:cert:fechaemision',
+            'motivo' => 'privacy:metadata:cert:motivo',
+            'revocadopor' => 'privacy:metadata:cert:revocadopor',
         ], 'privacy:metadata:cert');
         $collection->add_database_table('local_aulasegura_notif', [
+            'certid' => 'privacy:metadata:notif:certid',
             'userid' => 'privacy:metadata:notif:userid',
             'destinatarios' => 'privacy:metadata:notif:destinatarios',
             'comentario' => 'privacy:metadata:notif:comentario',
@@ -37,14 +42,29 @@ class provider implements
         ], 'privacy:metadata:notif');
         $collection->add_external_location_link('email', ['destinatarios' => 'privacy:metadata:notif:destinatarios'],
             'privacy:metadata:email');
+        $collection->add_external_location_link('syslog', [
+            'usuario' => 'privacy:metadata:syslog:usuario',
+            'afectado' => 'privacy:metadata:syslog:afectado',
+            'ip' => 'privacy:metadata:syslog:ip',
+            'evento' => 'privacy:metadata:syslog:evento',
+            'fecha' => 'privacy:metadata:syslog:fecha',
+        ], 'privacy:metadata:syslog');
         $collection->add_user_preference('local_aulasegura_reinicio', 'privacy:metadata:preferencia');
         $collection->add_user_preference('local_aulasegura_reiniciocert', 'privacy:metadata:preferenciacert');
         return $collection;
     }
 
+    protected static function tiene_datos(int $userid): bool {
+        global $DB;
+        return $DB->record_exists_select('local_aulasegura_cert', 'userid = ? OR revocadopor = ?', [$userid, $userid])
+            || $DB->record_exists('local_aulasegura_notif', ['userid' => $userid]);
+    }
+
     public static function get_contexts_for_userid(int $userid): contextlist {
         $lista = new contextlist();
-        $lista->add_system_context();
+        if (self::tiene_datos($userid)) {
+            $lista->add_system_context();
+        }
         return $lista;
     }
 
@@ -53,6 +73,7 @@ class provider implements
             return;
         }
         $userlist->add_from_sql('userid', 'SELECT userid FROM {local_aulasegura_cert}', []);
+        $userlist->add_from_sql('revocadopor', 'SELECT revocadopor FROM {local_aulasegura_cert} WHERE revocadopor > 0', []);
         $userlist->add_from_sql('userid', 'SELECT userid FROM {local_aulasegura_notif}', []);
     }
 
@@ -75,19 +96,46 @@ class provider implements
             if ($contexto->contextlevel !== CONTEXT_SYSTEM) {
                 continue;
             }
-            $certs = array_values($DB->get_records('local_aulasegura_cert', ['userid' => $userid]));
-            $notifs = array_values($DB->get_records('local_aulasegura_notif', ['userid' => $userid]));
+            $certs = array_values($DB->get_records('local_aulasegura_cert', ['userid' => $userid], 'id',
+                'id, codigo, cursocodigo, cursotitulo, cursoversion, duracion, nota, nombre, email, departamento, puesto,
+                 fechaemision, fechacaducidad, estado, motivo, fecharevocacion'));
+            $revocados = array_values($DB->get_records('local_aulasegura_cert', ['revocadopor' => $userid], 'id',
+                'id, codigo, cursocodigo, fecharevocacion, motivo'));
+            $notifs = array_values($DB->get_records('local_aulasegura_notif', ['userid' => $userid], 'id',
+                'id, certid, destinatarios, comentario, ip, timecreated'));
             writer::with_context($contexto)->export_data([get_string('pluginname', 'local_aulasegura')],
-                (object) ['certificados' => $certs, 'notificaciones' => $notifs]);
+                (object) ['certificados' => $certs, 'revocados' => $revocados, 'notificaciones' => $notifs]);
         }
     }
 
+    protected static function anonimizar(array $userids): void {
+        global $DB;
+        if (!$userids) {
+            return;
+        }
+        [$sql, $params] = $DB->get_in_or_equal($userids);
+        $DB->execute("UPDATE {local_aulasegura_notif} SET ip = '', comentario = '' WHERE userid $sql", $params);
+    }
+
     public static function delete_data_for_all_users_in_context(\context $context) {
+        global $DB;
+        if ($context->contextlevel !== CONTEXT_SYSTEM) {
+            return;
+        }
+        $DB->execute("UPDATE {local_aulasegura_notif} SET ip = '', comentario = ''");
     }
 
     public static function delete_data_for_user(approved_contextlist $contextlist) {
+        foreach ($contextlist->get_contexts() as $contexto) {
+            if ($contexto->contextlevel === CONTEXT_SYSTEM) {
+                self::anonimizar([(int) $contextlist->get_user()->id]);
+            }
+        }
     }
 
     public static function delete_data_for_users(approved_userlist $userlist) {
+        if ($userlist->get_context()->contextlevel === CONTEXT_SYSTEM) {
+            self::anonimizar(array_map('intval', $userlist->get_userids()));
+        }
     }
 }
