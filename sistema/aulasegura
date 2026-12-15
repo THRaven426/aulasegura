@@ -312,8 +312,8 @@ orden_copia_clave() {
 comprobar_linea() {
     case "$3" in
         0) printf '  [ OK ] %-10s %s\n' "$1" "$2" ;;
-        aviso) printf '  [AVISO] %-10s %s\n' "$1" "$2" ;;
-        *) printf '  [FALLA] %-10s %s\n' "$1" "$2"; COMPROBAR_R=1 ;;
+        aviso) printf '  [AVISO] %-10s %s\n' "$1" "$2"; COMPROBAR_AVISOS=$(( COMPROBAR_AVISOS + 1 )) ;;
+        *) printf '  [FALLA] %-10s %s\n' "$1" "$2"; COMPROBAR_R=1; COMPROBAR_FALLOS=$(( COMPROBAR_FALLOS + 1 )) ;;
     esac
 }
 
@@ -361,8 +361,15 @@ fqdn_resuelve() {
 orden_comprobar() {
     local gpg permisos dir escribible remoto fqdn sin=""
     COMPROBAR_R=0
+    COMPROBAR_FALLOS=0
+    COMPROBAR_AVISOS=0
+    if [[ " $* " == *" --json "* ]]; then
+        as_cli comprobar.php "$@" || COMPROBAR_R=$?
+        return $COMPROBAR_R
+    fi
+    titulo "Controles de seguridad"
     as_cli comprobar.php "$@" || COMPROBAR_R=$?
-    [[ " $* " == *" --json "* ]] && return $COMPROBAR_R
+    titulo "Servidor"
     con_systemd || sin=" (sin systemd: no verificable)"
     gpg="$(conf_valor COPIAS_GPG)"
     if [[ -n "$gpg" ]] && printf 'prueba' | gpg --batch --trust-model always -r "$gpg" -e >/dev/null 2>&1; then
@@ -400,6 +407,12 @@ orden_comprobar() {
         comprobar_si op.exp.6 "Antivirus activo" servicio_activo clamav-daemon
     else
         comprobar_linea op.exp.6 "Antivirus desactivado en la configuración (ANTIVIRUS)" 1
+    fi
+    echo
+    if (( COMPROBAR_FALLOS )); then
+        info "Controles del servidor: $(plural "$COMPROBAR_FALLOS" fallo fallos), $(plural "$COMPROBAR_AVISOS" aviso avisos) (los de Moodle, arriba)."
+    else
+        info "Controles del servidor correctos ($(plural "$COMPROBAR_AVISOS" aviso avisos))."
     fi
     return $COMPROBAR_R
 }
