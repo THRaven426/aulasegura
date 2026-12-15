@@ -34,5 +34,24 @@ function xmldb_local_aulasegura_upgrade($oldversion) {
         upgrade_plugin_savepoint(true, 2026121600, 'local', 'aulasegura');
     }
 
+    if ($oldversion < 2026121601) {
+        $conversor = [\local_aulasegura\importador\conversor::class, 'iframes_a_enlaces'];
+        $rs = $DB->get_recordset_sql("SELECT p.id, p.content FROM {page} p
+                                        JOIN {local_aulasegura_curso} a ON a.courseid = p.course
+                                       WHERE " . $DB->sql_like('p.content', ':marca', false), ['marca' => '%<iframe%']);
+        foreach ($rs as $pagina) {
+            $DB->set_field('page', 'content', $conversor($pagina->content), ['id' => $pagina->id]);
+        }
+        $rs->close();
+        $rs = $DB->get_recordset_sql("SELECT c.id, c.summary FROM {course} c
+                                        JOIN {local_aulasegura_curso} a ON a.courseid = c.id
+                                       WHERE " . $DB->sql_like('c.summary', ':marca', false), ['marca' => '%<iframe%']);
+        foreach ($rs as $curso) {
+            $DB->set_field('course', 'summary', $conversor($curso->summary), ['id' => $curso->id]);
+        }
+        $rs->close();
+        upgrade_plugin_savepoint(true, 2026121601, 'local', 'aulasegura');
+    }
+
     return true;
 }

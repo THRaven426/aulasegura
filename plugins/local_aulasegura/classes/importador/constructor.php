@@ -80,6 +80,7 @@ class constructor {
         $titulo = i18n::titulo($p->variantes(fn($x) => $x->meta('titulo')));
         $resumen = i18n::bloque($p->variantes(fn($x) => $p->directorio === null
             ? $x->introduccion : $conversor->html($x->introduccion)));
+        $resumen = conversor::iframes_a_enlaces($resumen);
         $course = create_course((object) [
             'fullname' => $titulo,
             'shortname' => $codigo,
@@ -165,6 +166,7 @@ class constructor {
                 $html = i18n::bloque($p->variantes(fn($x) => isset($x->lecciones[$k]['markdown'])
                     ? $conversor->html($x->lecciones[$k]['markdown']) : ''));
             }
+            $html = conversor::iframes_a_enlaces($html);
             $info = self::modulo_base('page', $course, 1, $nombre, $anterior);
             $info->content = isset($leccion['html']) ? '' : $html;
             $info->contentformat = FORMAT_HTML;
