@@ -1,5 +1,32 @@
 # Registro de cambios
 
+## Sin publicar — Interfaz, idiomas, cursos e instalador
+
+### Interfaz
+
+- Tema propio `theme_aulasegura` (hijo de Boost): aspecto en blanco y negro, modo claro, oscuro o automático elegible por cada persona, pantalla de acceso nueva y pie con el nombre de la organización.
+- Imagen corporativa: logotipo, logotipo compacto, icono del navegador, imagen de acceso, color principal y de acento, y textos de bienvenida en español e inglés. Se configura al instalar, en **Panel > Apariencia** o con `aulasegura apariencia`.
+
+### Idiomas
+
+- Plataforma en español e inglés (`IDIOMAS="es,en"`), con selector de idioma en la pantalla de acceso y preferencia por usuario. `aulasegura idioma` admite varios códigos.
+- Cursos bilingües: `curso.en.md` junto a `curso.md`, o la traducción desde el asistente. Los cursos incluidos traen su versión en inglés.
+
+### Cursos
+
+- Asistente **Crear curso** en el panel: lecciones con imágenes, vídeo, audio y PDF desde el editor, preguntas con explicación y traducción opcional. El contenido se limpia antes de guardarse.
+- Importación con vista previa antes de crear nada, descarga de la plantilla desde la web y exportación de cualquier curso gestionado como paquete.
+
+### Instalador
+
+- Instalador visual en 16 pasos con barra de progreso, comprobación previa de dependencias (`--comprobar`), resumen y confirmación antes de cambiar nada (`--si` para omitirla) y verificación final.
+- **Corregido:** fallaba en sistemas sin systemd (variable `cron` sin definir), con nginx sin IPv6 (el sitio `default` escucha en `[::]:80`) y la ejecución manual del cron se quedaba esperando tareas (`--keep-alive=0`).
+- Para probar sin Entra ID: `AUDIENCIA_AUTH="oidc,manual"` (ver [Probar sin Entra ID](docs/instalacion.md#probar-sin-entra-id)).
+
+### Documentación
+
+- README en inglés (`README.md`) y en español (`README.es.md`) con capturas nuevas.
+
 ## 1.0.1 — 2026-11-24 — Revisión de seguridad
 
 Versión de correcciones: tres rondas de revisión de seguridad y funcionamiento. No cambia el uso de la

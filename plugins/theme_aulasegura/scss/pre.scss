@@ -24,6 +24,9 @@ $mds-color-blue-700: if($as-principal-oscuro, mix(#ffffff, $primary, 26%), mix(#
 $mds-color-blue-800: mix(#000000, $primary, 40%);
 $mds-color-blue-900: mix(#000000, $primary, 60%);
 
+// Avisos informativos en gris neutro, en lugar del turquesa de Moodle.
+$info: #474747;
+
 $body-bg: #ffffff;
 $body-color: #161616;
 $headings-color: #0d0d0d;

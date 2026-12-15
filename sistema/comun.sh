@@ -65,8 +65,10 @@ ui_repetir() {
 }
 
 ui_rellenar() {
-    local texto="$1" ancho="$2"
-    printf '%s%s' "$texto" "$(ui_repetir $(( ancho - ${#texto} )) ' ')"
+    local texto="$1" ancho="$2" largo
+    # Cuenta caracteres y no bytes aunque el terminal use la configuración regional C.
+    largo="$(printf '%s' "$texto" | LC_ALL=C.UTF-8 wc -m 2>/dev/null)" || largo="${#texto}"
+    printf '%s%s' "$texto" "$(ui_repetir $(( ancho - largo )) ' ')"
 }
 
 ui_cabecera() {
