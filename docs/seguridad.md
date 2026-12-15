@@ -77,8 +77,8 @@ La columna «Organización» indica lo que corresponde decidir o aportar fuera d
 | Revisión de código | Revisión manual de cada punto de entrada según OWASP ASVS 4.0.3 nivel 2 y la política de seguridad de Moodle: permisos, `sesskey`, parámetros, escape de salida, SQL parametrizado, ficheros subidos e importación de paquetes |
 | Estándar de código | `phpcs --standard=moodle` (moodle-cs) sin errores; cabecera GPL y documentación en todos los ficheros PHP |
 | Pruebas | PHPUnit en `plugins/local_aulasegura/tests` (sello y manipulación de certificados, códigos, audiencias, importador con zip slip y tipos no permitidos, saneado del HTML, privacidad y permisos del rol gestor); `pruebas/sistema/probar.sh` para el instalador; `aulasegura prueba` de extremo a extremo |
-| Análisis estático | ShellCheck en los scripts; `php -l`; búsqueda de secretos en el repositorio; auditoría de dependencias con `composer audit` |
-| Integración continua | `.github/workflows/calidad.yml` ejecuta en cada cambio las comprobaciones que no necesitan una instalación |
+| Análisis estático | ShellCheck en los scripts; `php -l`; Semgrep con las reglas públicas de PHP, bash y secretos (los resultados son falsos positivos revisados: `md5`/`sha1` usados como identificadores, no como cifrado); gitleaks sobre todo el historial; auditoría de las dependencias de Moodle con `composer audit` |
+| Integración continua | `.github/workflows/calidad.yml` ejecuta en cada cambio la sintaxis de bash y PHP, ShellCheck, las pruebas del instalador, moodle-cs y gitleaks. PHPUnit y `aulasegura prueba` necesitan una instalación de Moodle y se ejecutan en preproducción |
 | Dependencias | Moodle y los plugins de Microsoft fijados a commits verificados; clave del repositorio de PostgreSQL comprobada por huella; paquetes de idioma con suma de comprobación y descomprimidos sin privilegios |
 
 ## 8. Comprobación automática
