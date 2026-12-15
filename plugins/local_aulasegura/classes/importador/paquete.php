@@ -374,6 +374,9 @@ class paquete {
         if (preg_match_all('/^:::(?:video|audio)\s+(\S+)/mu', $markdown, $m)) {
             $refs = array_merge($refs, $m[1]);
         }
+        if (preg_match_all('/\b(?:src|href)="(media\/[^"]+)"/u', $markdown, $m)) {
+            $refs = array_merge($refs, array_map('html_entity_decode', $m[1]));
+        }
         foreach ($refs as $ref) {
             if (preg_match('#^https?://#i', $ref)) {
                 continue;
@@ -424,7 +427,7 @@ class paquete {
         if (isset($leccion['markdown'])) {
             $md = $leccion['markdown'];
             return [
-                'imagenes' => preg_match_all('/!\[[^\]]*\]\(/u', $md),
+                'imagenes' => preg_match_all('/!\[[^\]]*\]\(/u', $md) + preg_match_all('/<img\b/i', $md),
                 'videos' => preg_match_all('/^:::video\s+/mu', $md),
                 'audios' => preg_match_all('/^:::audio\s+/mu', $md),
             ];

@@ -37,6 +37,8 @@ foreach (curso::todos(false) as $cfg) {
             $acciones[] = html_writer::link($url, get_string('paquete', 'local_aulasegura'), ['title' => $f->get_filename()]);
             break;
         }
+        $acciones[] = html_writer::link(new moodle_url('/local/aulasegura/admin/exportar.php', ['id' => $cfg->courseid,
+            'sesskey' => sesskey()]), get_string('crear_descargarpaquete', 'local_aulasegura'));
     }
     $nombre = format_string($cfg->fullname);
     if (empty($cfg->activo)) {
