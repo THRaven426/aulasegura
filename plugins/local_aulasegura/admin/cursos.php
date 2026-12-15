@@ -26,6 +26,8 @@ foreach (curso::todos(false) as $cfg) {
     if ($puedegestionar) {
         $acciones[] = html_writer::link(new moodle_url('/local/aulasegura/admin/curso.php', ['courseid' => $cfg->courseid]),
             get_string('configurar', 'local_aulasegura'));
+    }
+    if (has_capability('moodle/course:update', context_course::instance($cfg->courseid))) {
         $acciones[] = html_writer::link(new moodle_url('/course/edit.php', ['id' => $cfg->courseid]),
             get_string('editarmoodle', 'local_aulasegura'));
     }
@@ -74,8 +76,10 @@ if ($puedegestionar) {
         echo html_writer::alist($lista);
     }
 }
+$categoria = core_course_category::get_default();
 echo html_writer::div(
-    ($puedegestionar ? html_writer::link(new moodle_url('/course/edit.php', ['category' => core_course_category::get_default()->id]),
+    (has_capability('moodle/course:create', $categoria->get_context())
+        ? html_writer::link(new moodle_url('/course/edit.php', ['category' => $categoria->id]),
         get_string('crearcursomanual', 'local_aulasegura'), ['class' => 'btn btn-outline-primary me-2 mr-2']) : '') .
     ($puedeimportar ? html_writer::link(new moodle_url('/local/aulasegura/admin/importar.php'),
         get_string('importar', 'local_aulasegura'), ['class' => 'btn btn-primary']) : ''), 'mt-3');

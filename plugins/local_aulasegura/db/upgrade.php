@@ -27,5 +27,12 @@ function xmldb_local_aulasegura_upgrade($oldversion) {
         upgrade_plugin_savepoint(true, 2026112500, 'local', 'aulasegura');
     }
 
+    if ($oldversion < 2026121600) {
+        if ($DB->record_exists('role', ['shortname' => \local_aulasegura\rol::GESTOR])) {
+            \local_aulasegura\rol::configurar_gestor();
+        }
+        upgrade_plugin_savepoint(true, 2026121600, 'local', 'aulasegura');
+    }
+
     return true;
 }

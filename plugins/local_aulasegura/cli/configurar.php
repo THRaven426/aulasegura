@@ -259,37 +259,7 @@ foreach (['puesto' => $multi('campo_puesto'), 'responsable_email' => $multi('cam
 }
 
 $paso('Rol «Gestor de formación»');
-$rol = $DB->get_record('role', ['shortname' => 'gestorformacion']);
-if (!$rol) {
-    $rolid = create_role($multi('rol_gestor'), 'gestorformacion', $multi('rol_gestor_desc'), 'editingteacher');
-} else {
-    $rolid = $rol->id;
-    $DB->update_record('role', (object) ['id' => $rolid, 'archetype' => 'editingteacher', 'name' => $multi('rol_gestor'),
-        'description' => $multi('rol_gestor_desc')]);
-}
-set_role_contextlevels($rolid, [CONTEXT_SYSTEM]);
-$DB->delete_records('role_capabilities', ['roleid' => $rolid]);
-foreach (get_default_capabilities('editingteacher') as $cap => $permiso) {
-    assign_capability($cap, $permiso, $rolid, $sistema->id, true);
-}
-foreach (['role_allow_assign' => 'roleid', 'role_allow_override' => 'roleid', 'role_allow_switch' => 'roleid'] as $tabla => $campo) {
-    $DB->delete_records($tabla, [$campo => $rolid]);
-}
-foreach (['local/aulasegura:ver', 'local/aulasegura:gestionar', 'local/aulasegura:importar', 'moodle/course:create',
-        'moodle/category:viewcourselist', 'moodle/course:viewhiddencourses', 'moodle/site:viewparticipants',
-        'moodle/user:viewdetails'] as $cap) {
-    assign_capability($cap, CAP_ALLOW, $rolid, $sistema->id, true);
-}
-foreach (['moodle/site:config', 'moodle/site:configview', 'moodle/role:manage', 'moodle/role:assign', 'moodle/role:override',
-        'moodle/role:safeoverride', 'moodle/role:switchroles', 'moodle/user:create', 'moodle/user:update', 'moodle/user:delete',
-        'moodle/user:editprofile', 'moodle/user:loginas', 'moodle/site:uploadusers', 'moodle/cohort:manage',
-        'moodle/course:delete', 'moodle/restore:restorecourse', 'moodle/restore:restoreactivity', 'moodle/restore:restoresection',
-        'moodle/restore:uploadfile', 'moodle/course:changecategory'] as $cap) {
-    if (get_capability_info($cap)) {
-        assign_capability($cap, CAP_PROHIBIT, $rolid, $sistema->id, true);
-    }
-}
-$sistema->mark_dirty();
+\local_aulasegura\rol::configurar_gestor($multi('rol_gestor'), $multi('rol_gestor_desc'));
 
 $paso('MFA');
 set_config('enabled', 1, 'tool_mfa');
