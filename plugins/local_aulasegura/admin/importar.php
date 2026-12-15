@@ -163,9 +163,10 @@ if ($accion === 'confirmar') {
             foreach (['accion' => 'confirmar', 'borrador' => $borrador, 'modo' => $datos->modo, 'sesskey' => sesskey()] as $k => $v) {
                 $boton .= html_writer::empty_tag('input', ['type' => 'hidden', 'name' => $k, 'value' => $v]);
             }
-            $boton .= html_writer::tag('button', get_string('importarconfirmar', 'local_aulasegura', get_string('modo_' . $datos->modo,
-                'local_aulasegura')), ['type' => 'submit', 'class' => 'btn btn-primary']);
+            $boton .= html_writer::tag('button', get_string('importarconfirmar', 'local_aulasegura'), ['type' => 'submit', 'class' => 'btn btn-primary']);
             $boton .= html_writer::end_tag('form');
+            echo html_writer::tag('p', get_string('modoimportacion', 'local_aulasegura') . ': '
+                . get_string('modo_' . $datos->modo, 'local_aulasegura'), ['class' => 'text-muted mb-2']);
             echo html_writer::div($boton . ' ' . html_writer::link($PAGE->url, get_string('cancel'), ['class' => 'btn btn-secondary']),
                 'd-flex gap-2 mb-4');
             echo $OUTPUT->footer();

@@ -165,7 +165,7 @@ $string['ilimitados'] = 'ilimitados';
 $string['importado'] = 'Curso importado correctamente: <a href="{$a}">{$a}</a>';
 $string['importar'] = 'Importar curso';
 $string['importar_ayuda'] = 'Sube un paquete .zip con <code>curso.md</code>, sus traducciones opcionales (<code>curso.en.md</code>…) y la carpeta <code>media/</code> con imágenes, vídeos o audio. Primero verás una vista previa con las lecciones, los idiomas, las preguntas y cualquier error; el curso sólo se crea cuando pulses «Importar». Si es la primera vez, descarga la plantilla y edítala, o usa el asistente «Crear curso».';
-$string['importarconfirmar'] = 'Importar ({$a})';
+$string['importarconfirmar'] = 'Importar ahora';
 $string['importarotro'] = 'Importar otro curso';
 $string['inscribirme'] = 'Inscribirme';
 $string['matriculacionobligatoria'] = 'Aula Segura (obligatoria)';
