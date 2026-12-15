@@ -81,6 +81,7 @@ orden_estado() {
 
 orden_configurar() {
     conf_cargar
+    fqdn_local_asegurar "$FQDN"
     plantillas_aplicar
     servicio reload nginx || true
     servicio reload "php$AS_PHPV-fpm" || servicio restart "php$AS_PHPV-fpm" || true
