@@ -20,6 +20,8 @@ class auditoria {
 
     protected static $abierto = false;
 
+    protected static $socket = null;
+
     public static function registrar(\core\event\base $evento): void {
         try {
             if (!get_config('local_aulasegura', 'auditoria_syslog')) {
@@ -52,15 +54,25 @@ class auditoria {
                     $registro['otros'] = $otros;
                 }
             }
+            $linea = json_encode($registro, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+            if (self::$socket === null) {
+                self::$socket = @filetype('/dev/log') === 'socket';
+            }
+            if (!self::$socket) {
+                error_log('aulasegura auditoria (sin /dev/log): ' . $linea);
+                return;
+            }
             if (!self::$abierto) {
                 openlog('aulasegura', LOG_PID | LOG_NDELAY, LOG_LOCAL5);
                 self::$abierto = true;
             }
             $prioridad = $nombre === '\core\event\user_login_failed' || $nombre === '\tool_mfa\event\user_failed_mfa'
                 ? LOG_WARNING : LOG_INFO;
-            syslog($prioridad, json_encode($registro, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
+            if (!syslog($prioridad, $linea)) {
+                error_log('aulasegura auditoria (syslog falló): ' . $linea);
+            }
         } catch (\Throwable $e) {
-            debugging('local_aulasegura auditoria: ' . $e->getMessage(), DEBUG_DEVELOPER);
+            error_log('local_aulasegura auditoria: ' . $e->getMessage());
         }
     }
 }

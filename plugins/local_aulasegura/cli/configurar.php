@@ -271,6 +271,7 @@ set_config('audiencia_auth', $v('AUDIENCIA_AUTH', 'oidc'), 'local_aulasegura');
 set_config('aviso_dias', (int) $v('AVISO_DIAS', '30'), 'local_aulasegura');
 set_config('verificacion_publica', $si('VERIFICACION_PUBLICA') ? 1 : 0, 'local_aulasegura');
 set_config('auditoria_syslog', $si('AUDITORIA_SYSLOG') ? 1 : 0, 'local_aulasegura');
+set_config('syslog_remoto', $v('SYSLOG_REMOTO') !== '' ? 1 : 0, 'local_aulasegura');
 \local_aulasegura\certificado::secreto();
 unset_config('secreto', 'local_aulasegura');
 
