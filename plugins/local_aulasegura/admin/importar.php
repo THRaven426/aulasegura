@@ -1,7 +1,6 @@
 <?php
 
 require_once(__DIR__ . '/../../../config.php');
-require_once($CFG->libdir . '/formslib.php');
 
 use local_aulasegura\importador\constructor;
 use local_aulasegura\importador\paquete;
@@ -15,21 +14,7 @@ raise_memory_limit(MEMORY_EXTRA);
 
 const MODOS = [constructor::CREAR, constructor::NUEVA_VERSION, constructor::REEMPLAZAR];
 
-$form = new class($PAGE->url) extends moodleform {
-    protected function definition() {
-        $mform = $this->_form;
-        $mform->addElement('filepicker', 'paquete', get_string('paquetezip', 'local_aulasegura'), null,
-            ['accepted_types' => ['.zip'], 'maxbytes' => 0]);
-        $mform->addRule('paquete', null, 'required', null, 'client');
-        $mform->addElement('select', 'modo', get_string('modoimportacion', 'local_aulasegura'), [
-            constructor::CREAR => get_string('modo_crear', 'local_aulasegura'),
-            constructor::NUEVA_VERSION => get_string('modo_nueva_version', 'local_aulasegura'),
-            constructor::REEMPLAZAR => get_string('modo_reemplazar', 'local_aulasegura'),
-        ]);
-        $mform->addHelpButton('modo', 'modoimportacion', 'local_aulasegura');
-        $this->add_action_buttons(false, get_string('vistaprevia', 'local_aulasegura'));
-    }
-};
+$form = new \local_aulasegura\form\importar($PAGE->url);
 
 $zipborrador = function(int $borrador): ?stored_file {
     global $USER;
@@ -53,6 +38,9 @@ $vistaprevia = function(paquete $p): string {
     global $OUTPUT;
     $r = $p->resumen();
     $html = '';
+    foreach ($p->errores as $e) {
+        $html .= $OUTPUT->notification($e, 'error', false);
+    }
     $titulos = $p->variantes(fn($x) => $x->meta('titulo', ''));
     $cabecera = html_writer::tag('h4', s($r['titulo'] ?: '-'), ['class' => 'card-title mb-1']);
     foreach ($titulos as $idioma => $titulo) {
@@ -64,9 +52,8 @@ $vistaprevia = function(paquete $p): string {
         get_string('codigo', 'local_aulasegura') => html_writer::tag('code', s($r['codigo'])) . ' v' . (int) $r['version'],
         get_string('res_idiomas', 'local_aulasegura') => implode(' ', array_map(fn($l) => html_writer::span(s($l),
             'badge text-bg-primary'), $p->idiomas())),
-        get_string('res_duracion', 'local_aulasegura') => get_string('minutos', 'local_aulasegura', $r['duracion'])
-            . html_writer::span(' (' . get_string('res_estimado', 'local_aulasegura') . ': '
-            . get_string('minutos', 'local_aulasegura', $r['estimado']) . ')', 'text-muted'),
+        get_string('res_duracion', 'local_aulasegura') => (int) $r['duracion']
+            . html_writer::span(' · ' . get_string('res_estimado', 'local_aulasegura') . ': ' . (int) $r['estimado'], 'text-muted'),
         get_string('res_lecciones', 'local_aulasegura') => (int) $r['lecciones'],
         get_string('res_preguntas', 'local_aulasegura') => (int) $r['preguntas'] . ((int) $p->meta('preguntas', 0) > 0
             ? ' ' . html_writer::span('(' . get_string('vp_porintento', 'local_aulasegura', (int) $p->meta('preguntas')) . ')',
@@ -100,9 +87,6 @@ $vistaprevia = function(paquete $p): string {
             $tabla->data[] = [$k + 1, $titulo, $m['imagenes'] ?: '-', $m['videos'] ?: '-', $m['audios'] ?: '-'];
         }
         $html .= $OUTPUT->heading(get_string('res_lecciones', 'local_aulasegura'), 4) . html_writer::table($tabla);
-    }
-    foreach ($p->errores as $e) {
-        $html .= $OUTPUT->notification($e, 'error', false);
     }
     foreach ($p->avisos as $a) {
         $html .= $OUTPUT->notification($a, 'warning', false);
@@ -187,6 +171,8 @@ if ($accion === 'confirmar') {
             echo $OUTPUT->footer();
             exit;
         }
+    } else {
+        echo $OUTPUT->notification(get_string('imp_zipinvalido', 'local_aulasegura'), 'error', false);
     }
 }
 echo $ayuda();
