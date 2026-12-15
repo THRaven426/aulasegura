@@ -14,17 +14,42 @@
 // You should have received a copy of the GNU General Public License
 // along with Moodle.  If not, see <https://www.gnu.org/licenses/>.
 
+/**
+ * Progreso del usuario en los cursos obligatorios.
+ *
+ * @package    local_aulasegura
+ * @copyright  2026 Aula Segura
+ * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
+ */
+
 namespace local_aulasegura;
 
-defined('MOODLE_INTERNAL') || die();
-
+/**
+ * Progreso en los cursos.
+ *
+ * @package    local_aulasegura
+ * @copyright  2026 Aula Segura
+ * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
+ */
 class progreso {
+    /** @var string Estado: pendiente. */
     const PENDIENTE = 'pendiente';
+    /** @var string Estado: en curso. */
     const ENCURSO = 'encurso';
+    /** @var string Estado: completado. */
     const COMPLETADO = 'completado';
+    /** @var string Estado: caducado. */
     const CADUCADO = 'caducado';
+    /** @var string Estado: revocado. */
     const REVOCADO = 'revocado';
 
+    /**
+     * Fecha del último reinicio del curso.
+     *
+     * @param int $userid
+     * @param string $codigo
+     * @return int
+     */
     public static function reinicio(int $userid, string $codigo): int {
         global $DB;
         return (int) $DB->get_field(
@@ -34,6 +59,14 @@ class progreso {
         );
     }
 
+    /**
+     * Indica si el certificado es posterior al reinicio.
+     *
+     * @param \stdClass $cert
+     * @param int $userid
+     * @param string $codigo
+     * @return bool
+     */
     public static function emitido_tras_reinicio(\stdClass $cert, int $userid, string $codigo): bool {
         global $DB;
         $corte = $DB->get_field(
@@ -47,6 +80,13 @@ class progreso {
         return (int) $cert->fechaemision > self::reinicio($userid, $codigo);
     }
 
+    /**
+     * Actividades completadas y totales.
+     *
+     * @param int $userid
+     * @param int $courseid
+     * @return array
+     */
     public static function actividades_completas(int $userid, int $courseid): array {
         global $CFG;
         require_once($CFG->libdir . '/completionlib.php');
@@ -67,6 +107,12 @@ class progreso {
         return [$hechas, $total];
     }
 
+    /**
+     * Porcentaje de avance por curso.
+     *
+     * @param array $courseids
+     * @return array
+     */
     public static function porcentajes(array $courseids): array {
         global $DB, $CFG;
         require_once($CFG->libdir . '/completionlib.php');
@@ -96,6 +142,13 @@ class progreso {
         return $resultado;
     }
 
+    /**
+     * Estado del usuario en el curso.
+     *
+     * @param int $userid
+     * @param \stdClass $cfg
+     * @return array
+     */
     public static function estado(int $userid, \stdClass $cfg): array {
         $cert = certificado::ultimo($userid, $cfg->codigo);
         $tras = $cert && self::emitido_tras_reinicio($cert, $userid, $cfg->codigo);
@@ -121,6 +174,11 @@ class progreso {
         return ['estado' => $hechas > 0 ? self::ENCURSO : self::PENDIENTE, 'cert' => $cert, 'porcentaje' => $porcentaje];
     }
 
+    /**
+     * Emite los certificados pendientes.
+     *
+     * @return int
+     */
     public static function pendientes_de_emitir(): int {
         global $DB;
         $sql = "SELECT cc.userid, cc.course
@@ -145,6 +203,12 @@ class progreso {
         return $n;
     }
 
+    /**
+     * Marca el curso como completado si procede.
+     *
+     * @param int $userid
+     * @param int $courseid
+     */
     public static function comprobar_finalizacion(int $userid, int $courseid): void {
         global $CFG, $DB;
         require_once($CFG->libdir . '/completionlib.php');
@@ -172,6 +236,13 @@ class progreso {
         }
     }
 
+    /**
+     * Indica si el usuario puede repetir el curso.
+     *
+     * @param int $userid
+     * @param \stdClass $cfg
+     * @return bool
+     */
     public static function puede_repetir(int $userid, \stdClass $cfg): bool {
         if (empty($cfg->repetible) || empty($cfg->activo)) {
             return false;
@@ -180,6 +251,12 @@ class progreso {
         return in_array($estado['estado'], [self::COMPLETADO, self::CADUCADO], true);
     }
 
+    /**
+     * Reinicia el progreso del usuario.
+     *
+     * @param int $userid
+     * @param int $courseid
+     */
     public static function reiniciar(int $userid, int $courseid): void {
         global $DB, $CFG;
         require_once($CFG->dirroot . '/mod/quiz/locallib.php');

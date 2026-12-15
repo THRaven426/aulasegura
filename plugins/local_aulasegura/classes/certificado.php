@@ -14,17 +14,40 @@
 // You should have received a copy of the GNU General Public License
 // along with Moodle.  If not, see <https://www.gnu.org/licenses/>.
 
+/**
+ * Emisión, sellado, verificación y revocación de certificados.
+ *
+ * @package    local_aulasegura
+ * @copyright  2026 Aula Segura
+ * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
+ */
+
 namespace local_aulasegura;
 
-defined('MOODLE_INTERNAL') || die();
-
+/**
+ * Certificados de formación sellados con HMAC.
+ *
+ * @package    local_aulasegura
+ * @copyright  2026 Aula Segura
+ * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
+ */
 class certificado {
+    /** @var string Tabla de certificados. */
     const TABLA = 'local_aulasegura_cert';
+    /** @var string Estado: válido. */
     const VALIDO = 'valido';
+    /** @var string Estado: caducado. */
     const CADUCADO = 'caducado';
+    /** @var string Estado: revocado. */
     const REVOCADO = 'revocado';
+    /** @var string Estado: sustituido por uno posterior. */
     const SUSTITUIDO = 'sustituido';
 
+    /**
+     * Genera un código de verificación único.
+     *
+     * @return string
+     */
     public static function generar_codigo(): string {
         global $DB;
         $alfabeto = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -39,11 +62,19 @@ class certificado {
         return $codigo;
     }
 
+    /** @var int Versión actual del sello. */
     const FIRMA_VERSION = 2;
+    /** @var string Fichero de la clave de sellado por defecto. */
     const FICHERO_CLAVE = '/etc/aulasegura/sello.key';
 
+    /** @var string Directorio donde debe estar la clave de sellado. */
     const DIRECTORIO_CLAVE = '/etc/aulasegura/';
 
+    /**
+     * Ruta de la clave de sellado (sólo desde config.php y bajo /etc/aulasegura).
+     *
+     * @return string
+     */
     public static function fichero_clave(): string {
         global $CFG;
         $ruta = (string) ($CFG->config_php_settings['local_aulasegura_sello'] ?? '');
@@ -55,18 +86,25 @@ class certificado {
             $ruta = $real;
         }
         if (!str_starts_with($ruta, self::DIRECTORIO_CLAVE) || preg_match('#/\.\.?(/|$)#', $ruta)) {
+            // phpcs:ignore moodle.PHP.ForbiddenFunctions.FoundWithAlternative -- Debe quedar en el registro del servidor.
             error_log('local_aulasegura: $CFG->local_aulasegura_sello debe estar en ' . self::DIRECTORIO_CLAVE . ': ' . $ruta);
             return '';
         }
         return $ruta;
     }
 
+    /**
+     * Clave de sellado.
+     *
+     * @return string
+     */
     public static function secreto(): string {
         static $secreto = null;
         if ($secreto === null) {
             $ruta = self::fichero_clave();
             $leido = $ruta !== '' && is_readable($ruta) ? trim((string) file_get_contents($ruta)) : '';
             if (!preg_match('/^[0-9a-f]{64,}$/', $leido)) {
+                // phpcs:ignore moodle.PHP.ForbiddenFunctions.FoundWithAlternative -- Debe quedar en el registro del servidor.
                 error_log('local_aulasegura: falta la clave de sellado de certificados o no es válida: ' . $ruta);
                 throw new \moodle_exception('sinclavesello', 'local_aulasegura');
             }
@@ -75,6 +113,12 @@ class certificado {
         return $secreto;
     }
 
+    /**
+     * Sello HMAC de los datos del certificado.
+     *
+     * @param \stdClass $c
+     * @return string
+     */
     public static function firma(\stdClass $c): string {
         $campos = [
             'codigo' => (string) $c->codigo,
@@ -103,6 +147,12 @@ class certificado {
         );
     }
 
+    /**
+     * Indica si el sello del certificado es correcto.
+     *
+     * @param \stdClass $c
+     * @return bool
+     */
     public static function integro(\stdClass $c): bool {
         if ((int) ($c->firmaversion ?? 1) !== self::FIRMA_VERSION) {
             return false;
@@ -110,12 +160,24 @@ class certificado {
         return hash_equals(self::firma($c), (string) $c->firma);
     }
 
+    /**
+     * Sello en el formato de la versión anterior.
+     *
+     * @param \stdClass $c
+     * @param string $secreto
+     * @return string
+     */
     public static function firma_legada(\stdClass $c, string $secreto): string {
         $campos = [$c->codigo, $c->userid, $c->cursocodigo, $c->cursoversion, $c->cursotitulo, $c->nombre,
             $c->email, $c->duracion, $c->nota, $c->fechaemision, $c->fechacaducidad];
         return hash_hmac('sha256', implode('|', $campos), $secreto);
     }
 
+    /**
+     * Vuelve a sellar un certificado con la versión actual.
+     *
+     * @param \stdClass $c
+     */
     protected static function actualizar_sellado(\stdClass $c): void {
         global $DB;
         $c->firma = self::firma($c);
@@ -123,11 +185,23 @@ class certificado {
         $DB->update_record(self::TABLA, $c);
     }
 
+    /**
+     * Certificado por identificador.
+     *
+     * @param int $id
+     * @return \stdClass|null
+     */
     public static function por_id(int $id): ?\stdClass {
         global $DB;
         return $DB->get_record(self::TABLA, ['id' => $id]) ?: null;
     }
 
+    /**
+     * Certificado por código de verificación.
+     *
+     * @param string $codigo
+     * @return \stdClass|null
+     */
     public static function por_codigo(string $codigo): ?\stdClass {
         global $DB;
         $codigo = \core_text::strtoupper(trim($codigo));
@@ -137,6 +211,13 @@ class certificado {
         return $DB->get_record(self::TABLA, ['codigo' => $codigo]) ?: null;
     }
 
+    /**
+     * Último certificado del usuario en el curso.
+     *
+     * @param int $userid
+     * @param string $cursocodigo
+     * @return \stdClass|null
+     */
     public static function ultimo(int $userid, string $cursocodigo): ?\stdClass {
         global $DB;
         $r = $DB->get_records(
@@ -150,6 +231,13 @@ class certificado {
         return $r ? reset($r) : null;
     }
 
+    /**
+     * Certificado válido del usuario en el curso.
+     *
+     * @param int $userid
+     * @param string $cursocodigo
+     * @return \stdClass|null
+     */
     public static function vigente(int $userid, string $cursocodigo): ?\stdClass {
         global $DB;
         $r = $DB->get_records(
@@ -163,11 +251,24 @@ class certificado {
         return $r ? reset($r) : null;
     }
 
+    /**
+     * Certificados del usuario.
+     *
+     * @param int $userid
+     * @return array
+     */
     public static function del_usuario(int $userid): array {
         global $DB;
         return $DB->get_records(self::TABLA, ['userid' => $userid], 'fechaemision DESC, id DESC');
     }
 
+    /**
+     * Calificación del usuario en el curso.
+     *
+     * @param int $userid
+     * @param int $courseid
+     * @return float|null
+     */
     public static function nota(int $userid, int $courseid): ?float {
         global $DB, $CFG;
         require_once($CFG->dirroot . '/mod/quiz/lib.php');
@@ -186,6 +287,13 @@ class certificado {
         return $notas ? array_sum($notas) / count($notas) : null;
     }
 
+    /**
+     * Emite el certificado si el usuario ha superado el curso.
+     *
+     * @param int $userid
+     * @param int $courseid
+     * @return \stdClass|null
+     */
     public static function emitir(int $userid, int $courseid): ?\stdClass {
         $cfg = curso::por_curso($courseid);
         if (!$cfg || empty($cfg->activo)) {
@@ -203,6 +311,14 @@ class certificado {
         }
     }
 
+    /**
+     * Emite el certificado (el llamante tiene el cerrojo).
+     *
+     * @param int $userid
+     * @param int $courseid
+     * @param \stdClass $cfg
+     * @return \stdClass|null
+     */
     protected static function emitir_sin_cerrojo(int $userid, int $courseid, \stdClass $cfg): ?\stdClass {
         global $DB, $CFG;
         require_once($CFG->dirroot . '/user/profile/lib.php');
@@ -266,6 +382,12 @@ class certificado {
         return $c;
     }
 
+    /**
+     * Avisa al usuario de la emisión del certificado.
+     *
+     * @param \stdClass $c
+     * @param \stdClass $cfg
+     */
     protected static function avisar_emision(\stdClass $c, \stdClass $cfg): void {
         $usuario = \core_user::get_user($c->userid);
         if (!$usuario) {
@@ -274,6 +396,13 @@ class certificado {
         i18n::en_idioma((string) $usuario->lang, fn() => self::enviar_emision($c, $cfg, $usuario));
     }
 
+    /**
+     * Envía el mensaje de emisión al usuario.
+     *
+     * @param \stdClass $c
+     * @param \stdClass $cfg
+     * @param \stdClass $usuario
+     */
     protected static function enviar_emision(\stdClass $c, \stdClass $cfg, \stdClass $usuario): void {
         $url = new \moodle_url('/local/aulasegura/index.php');
         $datos = (object) ['curso' => $c->cursotitulo, 'codigo' => $c->codigo, 'url' => $url->out(false)];
@@ -299,6 +428,12 @@ class certificado {
         }
     }
 
+    /**
+     * Revoca un certificado.
+     *
+     * @param int $id
+     * @param string $motivo
+     */
     public static function revocar(int $id, string $motivo): void {
         global $DB, $USER;
         $c = self::por_id($id);
@@ -319,6 +454,11 @@ class certificado {
         ])->trigger();
     }
 
+    /**
+     * Marca como caducados los certificados vencidos.
+     *
+     * @return int
+     */
     public static function caducar_vencidos(): int {
         global $DB;
         $ahora = time();
@@ -349,6 +489,12 @@ class certificado {
         return count($vencidos);
     }
 
+    /**
+     * Avisa de una caducidad próxima o producida.
+     *
+     * @param \stdClass $c
+     * @param bool $caducado
+     */
     protected static function avisar_caducidad(\stdClass $c, bool $caducado): void {
         $usuario = \core_user::get_user($c->userid);
         if (!$usuario || $usuario->deleted || $usuario->suspended) {
@@ -357,6 +503,13 @@ class certificado {
         i18n::en_idioma((string) $usuario->lang, fn() => self::enviar_caducidad($c, $caducado, $usuario));
     }
 
+    /**
+     * Envía el mensaje de caducidad al usuario.
+     *
+     * @param \stdClass $c
+     * @param bool $caducado
+     * @param \stdClass $usuario
+     */
     protected static function enviar_caducidad(\stdClass $c, bool $caducado, \stdClass $usuario): void {
         $url = new \moodle_url('/local/aulasegura/index.php');
         $datos = (object) ['curso' => $c->cursotitulo, 'fecha' => marca::fecha((int) $c->fechacaducidad),
@@ -381,14 +534,32 @@ class certificado {
         }
     }
 
+    /**
+     * URL pública de verificación.
+     *
+     * @param string $codigo
+     * @return \moodle_url
+     */
     public static function url_verificacion(string $codigo): \moodle_url {
         return new \moodle_url('/local/aulasegura/verificar.php', ['codigo' => $codigo]);
     }
 
+    /**
+     * Nombre del fichero PDF.
+     *
+     * @param \stdClass $c
+     * @return string
+     */
     public static function nombre_fichero(\stdClass $c): string {
         return clean_filename('certificado-' . $c->cursocodigo . '-' . $c->codigo . '.pdf');
     }
 
+    /**
+     * Genera el PDF del certificado.
+     *
+     * @param \stdClass $c
+     * @return string
+     */
     public static function pdf(\stdClass $c): string {
         global $CFG;
         require_once($CFG->libdir . '/pdflib.php');

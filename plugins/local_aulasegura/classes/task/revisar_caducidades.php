@@ -14,15 +14,36 @@
 // You should have received a copy of the GNU General Public License
 // along with Moodle.  If not, see <https://www.gnu.org/licenses/>.
 
+/**
+ * Tarea programada: revisión de caducidades.
+ *
+ * @package    local_aulasegura
+ * @copyright  2026 Aula Segura
+ * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
+ */
+
 namespace local_aulasegura\task;
 
-defined('MOODLE_INTERNAL') || die();
-
+/**
+ * Tarea de revisión de caducidades.
+ *
+ * @package    local_aulasegura
+ * @copyright  2026 Aula Segura
+ * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
+ */
 class revisar_caducidades extends \core\task\scheduled_task {
+    /**
+     * Nombre localizado.
+     *
+     * @return string
+     */
     public function get_name() {
         return get_string('tarea_caducidades', 'local_aulasegura');
     }
 
+    /**
+     * Ejecuta la tarea.
+     */
     public function execute() {
         $n = \local_aulasegura\certificado::caducar_vencidos();
         mtrace('Aula Segura: certificados caducados ' . $n);

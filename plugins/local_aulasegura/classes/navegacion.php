@@ -14,11 +14,29 @@
 // You should have received a copy of the GNU General Public License
 // along with Moodle.  If not, see <https://www.gnu.org/licenses/>.
 
+/**
+ * Enlaces de la navegación principal.
+ *
+ * @package    local_aulasegura
+ * @copyright  2026 Aula Segura
+ * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
+ */
+
 namespace local_aulasegura;
 
-defined('MOODLE_INTERNAL') || die();
-
+/**
+ * Navegación principal.
+ *
+ * @package    local_aulasegura
+ * @copyright  2026 Aula Segura
+ * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
+ */
 class navegacion {
+    /**
+     * Añade Mi formación y el panel a la navegación principal.
+     *
+     * @param \core\hook\navigation\primary_extend $hook
+     */
     public static function principal(\core\hook\navigation\primary_extend $hook): void {
         if (!isloggedin() || isguestuser()) {
             return;

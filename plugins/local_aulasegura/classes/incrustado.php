@@ -14,11 +14,29 @@
 // You should have received a copy of the GNU General Public License
 // along with Moodle.  If not, see <https://www.gnu.org/licenses/>.
 
+/**
+ * Incrustación en el navegador de vídeos de SharePoint y Stream.
+ *
+ * @package    local_aulasegura
+ * @copyright  2026 Aula Segura
+ * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
+ */
+
 namespace local_aulasegura;
 
-defined('MOODLE_INTERNAL') || die();
-
+/**
+ * Incrustación de vídeos de SharePoint y Stream.
+ *
+ * @package    local_aulasegura
+ * @copyright  2026 Aula Segura
+ * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
+ */
 class incrustado {
+    /**
+     * Añade el script que crea los reproductores.
+     *
+     * @param \core\hook\output\before_footer_html_generation $hook
+     */
     public static function pie(\core\hook\output\before_footer_html_generation $hook): void {
         global $PAGE;
         if (

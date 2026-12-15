@@ -14,6 +14,14 @@
 // You should have received a copy of the GNU General Public License
 // along with Moodle.  If not, see <https://www.gnu.org/licenses/>.
 
+/**
+ * Formulario de apariencia del sitio.
+ *
+ * @package    theme_aulasegura
+ * @copyright  2026 Aula Segura
+ * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
+ */
+
 namespace theme_aulasegura\form;
 
 defined('MOODLE_INTERNAL') || die();
@@ -21,12 +29,27 @@ defined('MOODLE_INTERNAL') || die();
 require_once($CFG->libdir . '/formslib.php');
 require_once($CFG->dirroot . '/theme/aulasegura/lib.php');
 
+/**
+ * Formulario de apariencia.
+ *
+ * @package    theme_aulasegura
+ * @copyright  2026 Aula Segura
+ * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
+ */
 class apariencia extends \moodleform {
+    /**
+     * Opciones de los gestores de imagen.
+     *
+     * @return array
+     */
     public static function opciones_imagen(): array {
         return ['subdirs' => 0, 'maxfiles' => 1, 'maxbytes' => THEME_AULASEGURA_MAX_IMAGEN,
             'accepted_types' => THEME_AULASEGURA_TIPOS_IMAGEN];
     }
 
+    /**
+     * Define los elementos del formulario.
+     */
     protected function definition() {
         $mform = $this->_form;
         $c = 'theme_aulasegura';
@@ -88,6 +111,13 @@ class apariencia extends \moodleform {
         $this->add_action_buttons(false);
     }
 
+    /**
+     * Valida los datos enviados.
+     *
+     * @param array $datos
+     * @param array $ficheros
+     * @return array
+     */
     public function validation($datos, $ficheros) {
         $errores = parent::validation($datos, $ficheros);
         if (theme_aulasegura_color($datos['colorprincipal'] ?? '') === '') {

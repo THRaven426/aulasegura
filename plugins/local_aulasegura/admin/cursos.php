@@ -14,11 +14,20 @@
 // You should have received a copy of the GNU General Public License
 // along with Moodle.  If not, see <https://www.gnu.org/licenses/>.
 
+/**
+ * Panel de formación: listado de cursos configurados.
+ *
+ * @package    local_aulasegura
+ * @copyright  2026 Aula Segura
+ * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
+ */
+
 require_once(__DIR__ . '/../../../config.php');
 
 use local_aulasegura\curso;
 use local_aulasegura\vista;
 
+require_login(null, false);
 vista::pagina_admin('cursos.php', get_string('cursos', 'local_aulasegura'));
 $contexto = context_system::instance();
 $puedegestionar = has_capability('local/aulasegura:gestionar', $contexto);

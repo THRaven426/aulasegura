@@ -14,6 +14,14 @@
 // You should have received a copy of the GNU General Public License
 // along with Moodle.  If not, see <https://www.gnu.org/licenses/>.
 
+/**
+ * Formulario del asistente de creación de cursos.
+ *
+ * @package    local_aulasegura
+ * @copyright  2026 Aula Segura
+ * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
+ */
+
 namespace local_aulasegura\form;
 
 use local_aulasegura\curso;
@@ -25,11 +33,24 @@ defined('MOODLE_INTERNAL') || die();
 
 require_once($GLOBALS['CFG']->libdir . '/formslib.php');
 
+/**
+ * Asistente de creación de cursos.
+ *
+ * @package    local_aulasegura
+ * @copyright  2026 Aula Segura
+ * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
+ */
 class crear extends \moodleform {
+    /** @var int Opciones por pregunta. */
     const OPCIONES = 6;
+    /** @var int Lecciones iniciales. */
     const LECCIONES = 3;
+    /** @var int Preguntas iniciales. */
     const PREGUNTAS = 5;
 
+    /**
+     * Define los elementos del formulario.
+     */
     protected function definition() {
         global $CFG;
         $mform = $this->_form;
@@ -223,6 +244,14 @@ class crear extends \moodleform {
         $this->add_action_buttons(true, get_string('crear_guardar', 'local_aulasegura'));
     }
 
+    /**
+     * Valor de un campo, opcionalmente de una repetición.
+     *
+     * @param array $datos
+     * @param string $campo
+     * @param int|null $i
+     * @return mixed
+     */
     protected static function valor($datos, string $campo, ?int $i = null) {
         $v = $datos[$campo] ?? null;
         if ($i !== null) {
@@ -231,15 +260,33 @@ class crear extends \moodleform {
         return $v;
     }
 
+    /**
+     * HTML saneado de un editor, o vacío si no tiene contenido.
+     *
+     * @param array|null $editor
+     * @return string
+     */
     protected static function html($editor): string {
         $texto = is_array($editor) ? purify_html((string) ($editor['text'] ?? '')) : '';
         return trim(html_to_text($texto, 0, false)) === '' && !preg_match('/<(img|video|audio)\b/i', $texto) ? '' : $texto;
     }
 
+    /**
+     * Área de borrador de un editor.
+     *
+     * @param array|null $editor
+     * @return int
+     */
     protected static function borrador($editor): int {
         return is_array($editor) ? (int) ($editor['itemid'] ?? 0) : 0;
     }
 
+    /**
+     * Índices de las lecciones rellenadas.
+     *
+     * @param array $d
+     * @return array
+     */
     public static function lecciones_usadas(array $d): array {
         $usadas = [];
         foreach ((array) ($d['l_titulo'] ?? []) as $i => $titulo) {
@@ -250,6 +297,12 @@ class crear extends \moodleform {
         return $usadas;
     }
 
+    /**
+     * Índices de las preguntas rellenadas.
+     *
+     * @param array $d
+     * @return array
+     */
     public static function preguntas_usadas(array $d): array {
         $usadas = [];
         foreach ((array) ($d['p_texto'] ?? []) as $i => $texto) {
@@ -264,6 +317,13 @@ class crear extends \moodleform {
         return $usadas;
     }
 
+    /**
+     * Índices de las opciones rellenadas de una pregunta.
+     *
+     * @param array $d
+     * @param int $i
+     * @return array
+     */
     public static function opciones_usadas(array $d, int $i): array {
         $usadas = [];
         for ($j = 0; $j < self::OPCIONES; $j++) {
@@ -274,6 +334,12 @@ class crear extends \moodleform {
         return $usadas;
     }
 
+    /**
+     * Convierte los datos del formulario en un paquete.
+     *
+     * @param array $d
+     * @return paquete
+     */
     public static function paquete(array $d): paquete {
         $p = new paquete();
         $audiencia = (string) ($d['audiencia'] ?? 'todos');
@@ -335,6 +401,13 @@ class crear extends \moodleform {
         return $p;
     }
 
+    /**
+     * Valida los datos enviados.
+     *
+     * @param array $data
+     * @param array $files
+     * @return array
+     */
     public function validation($data, $files) {
         global $USER;
         $e = parent::validation($data, $files);
@@ -441,6 +514,14 @@ class crear extends \moodleform {
         return $e;
     }
 
+    /**
+     * Copia los ficheros de un borrador a otro y ajusta las URL.
+     *
+     * @param int $destino
+     * @param int $origen
+     * @param string $html
+     * @return string
+     */
     public static function fusionar_borrador(int $destino, int $origen, string $html): string {
         global $USER, $CFG;
         if (!$origen || $origen === $destino || $html === '') {
@@ -470,6 +551,12 @@ class crear extends \moodleform {
         return str_replace($base . $origen . '/', $base . $destino . '/', $html);
     }
 
+    /**
+     * Prepara un paquete existente para editarlo en el formulario.
+     *
+     * @param paquete $p
+     * @return paquete
+     */
     public static function preparar(paquete $p): paquete {
         foreach ($p->traducciones as $t) {
             $t->introduccion = self::fusionar_borrador($p->introduccionborrador, $t->introduccionborrador, $t->introduccion);

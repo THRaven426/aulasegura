@@ -14,6 +14,14 @@
 // You should have received a copy of the GNU General Public License
 // along with Moodle.  If not, see <https://www.gnu.org/licenses/>.
 
+/**
+ * Panel de formación: estado de la formación por usuario.
+ *
+ * @package    local_aulasegura
+ * @copyright  2026 Aula Segura
+ * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
+ */
+
 require_once(__DIR__ . '/../../../config.php');
 
 use local_aulasegura\informe;
@@ -27,6 +35,7 @@ $exportar = optional_param('exportar', '', PARAM_ALPHA);
 $porpagina = 50;
 $params = array_filter(['q' => $texto, 'dep' => $departamento, 'filtro' => $filtro]);
 
+require_login(null, false);
 vista::pagina_admin('usuarios.php', get_string('usuarios', 'local_aulasegura'), $params);
 $cursos = informe::cursos_obligatorios();
 

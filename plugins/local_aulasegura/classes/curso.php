@@ -14,32 +14,71 @@
 // You should have received a copy of the GNU General Public License
 // along with Moodle.  If not, see <https://www.gnu.org/licenses/>.
 
+/**
+ * Configuración de los cursos obligatorios.
+ *
+ * @package    local_aulasegura
+ * @copyright  2026 Aula Segura
+ * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
+ */
+
 namespace local_aulasegura;
 
-defined('MOODLE_INTERNAL') || die();
-
+/**
+ * Configuración de los cursos obligatorios.
+ *
+ * @package    local_aulasegura
+ * @copyright  2026 Aula Segura
+ * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
+ */
 class curso {
+    /** @var string Tabla de configuración de cursos. */
     const TABLA = 'local_aulasegura_curso';
 
+    /** @var array Campos cuyos cambios se auditan. */
     const AUDITADOS = ['destinatarios', 'notificar', 'notificarresponsable', 'notaminima', 'activo', 'audiencia'];
 
+    /**
+     * Configuración de un curso de Moodle.
+     *
+     * @param int $courseid
+     * @return \stdClass|null
+     */
     public static function por_curso(int $courseid): ?\stdClass {
         global $DB;
         $registro = $DB->get_record(self::TABLA, ['courseid' => $courseid]);
         return $registro ?: null;
     }
 
+    /**
+     * Configuraciones con un código (todas las versiones).
+     *
+     * @param string $codigo
+     * @return array
+     */
     public static function por_codigo(string $codigo): array {
         global $DB;
         return $DB->get_records(self::TABLA, ['codigo' => $codigo], 'version DESC, id DESC');
     }
 
+    /**
+     * Versión activa de un código de curso.
+     *
+     * @param string $codigo
+     * @return \stdClass|null
+     */
     public static function vigente(string $codigo): ?\stdClass {
         global $DB;
         $registros = $DB->get_records(self::TABLA, ['codigo' => $codigo, 'activo' => 1], 'version DESC, id DESC', '*', 0, 1);
         return $registros ? reset($registros) : null;
     }
 
+    /**
+     * Todas las configuraciones.
+     *
+     * @param bool $soloactivos
+     * @return array
+     */
     public static function todos(bool $soloactivos = true): array {
         global $DB;
         $sql = "SELECT a.*, c.fullname, c.shortname, c.visible, c.category
@@ -54,6 +93,12 @@ class curso {
         return $DB->get_records_sql($sql, $params);
     }
 
+    /**
+     * Crea o actualiza la configuración de un curso.
+     *
+     * @param \stdClass $datos
+     * @return \stdClass
+     */
     public static function guardar(\stdClass $datos): \stdClass {
         global $DB;
         $ahora = time();
@@ -98,6 +143,12 @@ class curso {
         return self::por_curso($registro->courseid);
     }
 
+    /**
+     * Registra el evento con los campos modificados.
+     *
+     * @param \stdClass $registro
+     * @param array $antes
+     */
     protected static function registrar_cambios(\stdClass $registro, array $antes): void {
         $despues = array_intersect_key((array) $registro, array_flip(self::AUDITADOS));
         $cambiados = array_keys(array_filter($despues, fn($valor, $campo) => !array_key_exists($campo, $antes)
@@ -113,6 +164,12 @@ class curso {
         ])->trigger();
     }
 
+    /**
+     * Aplica la nota mínima a la evaluación final.
+     *
+     * @param int $courseid
+     * @param int $notaminima
+     */
     public static function sincronizar_nota_minima(int $courseid, int $notaminima): void {
         global $DB, $CFG;
         require_once($CFG->libdir . '/gradelib.php');
@@ -130,6 +187,12 @@ class curso {
         }
     }
 
+    /**
+     * Texto descriptivo de una audiencia.
+     *
+     * @param string $audiencia
+     * @return string
+     */
     public static function audiencia_texto(string $audiencia): string {
         $clave = \core_text::strtolower(trim($audiencia));
         if (in_array($clave, ['todos', 'voluntario'], true)) {
@@ -139,6 +202,12 @@ class curso {
         return $departamentos ? get_string('audiencia_lista', 'local_aulasegura', implode(', ', $departamentos)) : $audiencia;
     }
 
+    /**
+     * Lista de correos válidos de un texto.
+     *
+     * @param string|null $texto
+     * @return array
+     */
     public static function destinatarios(?string $texto): array {
         $resultado = [];
         if ($texto === null || trim($texto) === '') {
@@ -164,6 +233,12 @@ class curso {
         return $resultado;
     }
 
+    /**
+     * Departamentos de una audiencia, o null si no es por departamentos.
+     *
+     * @param string $audiencia
+     * @return array|null
+     */
     public static function departamentos(string $audiencia): ?array {
         $audiencia = trim($audiencia);
         if (!preg_match('/^departamentos\s*[:=]\s*(.+)$/iu', $audiencia, $m)) {
@@ -173,10 +248,21 @@ class curso {
         return array_values(array_map(fn($v) => \core_text::strtolower($v), $lista));
     }
 
+    /**
+     * Indica si el curso es voluntario.
+     *
+     * @param \stdClass $cfg
+     * @return bool
+     */
     public static function es_voluntario(\stdClass $cfg): bool {
         return \core_text::strtolower(trim($cfg->audiencia)) === 'voluntario';
     }
 
+    /**
+     * Configura los métodos de matriculación del curso.
+     *
+     * @param \stdClass $cfg
+     */
     public static function preparar_matriculacion(\stdClass $cfg): void {
         global $DB, $CFG;
         require_once($CFG->dirroot . '/cohort/lib.php');
@@ -245,6 +331,12 @@ class curso {
         }
     }
 
+    /**
+     * Actividades con finalización del curso.
+     *
+     * @param int $courseid
+     * @return array
+     */
     public static function actividades(int $courseid): array {
         global $CFG;
         require_once($CFG->libdir . '/completionlib.php');

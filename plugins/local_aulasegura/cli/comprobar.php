@@ -14,6 +14,14 @@
 // You should have received a copy of the GNU General Public License
 // along with Moodle.  If not, see <https://www.gnu.org/licenses/>.
 
+/**
+ * CLI: comprobación de los controles de seguridad de la instalación.
+ *
+ * @package    local_aulasegura
+ * @copyright  2026 Aula Segura
+ * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
+ */
+
 define('CLI_SCRIPT', true);
 
 require(__DIR__ . '/../../../config.php');
@@ -22,8 +30,11 @@ require_once($CFG->libdir . '/filelib.php');
 
 [$opciones, $sobrantes] = cli_get_params(['json' => false, 'help' => false], ['h' => 'help']);
 
+/** @var string Resultado correcto. */
 const OK = 'OK';
+/** @var string Resultado con aviso. */
 const AVISO = 'AVISO';
+/** @var string Resultado fallido. */
 const FALLA = 'FALLA';
 
 $resultados = [];

@@ -14,13 +14,28 @@
 // You should have received a copy of the GNU General Public License
 // along with Moodle.  If not, see <https://www.gnu.org/licenses/>.
 
+/**
+ * Rol «Gestor de formación».
+ *
+ * @package    local_aulasegura
+ * @copyright  2026 Aula Segura
+ * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
+ */
+
 namespace local_aulasegura;
 
-defined('MOODLE_INTERNAL') || die();
-
+/**
+ * Rol «Gestor de formación».
+ *
+ * @package    local_aulasegura
+ * @copyright  2026 Aula Segura
+ * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
+ */
 class rol {
+    /** @var string Nombre corto del rol. */
     const GESTOR = 'gestorformacion';
 
+    /** @var array Lista cerrada de capacidades del rol. */
     const CAPACIDADES_GESTOR = [
         'local/aulasegura:ver',
         'local/aulasegura:gestionar',
@@ -34,6 +49,13 @@ class rol {
         'moodle/question:useall',
     ];
 
+    /**
+     * Crea o actualiza el rol con su lista cerrada de capacidades.
+     *
+     * @param string $nombre
+     * @param string $descripcion
+     * @return int
+     */
     public static function configurar_gestor(string $nombre = '', string $descripcion = ''): int {
         global $DB;
         $sistema = \context_system::instance();

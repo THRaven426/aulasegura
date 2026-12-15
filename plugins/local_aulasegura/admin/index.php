@@ -14,11 +14,20 @@
 // You should have received a copy of the GNU General Public License
 // along with Moodle.  If not, see <https://www.gnu.org/licenses/>.
 
+/**
+ * Panel de formación: resumen del cumplimiento.
+ *
+ * @package    local_aulasegura
+ * @copyright  2026 Aula Segura
+ * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
+ */
+
 require_once(__DIR__ . '/../../../config.php');
 
 use local_aulasegura\informe;
 use local_aulasegura\vista;
 
+require_login(null, false);
 vista::pagina_admin('index.php', get_string('resumen', 'local_aulasegura'));
 $contexto = context_system::instance();
 \local_aulasegura\event\panel_consultado::create(['context' => $contexto, 'other' => ['pagina' => 'resumen']])->trigger();

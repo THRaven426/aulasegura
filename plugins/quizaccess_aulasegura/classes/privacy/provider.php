@@ -14,11 +14,29 @@
 // You should have received a copy of the GNU General Public License
 // along with Moodle.  If not, see <https://www.gnu.org/licenses/>.
 
+/**
+ * Proveedor de privacidad de quizaccess_aulasegura.
+ *
+ * @package    quizaccess_aulasegura
+ * @copyright  2026 Aula Segura
+ * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
+ */
+
 namespace quizaccess_aulasegura\privacy;
 
-defined('MOODLE_INTERNAL') || die();
-
+/**
+ * Proveedor de privacidad.
+ *
+ * @package    quizaccess_aulasegura
+ * @copyright  2026 Aula Segura
+ * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
+ */
 class provider implements \core_privacy\local\metadata\null_provider {
+    /**
+     * Motivo por el que el componente no guarda datos personales.
+     *
+     * @return string
+     */
     public static function get_reason(): string {
         return 'privacy:metadata';
     }

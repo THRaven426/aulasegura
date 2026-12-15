@@ -14,6 +14,14 @@
 // You should have received a copy of the GNU General Public License
 // along with Moodle.  If not, see <https://www.gnu.org/licenses/>.
 
+/**
+ * Panel de formación: registro de notificaciones de finalización.
+ *
+ * @package    local_aulasegura
+ * @copyright  2026 Aula Segura
+ * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
+ */
+
 require_once(__DIR__ . '/../../../config.php');
 
 use local_aulasegura\vista;
@@ -22,6 +30,7 @@ $pagina = optional_param('page', 0, PARAM_INT);
 $exportar = optional_param('exportar', '', PARAM_ALPHA);
 $porpagina = 50;
 
+require_login(null, false);
 vista::pagina_admin('notificaciones.php', get_string('notificaciones', 'local_aulasegura'));
 
 $sql = "SELECT n.id, n.destinatarios, n.comentario, n.ip, n.timecreated, c.codigo, c.nombre, c.email, c.cursocodigo,

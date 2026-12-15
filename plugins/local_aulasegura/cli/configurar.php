@@ -14,6 +14,14 @@
 // You should have received a copy of the GNU General Public License
 // along with Moodle.  If not, see <https://www.gnu.org/licenses/>.
 
+/**
+ * CLI: aplica la configuración de Aula Segura.
+ *
+ * @package    local_aulasegura
+ * @copyright  2026 Aula Segura
+ * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
+ */
+
 define('CLI_SCRIPT', true);
 
 require(__DIR__ . '/../../../config.php');
@@ -29,7 +37,9 @@ require_once($CFG->dirroot . '/user/profile/definelib.php');
 ], ['h' => 'help']);
 
 if ($opciones['help']) {
-    cli_writeln("Aplica la configuración de Aula Segura sobre Moodle.\n\n  --fichero=RUTA   configuración (por defecto /etc/aulasegura/aulasegura.conf)\n  --secretos=RUTA  secretos (por defecto /etc/aulasegura/secretos.conf)");
+    cli_writeln("Aplica la configuración de Aula Segura sobre Moodle.\n\n"
+        . "  --fichero=RUTA   configuración (por defecto /etc/aulasegura/aulasegura.conf)\n"
+        . "  --secretos=RUTA  secretos (por defecto /etc/aulasegura/secretos.conf)");
     exit(0);
 }
 

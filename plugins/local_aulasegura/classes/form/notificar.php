@@ -14,13 +14,31 @@
 // You should have received a copy of the GNU General Public License
 // along with Moodle.  If not, see <https://www.gnu.org/licenses/>.
 
+/**
+ * Formulario de notificación de finalización.
+ *
+ * @package    local_aulasegura
+ * @copyright  2026 Aula Segura
+ * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
+ */
+
 namespace local_aulasegura\form;
 
 defined('MOODLE_INTERNAL') || die();
 
 require_once($GLOBALS['CFG']->libdir . '/formslib.php');
 
+/**
+ * Formulario de notificación de finalización.
+ *
+ * @package    local_aulasegura
+ * @copyright  2026 Aula Segura
+ * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
+ */
 class notificar extends \moodleform {
+    /**
+     * Define los elementos del formulario.
+     */
     protected function definition() {
         $mform = $this->_form;
         $opciones = $this->_customdata['opciones'];
@@ -51,6 +69,13 @@ class notificar extends \moodleform {
         $this->add_action_buttons(true, get_string('enviarnotificacion', 'local_aulasegura'));
     }
 
+    /**
+     * Valida los datos enviados.
+     *
+     * @param array $data
+     * @param array $files
+     * @return array
+     */
     public function validation($data, $files) {
         $errores = parent::validation($data, $files);
         $alguno = false;
@@ -68,6 +93,12 @@ class notificar extends \moodleform {
         return $errores;
     }
 
+    /**
+     * Correos elegidos por el usuario.
+     *
+     * @param \stdClass $datos
+     * @return array
+     */
     public function seleccionados(\stdClass $datos): array {
         $lista = [];
         foreach ($this->_customdata['opciones'] as $email => $etiqueta) {

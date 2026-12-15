@@ -14,26 +14,57 @@
 // You should have received a copy of the GNU General Public License
 // along with Moodle.  If not, see <https://www.gnu.org/licenses/>.
 
+/**
+ * Evento: certificado revocado.
+ *
+ * @package    local_aulasegura
+ * @copyright  2026 Aula Segura
+ * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
+ */
+
 namespace local_aulasegura\event;
 
-defined('MOODLE_INTERNAL') || die();
-
+/**
+ * Evento de revocación de un certificado.
+ *
+ * @package    local_aulasegura
+ * @copyright  2026 Aula Segura
+ * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
+ */
 class certificado_revocado extends \core\event\base {
+    /**
+     * Inicializa los datos del evento.
+     */
     protected function init() {
         $this->data['crud'] = 'u';
         $this->data['edulevel'] = self::LEVEL_OTHER;
         $this->data['objecttable'] = 'local_aulasegura_cert';
     }
 
+    /**
+     * Nombre localizado.
+     *
+     * @return string
+     */
     public static function get_name() {
         return get_string('evento_certificado_revocado', 'local_aulasegura');
     }
 
+    /**
+     * Descripción no localizada para los registros.
+     *
+     * @return string
+     */
     public function get_description() {
         $otros = is_array($this->other) ? json_encode($this->other, JSON_UNESCAPED_UNICODE) : '';
         return "Usuario {$this->userid} · afectado {$this->relateduserid} · objeto {$this->objectid} · {$otros}";
     }
 
+    /**
+     * URL relacionada con el evento.
+     *
+     * @return \moodle_url
+     */
     public function get_url() {
         return new \moodle_url('/local/aulasegura/admin/index.php');
     }

@@ -14,11 +14,25 @@
 // You should have received a copy of the GNU General Public License
 // along with Moodle.  If not, see <https://www.gnu.org/licenses/>.
 
+/**
+ * Envío de eventos de seguridad a syslog.
+ *
+ * @package    local_aulasegura
+ * @copyright  2026 Aula Segura
+ * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
+ */
+
 namespace local_aulasegura;
 
-defined('MOODLE_INTERNAL') || die();
-
+/**
+ * Envío de eventos relevantes para la seguridad a syslog en JSON.
+ *
+ * @package    local_aulasegura
+ * @copyright  2026 Aula Segura
+ * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
+ */
 class auditoria {
+    /** @var array Eventos que se registran siempre. */
     const SIEMPRE = [
         '\core\event\user_loggedin',
         '\core\event\user_loggedout',
@@ -31,10 +45,17 @@ class auditoria {
         '\local_aulasegura\event\panel_consultado',
     ];
 
+    /** @var bool Si la conexión con syslog ya está abierta. */
     protected static $abierto = false;
 
+    /** @var bool|null Si existe /dev/log (null mientras no se ha comprobado). */
     protected static $socket = null;
 
+    /**
+     * Registra un evento en syslog.
+     *
+     * @param \core\event\base $evento
+     */
     public static function registrar(\core\event\base $evento): void {
         try {
             if (!get_config('local_aulasegura', 'auditoria_syslog')) {
@@ -72,6 +93,7 @@ class auditoria {
                 self::$socket = @filetype('/dev/log') === 'socket';
             }
             if (!self::$socket) {
+                // phpcs:ignore moodle.PHP.ForbiddenFunctions.FoundWithAlternative -- Debe quedar en el registro del servidor.
                 error_log('aulasegura auditoria (sin /dev/log): ' . $linea);
                 return;
             }
@@ -82,9 +104,11 @@ class auditoria {
             $prioridad = $nombre === '\core\event\user_login_failed' || $nombre === '\tool_mfa\event\user_failed_mfa'
                 ? LOG_WARNING : LOG_INFO;
             if (!syslog($prioridad, $linea)) {
+                // phpcs:ignore moodle.PHP.ForbiddenFunctions.FoundWithAlternative -- Debe quedar en el registro del servidor.
                 error_log('aulasegura auditoria (syslog falló): ' . $linea);
             }
         } catch (\Throwable $e) {
+            // phpcs:ignore moodle.PHP.ForbiddenFunctions.FoundWithAlternative -- Debe quedar en el registro del servidor.
             error_log('local_aulasegura auditoria: ' . $e->getMessage());
         }
     }

@@ -14,8 +14,20 @@
 // You should have received a copy of the GNU General Public License
 // along with Moodle.  If not, see <https://www.gnu.org/licenses/>.
 
-defined('MOODLE_INTERNAL') || die();
+/**
+ * Pasos de actualización de local_aulasegura.
+ *
+ * @package    local_aulasegura
+ * @copyright  2026 Aula Segura
+ * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
+ */
 
+/**
+ * Actualiza local_aulasegura.
+ *
+ * @param int $oldversion
+ * @return bool
+ */
 function xmldb_local_aulasegura_upgrade($oldversion) {
     global $DB;
     $dbman = $DB->get_manager();

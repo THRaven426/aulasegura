@@ -14,13 +14,31 @@
 // You should have received a copy of the GNU General Public License
 // along with Moodle.  If not, see <https://www.gnu.org/licenses/>.
 
+/**
+ * Formulario de revocación de un certificado.
+ *
+ * @package    local_aulasegura
+ * @copyright  2026 Aula Segura
+ * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
+ */
+
 namespace local_aulasegura\form;
 
 defined('MOODLE_INTERNAL') || die();
 
 require_once($GLOBALS['CFG']->libdir . '/formslib.php');
 
+/**
+ * Formulario de revocación.
+ *
+ * @package    local_aulasegura
+ * @copyright  2026 Aula Segura
+ * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
+ */
 class revocar extends \moodleform {
+    /**
+     * Define los elementos del formulario.
+     */
     protected function definition() {
         $mform = $this->_form;
         $mform->addElement('textarea', 'motivo', get_string('motivo', 'local_aulasegura'), ['rows' => 3, 'cols' => 60]);

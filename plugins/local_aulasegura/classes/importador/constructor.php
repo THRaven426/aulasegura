@@ -14,18 +14,40 @@
 // You should have received a copy of the GNU General Public License
 // along with Moodle.  If not, see <https://www.gnu.org/licenses/>.
 
+/**
+ * Construcción de un curso de Moodle a partir de un paquete.
+ *
+ * @package    local_aulasegura
+ * @copyright  2026 Aula Segura
+ * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
+ */
+
 namespace local_aulasegura\importador;
 
 use local_aulasegura\curso;
 use local_aulasegura\i18n;
 
-defined('MOODLE_INTERNAL') || die();
-
+/**
+ * Construye o actualiza un curso a partir de un paquete.
+ *
+ * @package    local_aulasegura
+ * @copyright  2026 Aula Segura
+ * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
+ */
 class constructor {
+    /** @var string Modo: crear un curso nuevo. */
     const CREAR = 'crear';
+    /** @var string Modo: reemplazar el contenido. */
     const REEMPLAZAR = 'reemplazar';
+    /** @var string Modo: crear una nueva versión. */
     const NUEVA_VERSION = 'nueva_version';
 
+    /**
+     * Indica si alguien ha empezado el curso.
+     *
+     * @param int $courseid
+     * @return bool
+     */
     public static function tiene_actividad(int $courseid): bool {
         global $DB;
         if ($DB->record_exists('local_aulasegura_cert', ['courseid' => $courseid])) {
@@ -42,6 +64,14 @@ class constructor {
                                         WHERE cm.course = ?", [$courseid]);
     }
 
+    /**
+     * Construye el curso.
+     *
+     * @param paquete $p
+     * @param string $modo
+     * @param string|null $zip
+     * @return array
+     */
     public static function construir(paquete $p, string $modo = self::CREAR, ?string $zip = null): array {
         global $CFG, $DB;
         require_once($CFG->dirroot . '/course/lib.php');
@@ -141,6 +171,11 @@ class constructor {
         return $resultado;
     }
 
+    /**
+     * Opciones del editor para el contenido del curso.
+     *
+     * @return array
+     */
     public static function opciones_editor(): array {
         global $CFG;
         return ['subdirs' => 0, 'maxfiles' => EDITOR_UNLIMITED_FILES, 'maxbytes' => (int) $CFG->maxbytes, 'trusttext' => false,
@@ -148,6 +183,19 @@ class constructor {
             'accepted_types' => array_map(fn($e) => '.' . $e, paquete::MEDIA)];
     }
 
+    /**
+     * Crea las lecciones y la evaluación.
+     *
+     * @param paquete $p
+     * @param \stdClass $course
+     * @param conversor $conversor
+     * @param string $codigo
+     * @param int $version
+     * @param string|null $zip
+     * @param array $acciones
+     * @param string $resumen
+     * @return array
+     */
     protected static function rellenar(
         paquete $p,
         \stdClass $course,
@@ -296,6 +344,12 @@ class constructor {
         ];
     }
 
+    /**
+     * Categoría por nombre, creándola si no existe.
+     *
+     * @param string $nombre
+     * @return \core_course_category
+     */
     protected static function categoria(string $nombre): \core_course_category {
         global $DB;
         $nombre = trim($nombre) !== '' ? trim($nombre) : get_string('categoriadefecto', 'local_aulasegura');
@@ -306,6 +360,16 @@ class constructor {
         return \core_course_category::create(['name' => $nombre, 'parent' => 0, 'visible' => 1]);
     }
 
+    /**
+     * Datos comunes de un módulo nuevo.
+     *
+     * @param string $modulo
+     * @param \stdClass $course
+     * @param int $seccion
+     * @param string $nombre
+     * @param int|null $anterior
+     * @return \stdClass
+     */
     protected static function modulo_base(string $modulo, \stdClass $course, int $seccion, string $nombre, ?int $anterior): \stdClass {
         global $DB;
         $info = (object) [
@@ -335,6 +399,14 @@ class constructor {
         return $info;
     }
 
+    /**
+     * Crea la evaluación final.
+     *
+     * @param paquete $p
+     * @param \stdClass $course
+     * @param array $cmids
+     * @return int
+     */
     protected static function cuestionario(paquete $p, \stdClass $course, array $cmids): int {
         $nota = (int) $p->meta('nota_minima', 80);
         $intentos = (int) $p->meta('intentos', 3);
@@ -411,11 +483,25 @@ class constructor {
         return (int) $resultado->coursemodule;
     }
 
+    /**
+     * Fracción de cada respuesta correcta.
+     *
+     * @param int $n
+     * @return float
+     */
     protected static function fracciones(int $n): float {
         $permitidas = [1.0, 0.5, 0.3333333, 0.25, 0.2];
         return $permitidas[$n - 1] ?? 0.2;
     }
 
+    /**
+     * Crea una pregunta en el banco.
+     *
+     * @param paquete $p
+     * @param int $k
+     * @param \stdClass $categoria
+     * @return int
+     */
     protected static function pregunta(paquete $p, int $k, \stdClass $categoria): int {
         $pregunta = $p->preguntas[$k];
         $idiomas = $p->idiomas();
@@ -467,6 +553,15 @@ class constructor {
         return (int) $guardada->id;
     }
 
+    /**
+     * Guarda los ficheros del paquete en un área.
+     *
+     * @param \context $contexto
+     * @param string $componente
+     * @param string $area
+     * @param int $item
+     * @param array $ficheros
+     */
     protected static function guardar_ficheros(\context $contexto, string $componente, string $area, int $item, array $ficheros): void {
         $fs = get_file_storage();
         foreach ($ficheros as $nombre => $ruta) {
@@ -484,6 +579,14 @@ class constructor {
         }
     }
 
+    /**
+     * Guarda una copia del paquete importado.
+     *
+     * @param int $courseid
+     * @param string $codigo
+     * @param int $version
+     * @param string $zip
+     */
     protected static function archivar_paquete(int $courseid, string $codigo, int $version, string $zip): void {
         $fs = get_file_storage();
         $contexto = \context_system::instance();

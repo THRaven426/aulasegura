@@ -14,14 +14,37 @@
 // You should have received a copy of the GNU General Public License
 // along with Moodle.  If not, see <https://www.gnu.org/licenses/>.
 
+/**
+ * Notificación de finalización por correo.
+ *
+ * @package    local_aulasegura
+ * @copyright  2026 Aula Segura
+ * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
+ */
+
 namespace local_aulasegura;
 
-defined('MOODLE_INTERNAL') || die();
-
+/**
+ * Notificación de finalización por correo.
+ *
+ * @package    local_aulasegura
+ * @copyright  2026 Aula Segura
+ * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
+ */
 class notificador {
+    /** @var string Tabla de notificaciones. */
     const TABLA = 'local_aulasegura_notif';
+    /** @var int Segundos de espera entre notificaciones del mismo certificado. */
     const ESPERA = 600;
 
+    /**
+     * Destinatarios que puede elegir el usuario.
+     *
+     * @param \stdClass $cert
+     * @param \stdClass $cfg
+     * @param \stdClass $usuario
+     * @return array
+     */
     public static function opciones(\stdClass $cert, \stdClass $cfg, \stdClass $usuario): array {
         global $CFG;
         require_once($CFG->dirroot . '/user/profile/lib.php');
@@ -40,11 +63,25 @@ class notificador {
         return $opciones;
     }
 
+    /**
+     * Notificaciones enviadas de un certificado.
+     *
+     * @param int $certid
+     * @return array
+     */
     public static function enviadas(int $certid): array {
         global $DB;
         return $DB->get_records(self::TABLA, ['certid' => $certid], 'timecreated DESC');
     }
 
+    /**
+     * Envía la notificación y la registra.
+     *
+     * @param \stdClass $cert
+     * @param array $emails
+     * @param string $comentario
+     * @return int
+     */
     public static function enviar(\stdClass $cert, array $emails, string $comentario): int {
         global $DB, $USER, $CFG;
         $cfg = curso::por_curso($cert->courseid);

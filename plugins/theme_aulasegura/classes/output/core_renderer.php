@@ -14,11 +14,29 @@
 // You should have received a copy of the GNU General Public License
 // along with Moodle.  If not, see <https://www.gnu.org/licenses/>.
 
+/**
+ * Renderizador principal del tema.
+ *
+ * @package    theme_aulasegura
+ * @copyright  2026 Aula Segura
+ * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
+ */
+
 namespace theme_aulasegura\output;
 
-defined('MOODLE_INTERNAL') || die();
-
+/**
+ * Renderizador del tema.
+ *
+ * @package    theme_aulasegura
+ * @copyright  2026 Aula Segura
+ * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
+ */
 class core_renderer extends \theme_boost\output\core_renderer {
+    /**
+     * Texto del pie.
+     *
+     * @return string
+     */
     public function aulasegura_pie(): string {
         return theme_aulasegura_pie();
     }

@@ -14,6 +14,14 @@
 // You should have received a copy of the GNU General Public License
 // along with Moodle.  If not, see <https://www.gnu.org/licenses/>.
 
+/**
+ * Panel de formación: ficha de formación de un usuario.
+ *
+ * @package    local_aulasegura
+ * @copyright  2026 Aula Segura
+ * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
+ */
+
 require_once(__DIR__ . '/../../../config.php');
 require_once($CFG->dirroot . '/user/profile/lib.php');
 
@@ -26,6 +34,7 @@ use local_aulasegura\vista;
 $id = required_param('id', PARAM_INT);
 $reiniciar = optional_param('reiniciar', 0, PARAM_INT);
 
+require_login(null, false);
 vista::pagina_admin('usuario.php', get_string('usuarios', 'local_aulasegura'), ['id' => $id]);
 $contexto = context_system::instance();
 $usuario = core_user::get_user($id, '*', MUST_EXIST);

@@ -14,6 +14,14 @@
 // You should have received a copy of the GNU General Public License
 // along with Moodle.  If not, see <https://www.gnu.org/licenses/>.
 
+/**
+ * Proveedor de privacidad de local_aulasegura.
+ *
+ * @package    local_aulasegura
+ * @copyright  2026 Aula Segura
+ * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
+ */
+
 namespace local_aulasegura\privacy;
 
 use core_privacy\local\metadata\collection;
@@ -24,9 +32,24 @@ use core_privacy\local\request\transform;
 use core_privacy\local\request\userlist;
 use core_privacy\local\request\writer;
 
-defined('MOODLE_INTERNAL') || die();
-
-class provider implements \core_privacy\local\metadata\provider, \core_privacy\local\request\core_userlist_provider, \core_privacy\local\request\plugin\provider, \core_privacy\local\request\user_preference_provider {
+/**
+ * Proveedor de privacidad.
+ *
+ * @package    local_aulasegura
+ * @copyright  2026 Aula Segura
+ * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
+ */
+class provider implements
+    \core_privacy\local\metadata\provider,
+    \core_privacy\local\request\core_userlist_provider,
+    \core_privacy\local\request\plugin\provider,
+    \core_privacy\local\request\user_preference_provider {
+    /**
+     * Describe los datos personales que guarda el componente.
+     *
+     * @param collection $collection
+     * @return collection
+     */
     public static function get_metadata(collection $collection): collection {
         $collection->add_database_table('local_aulasegura_cert', [
             'codigo' => 'privacy:metadata:cert:codigo',
@@ -66,12 +89,24 @@ class provider implements \core_privacy\local\metadata\provider, \core_privacy\l
         return $collection;
     }
 
+    /**
+     * Indica si el usuario tiene datos guardados.
+     *
+     * @param int $userid
+     * @return bool
+     */
     protected static function tiene_datos(int $userid): bool {
         global $DB;
         return $DB->record_exists_select('local_aulasegura_cert', 'userid = ? OR revocadopor = ?', [$userid, $userid])
             || $DB->record_exists('local_aulasegura_notif', ['userid' => $userid]);
     }
 
+    /**
+     * Contextos con datos del usuario.
+     *
+     * @param int $userid
+     * @return contextlist
+     */
     public static function get_contexts_for_userid(int $userid): contextlist {
         $lista = new contextlist();
         if (self::tiene_datos($userid)) {
@@ -80,6 +115,11 @@ class provider implements \core_privacy\local\metadata\provider, \core_privacy\l
         return $lista;
     }
 
+    /**
+     * Usuarios con datos en el contexto.
+     *
+     * @param userlist $userlist
+     */
     public static function get_users_in_context(userlist $userlist) {
         if ($userlist->get_context()->contextlevel !== CONTEXT_SYSTEM) {
             return;
@@ -89,6 +129,11 @@ class provider implements \core_privacy\local\metadata\provider, \core_privacy\l
         $userlist->add_from_sql('userid', 'SELECT userid FROM {local_aulasegura_notif}', []);
     }
 
+    /**
+     * Exporta las preferencias del usuario.
+     *
+     * @param int $userid
+     */
     public static function export_user_preferences(int $userid) {
         foreach (get_user_preferences(null, null, $userid) as $nombre => $valor) {
             if (str_starts_with($nombre, 'local_aulasegura_reinicio_')) {
@@ -109,6 +154,11 @@ class provider implements \core_privacy\local\metadata\provider, \core_privacy\l
         }
     }
 
+    /**
+     * Exporta los datos del usuario.
+     *
+     * @param approved_contextlist $contextlist
+     */
     public static function export_user_data(approved_contextlist $contextlist) {
         global $DB;
         $userid = $contextlist->get_user()->id;
@@ -143,6 +193,12 @@ class provider implements \core_privacy\local\metadata\provider, \core_privacy\l
         }
     }
 
+    /**
+     * Convierte las fechas a texto.
+     *
+     * @param array $registros
+     * @return array
+     */
     protected static function fechas(array $registros): array {
         foreach ($registros as $registro) {
             foreach (['fechaemision', 'fechacaducidad', 'fecharevocacion', 'timecreated'] as $campo) {
@@ -154,6 +210,11 @@ class provider implements \core_privacy\local\metadata\provider, \core_privacy\l
         return $registros;
     }
 
+    /**
+     * Borra comentario e IP de las notificaciones.
+     *
+     * @param array $userids
+     */
     protected static function anonimizar(array $userids): void {
         global $DB;
         if (!$userids) {
@@ -163,6 +224,11 @@ class provider implements \core_privacy\local\metadata\provider, \core_privacy\l
         $DB->execute("UPDATE {local_aulasegura_notif} SET ip = '', comentario = '' WHERE userid $sql", $params);
     }
 
+    /**
+     * Borra o anonimiza los datos de todos los usuarios del contexto.
+     *
+     * @param \context $context
+     */
     public static function delete_data_for_all_users_in_context(\context $context) {
         global $DB;
         if ($context->contextlevel !== CONTEXT_SYSTEM) {
@@ -171,6 +237,11 @@ class provider implements \core_privacy\local\metadata\provider, \core_privacy\l
         $DB->execute("UPDATE {local_aulasegura_notif} SET ip = '', comentario = ''");
     }
 
+    /**
+     * Borra o anonimiza los datos del usuario.
+     *
+     * @param approved_contextlist $contextlist
+     */
     public static function delete_data_for_user(approved_contextlist $contextlist) {
         foreach ($contextlist->get_contexts() as $contexto) {
             if ($contexto->contextlevel === CONTEXT_SYSTEM) {
@@ -179,6 +250,11 @@ class provider implements \core_privacy\local\metadata\provider, \core_privacy\l
         }
     }
 
+    /**
+     * Borra o anonimiza los datos de los usuarios indicados.
+     *
+     * @param approved_userlist $userlist
+     */
     public static function delete_data_for_users(approved_userlist $userlist) {
         if ($userlist->get_context()->contextlevel === CONTEXT_SYSTEM) {
             self::anonimizar(array_map('intval', $userlist->get_userids()));

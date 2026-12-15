@@ -14,11 +14,29 @@
 // You should have received a copy of the GNU General Public License
 // along with Moodle.  If not, see <https://www.gnu.org/licenses/>.
 
+/**
+ * Registro obligatorio del segundo factor.
+ *
+ * @package    local_aulasegura
+ * @copyright  2026 Aula Segura
+ * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
+ */
+
 namespace local_aulasegura;
 
-defined('MOODLE_INTERNAL') || die();
-
+/**
+ * Registro obligatorio del segundo factor.
+ *
+ * @package    local_aulasegura
+ * @copyright  2026 Aula Segura
+ * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
+ */
 class mfa {
+    /**
+     * Redirige a registrar el TOTP a las cuentas locales que no lo tienen.
+     *
+     * @param \core\hook\output\before_http_headers $hook
+     */
     public static function obligar_registro(\core\hook\output\before_http_headers $hook): void {
         global $USER, $DB, $PAGE, $SESSION;
         if (!isloggedin() || isguestuser() || \core\session\manager::is_loggedinas() || during_initial_install()) {

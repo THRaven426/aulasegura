@@ -14,15 +14,36 @@
 // You should have received a copy of the GNU General Public License
 // along with Moodle.  If not, see <https://www.gnu.org/licenses/>.
 
+/**
+ * Tarea programada: sincronización de audiencias.
+ *
+ * @package    local_aulasegura
+ * @copyright  2026 Aula Segura
+ * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
+ */
+
 namespace local_aulasegura\task;
 
-defined('MOODLE_INTERNAL') || die();
-
+/**
+ * Tarea de sincronización de audiencias.
+ *
+ * @package    local_aulasegura
+ * @copyright  2026 Aula Segura
+ * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
+ */
 class sincronizar_audiencias extends \core\task\scheduled_task {
+    /**
+     * Nombre localizado.
+     *
+     * @return string
+     */
     public function get_name() {
         return get_string('tarea_audiencias', 'local_aulasegura');
     }
 
+    /**
+     * Ejecuta la tarea.
+     */
     public function execute() {
         $r = \local_aulasegura\audiencia::sincronizar_todo();
         mtrace('Aula Segura: altas ' . $r['altas'] . ', bajas ' . $r['bajas']);
