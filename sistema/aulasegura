@@ -494,6 +494,7 @@ orden_restaurar() {
 }
 
 ACTUALIZAR_LIMPIO=0
+REPO_CAMBIADO=0
 actualizar_interrumpida() {
     local rc=$?
     (( ACTUALIZAR_LIMPIO )) && return 0
@@ -506,10 +507,14 @@ actualizar_interrumpida() {
     info "Revisa el error anterior y $UI_REGISTRO." >&2
     info "Si corriges la causa, vuelve a ejecutar «aulasegura actualizar»." >&2
     if [[ -n "${COPIA_ULTIMA:-}" ]]; then
-        info "Para volver al estado anterior:" >&2
+        info "Para volver al estado anterior (hace falta la clave privada GPG de las copias):" >&2
         info "  1. sudo aulasegura restaurar $COPIA_ULTIMA --si" >&2
-        [[ -d "$AS_REPO.anterior" ]] && info "  2. sudo aulasegura actualizar --repo $AS_REPO.anterior" >&2
-        info "  Después: sudo aulasegura mantenimiento off" >&2
+        if (( REPO_CAMBIADO )) && [[ -d "$AS_REPO.anterior" ]]; then
+            info "  2. sudo aulasegura actualizar --repo $AS_REPO.anterior" >&2
+        fi
+        info "  Comprueba el sitio y después: sudo aulasegura mantenimiento off" >&2
+    else
+        info "No se hizo copia previa: corrige la causa y vuelve a ejecutar «aulasegura actualizar»." >&2
     fi
     exit "$(( rc == 0 ? 1 : rc ))"
 }
@@ -518,7 +523,7 @@ orden_actualizar() {
     local repo="" continuar=0
     case "${1:-}" in
         --repo) repo="${2:?Indica el directorio del repositorio}" ;;
-        --continuar) continuar=1; COPIA_ULTIMA="${2:-}" ;;
+        --continuar) continuar=1; COPIA_ULTIMA="${2:-}"; if [[ "${3:-}" == "1" ]]; then REPO_CAMBIADO=1; fi ;;
     esac
     if (( ! continuar )); then
         titulo "Copia previa"
@@ -539,12 +544,13 @@ orden_actualizar() {
         rm -rf "$AS_REPO.anterior"
         mv "$AS_REPO" "$AS_REPO.anterior"
         mv "$AS_REPO.nuevo" "$AS_REPO"
+        REPO_CAMBIADO=1
         install -m 0750 "$AS_REPO/sistema/aulasegura" /usr/local/sbin/aulasegura
         install -m 0644 "$AS_REPO/sistema/comun.sh" "$AS_RAIZ/lib/comun.sh"
         ok "Aula Segura $(cat "$AS_REPO/VERSION") (la versión anterior queda en $AS_REPO.anterior)"
         ACTUALIZAR_LIMPIO=1
         trap - ERR EXIT
-        exec /usr/local/sbin/aulasegura actualizar --continuar "$COPIA_ULTIMA"
+        exec /usr/local/sbin/aulasegura actualizar --continuar "$COPIA_ULTIMA" 1
     fi
     if [[ -d "$AS_MOODLE/.git" ]]; then
         git_fijado "$AS_URL_MOODLE" "$AS_REF_MOODLE" "$AS_COMMIT_MOODLE" "$AS_MOODLE"
