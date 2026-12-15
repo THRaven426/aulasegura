@@ -1,16 +1,41 @@
 # Fichero de respuestas para una instalación desatendida:
-#   sudo ./instalar.sh --config aulasegura.conf.ejemplo
-# Las variables vacías toman el valor por defecto. Borra este fichero tras instalar:
-# contiene secretos.
+#   sudo ./instalar.sh --config /root/respuestas.conf
+# Antes, comprueba requisitos sin cambiar nada:
+#   sudo ./instalar.sh --comprobar --config /root/respuestas.conf
+# Debe ser de root y no modificable por otros (chmod 600). Las variables vacías o
+# ausentes toman el valor por defecto (los ficheros de versiones anteriores siguen
+# valiendo). Borra este fichero tras instalar: contiene secretos.
 
 FQDN="formacion.ejemplo.local"
 ORGANIZACION="Organización de Ejemplo"
 NOMBRE_CORTO="Formacion"
-LOGO="/root/logo.png"
-FAVICON=""
-COLOR="#1f4e79"
 FIRMANTE_NOMBRE="Nombre Apellido"
 FIRMANTE_CARGO="Responsable de Seguridad de la Información"
+
+# Apariencia. Se puede cambiar después en la web (Panel de formación > Apariencia)
+# o con «sudo aulasegura apariencia».
+# Imágenes: PNG, JPG o WebP (se comprueba el tipo real), máximo 5 MB; se copian a
+# /etc/aulasegura (logo.<ext>, acceso.<ext>, favicon.<ext>). Vacío: ninguna.
+# Color principal #RRGGBB (por defecto #111111, blanco y negro).
+COLOR="#111111"
+# Color de acento para botones y enlaces destacados (vacío: el principal).
+COLOR_ACENTO=""
+# Modo de color inicial: claro, oscuro o auto (sigue al sistema del usuario).
+MODO_COLOR="auto"
+# Logotipo de la cabecera y de los certificados.
+LOGO=""
+# Imagen de fondo de la pantalla de acceso.
+IMAGEN_ACCESO=""
+# Icono del navegador (admite también ICO).
+FAVICON=""
+# Textos de una línea (máx. 300 caracteres, sin comillas dobles ni barras invertidas).
+TEXTO_ACCESO=""
+PIE_TEXTO=""
+
+# Idiomas: principal y disponibles para los usuarios (códigos de Moodle separados
+# por comas). Se descarga el paquete de cada uno salvo «en» (incluido en Moodle).
+IDIOMA="es"
+IDIOMAS="es,en"
 
 ADMIN_USUARIO="seguridad"
 ADMIN_EMAIL="seguridad@ejemplo.local"
@@ -45,5 +70,4 @@ COPIAS_DIAS="30"
 COPIAS_GPG="/root/copias-publica.asc"
 SUBIDA_MB="1024"
 ANTIVIRUS="si"
-IDIOMA="es"
 ZONA_HORARIA="Europe/Madrid"
