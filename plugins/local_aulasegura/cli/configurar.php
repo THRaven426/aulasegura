@@ -384,13 +384,14 @@ $tenant = $v('ENTRA_TENANT');
 $cliente = $v('ENTRA_CLIENTE');
 $secreto = $v('ENTRA_SECRETO');
 $auths = [];
-if ($tenant !== '' && $cliente !== '' && $secreto !== '') {
+$concertificado = $v('ENTRA_AUTENTICACION') === 'certificado';
+if ($tenant !== '' && $cliente !== '' && ($secreto !== '' || $concertificado)) {
     $base = 'https://login.microsoftonline.com/' . $tenant;
     $oidc = [
         'idptype' => 1,
         'clientid' => $cliente,
         'clientauthmethod' => 1,
-        'clientsecret' => $secreto,
+        'clientsecret' => $concertificado ? '' : $secreto,
         'authendpoint' => $base . '/oauth2/authorize',
         'tokenendpoint' => $base . '/oauth2/token',
         'oidcresource' => 'https://graph.microsoft.com',
