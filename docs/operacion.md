@@ -2,7 +2,7 @@
 
 ## Comando `aulasegura`
 
-Todas las órdenes se ejecutan como root (`sudo aulasegura ...`) y quedan registradas en `/var/log/aulasegura/operaciones.log` y en la auditoría (syslog).
+Todas las órdenes se ejecutan como root (`sudo aulasegura ...`) y quedan registradas en `/var/log/aulasegura/operaciones.log` y en la auditoría (syslog). La salida detallada de las tareas largas (descargas de idiomas, composer) va a `/var/log/aulasegura/ordenes.log`; si fallan, se muestran sus últimas líneas. Los colores se desactivan con `NO_COLOR=1`.
 
 | Orden | Para qué |
 |---|---|
@@ -12,7 +12,8 @@ Todas las órdenes se ejecutan como root (`sudo aulasegura ...`) y quedan regist
 | `configurar` | Reaplica `/etc/aulasegura/aulasegura.conf` tras editarlo: Moodle, nginx, PHP, rsyslog y logrotate |
 | `entra` | Cambia los datos de Entra ID (p. ej. secreto renovado) |
 | `certificado` | Sustituye el certificado HTTPS con las mismas validaciones del instalador. Guarda el anterior y recarga nginx |
-| `idioma es` | Instala o actualiza un paquete de idioma |
+| `apariencia` | Vuelve a preguntar la apariencia (colores, modo claro/oscuro/auto, logotipo, imagen de acceso, icono, texto de acceso y pie) con los valores actuales por defecto, pide confirmación, la guarda y la aplica. Las imágenes se validan igual que en el instalador (PNG, JPG o WebP reales, máximo 5 MB) y se copian a `/etc/aulasegura`. También se puede hacer en la web: *Panel de formación > Apariencia* |
+| `idioma es [ca ...]` | Instala o actualiza uno o varios paquetes de idioma (descarga verificada con la suma publicada por Moodle) y los añade a `IDIOMAS` |
 | `gestor --anadir/--quitar/--listar` | Rol «Gestor de formación» |
 | `clave-local` | Nueva contraseña aleatoria (32) para la cuenta local de seguridad |
 | `mfa-restablecer USUARIO` | Borra el TOTP de una cuenta local para que lo registre de nuevo |
@@ -21,7 +22,7 @@ Todas las órdenes se ejecutan como root (`sudo aulasegura ...`) y quedan regist
 | `copia` | Copia de seguridad inmediata |
 | `restaurar DIR` | Restaura una copia (antes hace otra del estado actual). Rechaza copias que no superen la suma de comprobación o que contengan enlaces o ficheros especiales; la base de datos se restaura con el usuario de la aplicación, no como superusuario |
 | `copia-clave FICHERO.asc` | Cambia la clave pública GPG con la que se cifran las copias |
-| `actualizar [--repo DIR]` | Copia previa, mantenimiento, actualización de Moodle, plugins y Aula Segura, y salida de mantenimiento |
+| `actualizar [--repo DIR]` | Copia previa, mantenimiento, actualización de Moodle, plugins (incluido el tema `theme_aulasegura`) y Aula Segura, y salida de mantenimiento. Si falla, sale del modo mantenimiento y reactiva el cron |
 | `mantenimiento on/off` | Modo mantenimiento |
 | `cron` | Ejecuta las tareas programadas ahora |
 | `prueba` | Prueba de aceptación: crea dos usuarios temporales, simula aprobar, suspender, notificar, caducar, repetir y revocar, y los borra |
@@ -59,7 +60,7 @@ Todas las órdenes se ejecutan como root (`sudo aulasegura ...`) y quedan regist
 
 - **Sistema operativo**: actualizaciones de seguridad automáticas (`unattended-upgrades`).
 - **Moodle y plugins**: las versiones están fijadas por commit en `sistema/comun.sh` (`AS_COMMIT_MOODLE`, `AS_COMMIT_O365`) y se comprueban al descargar: si el código recibido no es exactamente ese commit, no se instala. Para pasar a una versión nueva de Moodle 5.3 LTS (correcciones de seguridad hasta octubre de 2029) se actualizan esos valores en el repositorio, se prueba en preproducción y se aplica con `sudo aulasegura actualizar --repo ...`. Los paquetes de idioma se comprueban con las sumas que publica Moodle.
-- **Aula Segura**: `sudo aulasegura actualizar --repo /ruta/al/repositorio/nuevo`.
+- **Aula Segura**: `sudo aulasegura actualizar --repo /ruta/al/repositorio/nuevo`. Las claves nuevas de `aulasegura.conf` (apariencia e idiomas) toman su valor por defecto mientras no se fijen con `aulasegura apariencia`, `aulasegura idioma` o desde la web.
 - Tras actualizar: `sudo aulasegura comprobar` y `sudo aulasegura prueba`.
 
 ## Actualizar desde la 1.0.0
