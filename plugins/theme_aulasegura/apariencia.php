@@ -1,4 +1,26 @@
 <?php
+// This file is part of Moodle - https://moodle.org/
+//
+// Moodle is free software: you can redistribute it and/or modify
+// it under the terms of the GNU General Public License as published by
+// the Free Software Foundation, either version 3 of the License, or
+// (at your option) any later version.
+//
+// Moodle is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU General Public License for more details.
+//
+// You should have received a copy of the GNU General Public License
+// along with Moodle.  If not, see <https://www.gnu.org/licenses/>.
+
+/**
+ * Página de apariencia del sitio.
+ *
+ * @package    theme_aulasegura
+ * @copyright  2026 Aula Segura
+ * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
+ */
 
 require(__DIR__ . '/../../config.php');
 require_once($CFG->libdir . '/adminlib.php');
@@ -46,14 +68,21 @@ if ($enviado = $formulario->get_data()) {
         file_save_draft_area_files($enviado->$campo, $contexto->id, $componente, $area, 0, $opciones);
         $ficheros = $fs->get_area_files($contexto->id, $componente, $area, 0, 'filename', false);
         $fichero = reset($ficheros);
-        set_config($area, $fichero ? $fichero->get_filepath() . $fichero->get_filename() : '', $plugin);
+        theme_aulasegura_guardar($area, $fichero ? $fichero->get_filepath() . $fichero->get_filename() : '', $plugin);
     }
-    set_config('colorprincipal', theme_aulasegura_color($enviado->colorprincipal, THEME_AULASEGURA_COLOR), 'theme_aulasegura');
-    set_config('coloracento', !empty($enviado->usaracento) ? theme_aulasegura_color($enviado->coloracento) : '',
-        'theme_aulasegura');
-    set_config('modocolor', $enviado->modocolor, 'theme_aulasegura');
+    theme_aulasegura_guardar(
+        'colorprincipal',
+        theme_aulasegura_color($enviado->colorprincipal, THEME_AULASEGURA_COLOR),
+        'theme_aulasegura'
+    );
+    theme_aulasegura_guardar(
+        'coloracento',
+        !empty($enviado->usaracento) ? theme_aulasegura_color($enviado->coloracento) : '',
+        'theme_aulasegura'
+    );
+    theme_aulasegura_guardar('modocolor', (string) $enviado->modocolor, 'theme_aulasegura');
     foreach (['bienvenida_es', 'bienvenida_en', 'pie'] as $clave) {
-        set_config($clave, trim($enviado->$clave), 'theme_aulasegura');
+        theme_aulasegura_guardar($clave, trim($enviado->$clave), 'theme_aulasegura');
     }
     theme_aulasegura_aplicar_modo();
     redirect($url, get_string('apariencia_guardada', 'theme_aulasegura'), null, \core\output\notification::NOTIFY_SUCCESS);

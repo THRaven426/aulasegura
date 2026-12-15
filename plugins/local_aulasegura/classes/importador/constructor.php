@@ -1,25 +1,62 @@
 <?php
+// This file is part of Moodle - https://moodle.org/
+//
+// Moodle is free software: you can redistribute it and/or modify
+// it under the terms of the GNU General Public License as published by
+// the Free Software Foundation, either version 3 of the License, or
+// (at your option) any later version.
+//
+// Moodle is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU General Public License for more details.
+//
+// You should have received a copy of the GNU General Public License
+// along with Moodle.  If not, see <https://www.gnu.org/licenses/>.
+
+/**
+ * Construcción de un curso de Moodle a partir de un paquete.
+ *
+ * @package    local_aulasegura
+ * @copyright  2026 Aula Segura
+ * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
+ */
 
 namespace local_aulasegura\importador;
 
 use local_aulasegura\curso;
 use local_aulasegura\i18n;
 
-defined('MOODLE_INTERNAL') || die();
-
+/**
+ * Construye o actualiza un curso a partir de un paquete.
+ *
+ * @package    local_aulasegura
+ * @copyright  2026 Aula Segura
+ * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
+ */
 class constructor {
-
+    /** @var string Modo: crear un curso nuevo. */
     const CREAR = 'crear';
+    /** @var string Modo: reemplazar el contenido. */
     const REEMPLAZAR = 'reemplazar';
+    /** @var string Modo: crear una nueva versión. */
     const NUEVA_VERSION = 'nueva_version';
 
+    /**
+     * Indica si alguien ha empezado el curso.
+     *
+     * @param int $courseid
+     * @return bool
+     */
     public static function tiene_actividad(int $courseid): bool {
         global $DB;
         if ($DB->record_exists('local_aulasegura_cert', ['courseid' => $courseid])) {
             return true;
         }
-        if ($DB->record_exists_sql("SELECT 1 FROM {quiz_attempts} qa JOIN {quiz} q ON q.id = qa.quiz
-                                     WHERE q.course = ? AND qa.preview = 0", [$courseid])) {
+        if (
+            $DB->record_exists_sql("SELECT 1 FROM {quiz_attempts} qa JOIN {quiz} q ON q.id = qa.quiz
+                                     WHERE q.course = ? AND qa.preview = 0", [$courseid])
+        ) {
             return true;
         }
         return $DB->record_exists_sql("SELECT 1 FROM {course_modules_completion} cmc
@@ -27,6 +64,14 @@ class constructor {
                                         WHERE cm.course = ?", [$courseid]);
     }
 
+    /**
+     * Construye el curso.
+     *
+     * @param paquete $p
+     * @param string $modo
+     * @param string|null $zip
+     * @return array
+     */
     public static function construir(paquete $p, string $modo = self::CREAR, ?string $zip = null): array {
         global $CFG, $DB;
         require_once($CFG->dirroot . '/course/lib.php');
@@ -64,8 +109,12 @@ class constructor {
                 }
                 $archivar = $existente;
                 $antiguo = get_course($existente->courseid);
-                $DB->set_field('course', 'shortname',
-                    \core_text::substr($codigo . '-v' . $existente->version . '-' . $antiguo->id, 0, 255), ['id' => $antiguo->id]);
+                $DB->set_field(
+                    'course',
+                    'shortname',
+                    \core_text::substr($codigo . '-v' . $existente->version . '-' . $antiguo->id, 0, 255),
+                    ['id' => $antiguo->id]
+                );
             }
         } else if ($existente) {
             $DB->delete_records(curso::TABLA, ['id' => $existente->id]);
@@ -80,6 +129,7 @@ class constructor {
         $titulo = i18n::titulo($p->variantes(fn($x) => $x->meta('titulo')));
         $resumen = i18n::bloque($p->variantes(fn($x) => $p->directorio === null
             ? $x->introduccion : $conversor->html($x->introduccion)));
+        $resumen = conversor::iframes_a_enlaces($resumen);
         $course = create_course((object) [
             'fullname' => $titulo,
             'shortname' => $codigo,
@@ -121,6 +171,11 @@ class constructor {
         return $resultado;
     }
 
+    /**
+     * Opciones del editor para el contenido del curso.
+     *
+     * @return array
+     */
     public static function opciones_editor(): array {
         global $CFG;
         return ['subdirs' => 0, 'maxfiles' => EDITOR_UNLIMITED_FILES, 'maxbytes' => (int) $CFG->maxbytes, 'trusttext' => false,
@@ -128,30 +183,75 @@ class constructor {
             'accepted_types' => array_map(fn($e) => '.' . $e, paquete::MEDIA)];
     }
 
-    protected static function rellenar(paquete $p, \stdClass $course, conversor $conversor, string $codigo, int $version,
-            ?string $zip, array $acciones, string $resumen): array {
+    /**
+     * Crea las lecciones y la evaluación.
+     *
+     * @param paquete $p
+     * @param \stdClass $course
+     * @param conversor $conversor
+     * @param string $codigo
+     * @param int $version
+     * @param string|null $zip
+     * @param array $acciones
+     * @param string $resumen
+     * @return array
+     */
+    protected static function rellenar(
+        paquete $p,
+        \stdClass $course,
+        conversor $conversor,
+        string $codigo,
+        int $version,
+        ?string $zip,
+        array $acciones,
+        string $resumen
+    ): array {
         global $DB;
         $idiomas = $p->idiomas();
         $contextocurso = \context_course::instance($course->id);
         course_create_sections_if_missing($course, [0, 1, 2]);
         $secciones = $DB->get_records('course_sections', ['course' => $course->id], 'section', 'section, id');
-        course_update_section($course, $DB->get_record('course_sections', ['id' => $secciones[1]->id]),
-            ['name' => i18n::titulo(i18n::cadena('seccioncontenido', $idiomas))]);
-        course_update_section($course, $DB->get_record('course_sections', ['id' => $secciones[2]->id]),
-            ['name' => i18n::titulo(i18n::cadena('seccionevaluacion', $idiomas))]);
+        course_update_section(
+            $course,
+            $DB->get_record('course_sections', ['id' => $secciones[1]->id]),
+            ['name' => i18n::titulo(i18n::cadena('seccioncontenido', $idiomas))]
+        );
+        course_update_section(
+            $course,
+            $DB->get_record('course_sections', ['id' => $secciones[2]->id]),
+            ['name' => i18n::titulo(i18n::cadena('seccionevaluacion', $idiomas))]
+        );
         if ($p->introduccionborrador) {
-            $texto = file_save_draft_area_files($p->introduccionborrador, $contextocurso->id, 'course', 'summary', 0,
-                self::opciones_editor(), $resumen);
+            $texto = file_save_draft_area_files(
+                $p->introduccionborrador,
+                $contextocurso->id,
+                'course',
+                'summary',
+                0,
+                self::opciones_editor(),
+                $resumen
+            );
             $DB->set_field('course', 'summary', $texto, ['id' => $course->id]);
         } else {
             self::guardar_ficheros($contextocurso, 'course', 'summary', 0, $conversor->usados);
         }
         if ($p->portadaborrador) {
-            file_save_draft_area_files($p->portadaborrador, $contextocurso->id, 'course', 'overviewfiles', 0,
-                ['subdirs' => 0, 'maxfiles' => 1, 'accepted_types' => ['web_image']]);
+            file_save_draft_area_files(
+                $p->portadaborrador,
+                $contextocurso->id,
+                'course',
+                'overviewfiles',
+                0,
+                ['subdirs' => 0, 'maxfiles' => 1, 'accepted_types' => ['web_image']]
+            );
         } else if ($p->portada) {
-            self::guardar_ficheros($contextocurso, 'course', 'overviewfiles', 0,
-                [clean_filename(basename($p->portada)) => $p->portada]);
+            self::guardar_ficheros(
+                $contextocurso,
+                'course',
+                'overviewfiles',
+                0,
+                [clean_filename(basename($p->portada)) => $p->portada]
+            );
         }
 
         $cmids = [];
@@ -165,6 +265,7 @@ class constructor {
                 $html = i18n::bloque($p->variantes(fn($x) => isset($x->lecciones[$k]['markdown'])
                     ? $conversor->html($x->lecciones[$k]['markdown']) : ''));
             }
+            $html = conversor::iframes_a_enlaces($html);
             $info = self::modulo_base('page', $course, 1, $nombre, $anterior);
             $info->content = isset($leccion['html']) ? '' : $html;
             $info->contentformat = FORMAT_HTML;
@@ -176,8 +277,15 @@ class constructor {
             $resultado = add_moduleinfo($info, $course);
             $contextomodulo = \context_module::instance($resultado->coursemodule);
             if (isset($leccion['html'])) {
-                $texto = file_save_draft_area_files((int) ($leccion['borrador'] ?? 0), $contextomodulo->id, 'mod_page', 'content', 0,
-                    self::opciones_editor(), $html);
+                $texto = file_save_draft_area_files(
+                    (int) ($leccion['borrador'] ?? 0),
+                    $contextomodulo->id,
+                    'mod_page',
+                    'content',
+                    0,
+                    self::opciones_editor(),
+                    $html
+                );
                 $DB->set_field('page', 'content', $texto, ['id' => $resultado->instance]);
             } else {
                 self::guardar_ficheros($contextomodulo, 'mod_page', 'content', 0, $conversor->usados);
@@ -236,6 +344,12 @@ class constructor {
         ];
     }
 
+    /**
+     * Categoría por nombre, creándola si no existe.
+     *
+     * @param string $nombre
+     * @return \core_course_category
+     */
     protected static function categoria(string $nombre): \core_course_category {
         global $DB;
         $nombre = trim($nombre) !== '' ? trim($nombre) : get_string('categoriadefecto', 'local_aulasegura');
@@ -246,6 +360,16 @@ class constructor {
         return \core_course_category::create(['name' => $nombre, 'parent' => 0, 'visible' => 1]);
     }
 
+    /**
+     * Datos comunes de un módulo nuevo.
+     *
+     * @param string $modulo
+     * @param \stdClass $course
+     * @param int $seccion
+     * @param string $nombre
+     * @param int|null $anterior
+     * @return \stdClass
+     */
     protected static function modulo_base(string $modulo, \stdClass $course, int $seccion, string $nombre, ?int $anterior): \stdClass {
         global $DB;
         $info = (object) [
@@ -275,6 +399,14 @@ class constructor {
         return $info;
     }
 
+    /**
+     * Crea la evaluación final.
+     *
+     * @param paquete $p
+     * @param \stdClass $course
+     * @param array $cmids
+     * @return int
+     */
     protected static function cuestionario(paquete $p, \stdClass $course, array $cmids): int {
         $nota = (int) $p->meta('nota_minima', 80);
         $intentos = (int) $p->meta('intentos', 3);
@@ -351,11 +483,25 @@ class constructor {
         return (int) $resultado->coursemodule;
     }
 
+    /**
+     * Fracción de cada respuesta correcta.
+     *
+     * @param int $n
+     * @return float
+     */
     protected static function fracciones(int $n): float {
         $permitidas = [1.0, 0.5, 0.3333333, 0.25, 0.2];
         return $permitidas[$n - 1] ?? 0.2;
     }
 
+    /**
+     * Crea una pregunta en el banco.
+     *
+     * @param paquete $p
+     * @param int $k
+     * @param \stdClass $categoria
+     * @return int
+     */
     protected static function pregunta(paquete $p, int $k, \stdClass $categoria): int {
         $pregunta = $p->preguntas[$k];
         $idiomas = $p->idiomas();
@@ -368,8 +514,10 @@ class constructor {
         $form->name = \core_text::substr(sprintf('%02d · %s', $k + 1, strip_tags(markdown_to_html(strtok($texto, "\n")))), 0, 255);
         $form->questiontext = ['text' => i18n::bloque($p->variantes(fn($x) => $html($x->preguntas[$k]['texto'] ?? ''))),
             'format' => FORMAT_HTML];
-        $form->generalfeedback = ['text' => i18n::bloque($p->variantes(fn($x) => $html(implode("\n",
-            $x->preguntas[$k]['retro'] ?? [])))), 'format' => FORMAT_HTML];
+        $form->generalfeedback = ['text' => i18n::bloque($p->variantes(fn($x) => $html(implode(
+            "\n",
+            $x->preguntas[$k]['retro'] ?? []
+        )))), 'format' => FORMAT_HTML];
         $form->defaultmark = 1;
         $form->penalty = 0;
         $form->status = \core_question\local\bank\question_version_status::QUESTION_STATUS_READY;
@@ -405,6 +553,15 @@ class constructor {
         return (int) $guardada->id;
     }
 
+    /**
+     * Guarda los ficheros del paquete en un área.
+     *
+     * @param \context $contexto
+     * @param string $componente
+     * @param string $area
+     * @param int $item
+     * @param array $ficheros
+     */
     protected static function guardar_ficheros(\context $contexto, string $componente, string $area, int $item, array $ficheros): void {
         $fs = get_file_storage();
         foreach ($ficheros as $nombre => $ruta) {
@@ -422,6 +579,14 @@ class constructor {
         }
     }
 
+    /**
+     * Guarda una copia del paquete importado.
+     *
+     * @param int $courseid
+     * @param string $codigo
+     * @param int $version
+     * @param string $zip
+     */
     protected static function archivar_paquete(int $courseid, string $codigo, int $version, string $zip): void {
         $fs = get_file_storage();
         $contexto = \context_system::instance();

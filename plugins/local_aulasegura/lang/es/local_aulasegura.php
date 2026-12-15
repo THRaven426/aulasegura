@@ -1,7 +1,30 @@
 <?php
+// This file is part of Moodle - https://moodle.org/
+//
+// Moodle is free software: you can redistribute it and/or modify
+// it under the terms of the GNU General Public License as published by
+// the Free Software Foundation, either version 3 of the License, or
+// (at your option) any later version.
+//
+// Moodle is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU General Public License for more details.
+//
+// You should have received a copy of the GNU General Public License
+// along with Moodle.  If not, see <https://www.gnu.org/licenses/>.
+
+/**
+ * Cadenas en español de local_aulasegura.
+ *
+ * @package    local_aulasegura
+ * @copyright  2026 Aula Segura
+ * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
+ */
 
 defined('MOODLE_INTERNAL') || die();
 
+$string['evento_curso_configurado'] = 'Configuración de curso modificada';
 $string['pluginname'] = 'Aula Segura';
 $string['aulasegura:ver'] = 'Ver el panel de formación';
 $string['aulasegura:gestionar'] = 'Gestionar cursos, progreso y certificados';
@@ -172,6 +195,7 @@ $string['inscribirme'] = 'Inscribirme';
 $string['matriculacionobligatoria'] = 'Aula Segura (obligatoria)';
 $string['matriculacionvoluntaria'] = 'Aula Segura (voluntaria)';
 $string['matriculados'] = 'Matriculados';
+$string['mes'] = '1 mes';
 $string['meses'] = '{$a} meses';
 $string['miformacion'] = 'Mi formación';
 $string['minutos'] = '{$a} min';
@@ -217,7 +241,8 @@ Comprobar autenticidad: {$a->url}
 Comentario: {$a->comentario}
 
 Se adjunta el certificado en PDF. Este mensaje lo ha enviado la propia persona desde la plataforma de formación de {$a->organizacion}; puedes responderle directamente.';
-$string['notificacionenviada'] = 'Notificación enviada a {$a} destinatario(s). Te hemos enviado una copia.';
+$string['notificacionenviada'] = 'Notificación enviada a {$a} destinatarios. Te hemos enviado una copia.';
+$string['notificacionenviadauno'] = 'Notificación enviada a 1 destinatario. Te hemos enviado una copia.';
 $string['notificaciones'] = 'Notificaciones';
 $string['notificadoel'] = 'Notificado el {$a->fecha} a {$a->a}';
 $string['notificar'] = 'Notificar finalización';
@@ -247,23 +272,34 @@ $string['pdf_emitido'] = 'Emitido el {$a}';
 $string['pdf_sincaducidad'] = 'Sin fecha de caducidad';
 $string['pdf_verificar'] = 'Verificación de autenticidad: {$a}';
 $string['pendientes'] = 'Pendientes';
-$string['privacy:metadata:cert'] = 'Certificados de formación emitidos. Se conservan como evidencia del cumplimiento de la formación obligatoria.';
+$string['privacy:metadata:cert'] = 'Certificados de formación emitidos. Se conservan como evidencia del cumplimiento de la formación obligatoria y no se borran en las solicitudes de privacidad: están sellados y borrarlos o modificarlos invalidaría la evidencia.';
+$string['privacy:metadata:cert:codigo'] = 'Código público de verificación del certificado.';
+$string['privacy:metadata:cert:cursotitulo'] = 'Título del curso en el momento de la emisión.';
 $string['privacy:metadata:cert:departamento'] = 'Departamento en el momento de la emisión.';
 $string['privacy:metadata:cert:email'] = 'Correo en el momento de la emisión.';
 $string['privacy:metadata:cert:fechaemision'] = 'Fecha de emisión.';
+$string['privacy:metadata:cert:motivo'] = 'Motivo indicado al revocar el certificado.';
 $string['privacy:metadata:cert:nombre'] = 'Nombre completo en el momento de la emisión.';
 $string['privacy:metadata:cert:nota'] = 'Calificación obtenida.';
 $string['privacy:metadata:cert:puesto'] = 'Puesto en el momento de la emisión.';
+$string['privacy:metadata:cert:revocadopor'] = 'Usuario que revocó el certificado (se conserva como evidencia).';
 $string['privacy:metadata:cert:userid'] = 'Usuario titular.';
 $string['privacy:metadata:email'] = 'Las notificaciones de finalización se envían por correo a los destinatarios elegidos por el usuario.';
 $string['privacy:metadata:notif'] = 'Notificaciones de finalización enviadas por el usuario.';
-$string['privacy:metadata:notif:comentario'] = 'Comentario añadido por el usuario.';
+$string['privacy:metadata:notif:certid'] = 'Certificado al que se refiere la notificación.';
+$string['privacy:metadata:notif:comentario'] = 'Comentario añadido por el usuario. Se borra en las solicitudes de borrado de datos.';
 $string['privacy:metadata:notif:destinatarios'] = 'Destinatarios de la notificación.';
-$string['privacy:metadata:notif:ip'] = 'Dirección IP desde la que se envió.';
+$string['privacy:metadata:notif:ip'] = 'Dirección IP desde la que se envió. Se borra en las solicitudes de borrado de datos.';
 $string['privacy:metadata:notif:timecreated'] = 'Fecha de envío.';
 $string['privacy:metadata:notif:userid'] = 'Usuario que envió la notificación.';
 $string['privacy:metadata:preferencia'] = 'Fecha en que el usuario reinició un curso repetible.';
 $string['privacy:metadata:preferenciacert'] = 'Último certificado emitido antes de que el usuario reiniciara un curso repetible.';
+$string['privacy:metadata:syslog'] = 'Si la auditoría a syslog está activada, los eventos de seguridad se envían al syslog del servidor y, si se ha configurado, a un syslog remoto o SIEM, donde se conservan según la política de retención de ese sistema.';
+$string['privacy:metadata:syslog:afectado'] = 'Usuario afectado por la acción.';
+$string['privacy:metadata:syslog:evento'] = 'Evento y acción realizada.';
+$string['privacy:metadata:syslog:fecha'] = 'Fecha y hora del evento.';
+$string['privacy:metadata:syslog:ip'] = 'Dirección IP de la petición.';
+$string['privacy:metadata:syslog:usuario'] = 'Usuario que realizó la acción.';
 $string['procesar'] = 'Procesar';
 $string['puesto'] = 'Puesto';
 $string['reiniciado'] = 'Progreso reiniciado. Puedes volver a hacer el curso.';
@@ -314,7 +350,8 @@ $string['todocompletado'] = 'Tienes toda la formación asignada al día.';
 $string['todos'] = 'Todos';
 $string['todoslos'] = 'Todos los cursos';
 $string['todoslosdepartamentos'] = 'Todos los departamentos';
-$string['totalresultados'] = '{$a} resultado(s)';
+$string['totalresultado'] = '1 resultado';
+$string['totalresultados'] = '{$a} resultados';
 $string['ultimoacceso'] = 'Último acceso';
 $string['usuarios'] = 'Usuarios';
 $string['usuariosaldia'] = 'Al día';
@@ -378,17 +415,19 @@ $string['imp_titulo'] = 'Falta el título.';
 $string['imp_tr_clave'] = 'la clave «{$a}» sólo cuenta en curso.md; en una traducción se ignora.';
 $string['imp_tr_correctas'] = 'las opciones correctas de la pregunta {$a} no coinciden con curso.md.';
 $string['imp_tr_error'] = 'Traducción «{$a->idioma}»: {$a->error}';
+$string['imp_tr_leccion'] = 'tiene 1 lección y curso.md tiene {$a->esperado}.';
 $string['imp_tr_lecciones'] = 'tiene {$a->encontrado} lecciones y curso.md tiene {$a->esperado}.';
 $string['imp_tr_mismoidioma'] = 'curso.{$a}.md tiene el mismo idioma que curso.md (cabecera «idioma»).';
 $string['imp_tr_nombre'] = 'Se ignora {$a}: el nombre de una traducción debe ser curso.XX.md (por ejemplo curso.en.md).';
 $string['imp_tr_opciones'] = 'la pregunta {$a} no tiene el mismo número de opciones que en curso.md.';
+$string['imp_tr_pregunta'] = 'tiene 1 pregunta y curso.md tiene {$a->esperado}.';
 $string['imp_tr_preguntas'] = 'tiene {$a->encontrado} preguntas y curso.md tiene {$a->esperado}.';
 $string['imp_tr_sintitulo'] = 'no tiene «titulo»; se usa el de curso.md.';
 $string['imp_validez'] = 'La validez debe estar entre 0 y 120 meses.';
 $string['imp_version'] = 'La versión debe ser un número entero mayor que 0.';
 $string['imp_versionmenor'] = 'La versión del paquete ({$a->nueva}) debe ser mayor que la actual ({$a->actual}).';
 $string['imp_zipinvalido'] = 'El fichero no es un .zip válido.';
-$string['sinclavesello'] = 'Falta la clave de sellado de certificados o no es válida ({$a}). Ejecuta «sudo aulasegura configurar» en el servidor.';
+$string['sinclavesello'] = 'Falta la clave de sellado de certificados o no es válida. Ejecuta «sudo aulasegura configurar» en el servidor.';
 $string['imp_zipgrande'] = 'El paquete es demasiado grande: como máximo {$a->entradas} ficheros y {$a->mb} MB descomprimido.';
 $string['notificacionreciente'] = 'Este certificado se acaba de notificar. Espera {$a} minutos antes de volver a enviarlo.';
 $string['imp_validezrepetible'] = 'Un curso cuyo certificado caduca debe ser repetible; si no, nadie podría renovarlo.';

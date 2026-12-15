@@ -1,4 +1,26 @@
 <?php
+// This file is part of Moodle - https://moodle.org/
+//
+// Moodle is free software: you can redistribute it and/or modify
+// it under the terms of the GNU General Public License as published by
+// the Free Software Foundation, either version 3 of the License, or
+// (at your option) any later version.
+//
+// Moodle is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU General Public License for more details.
+//
+// You should have received a copy of the GNU General Public License
+// along with Moodle.  If not, see <https://www.gnu.org/licenses/>.
+
+/**
+ * Panel de formación: registro de notificaciones de finalización.
+ *
+ * @package    local_aulasegura
+ * @copyright  2026 Aula Segura
+ * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
+ */
 
 require_once(__DIR__ . '/../../../config.php');
 
@@ -8,6 +30,7 @@ $pagina = optional_param('page', 0, PARAM_INT);
 $exportar = optional_param('exportar', '', PARAM_ALPHA);
 $porpagina = 50;
 
+require_login(null, false);
 vista::pagina_admin('notificaciones.php', get_string('notificaciones', 'local_aulasegura'));
 
 $sql = "SELECT n.id, n.destinatarios, n.comentario, n.ip, n.timecreated, c.codigo, c.nombre, c.email, c.cursocodigo,
@@ -24,7 +47,7 @@ if ($exportar !== '' && in_array($exportar, ['csv', 'excel', 'ods'], true)) {
         'email' => 'Email', 'curso' => get_string('curso', 'local_aulasegura'), 'certificado' => get_string('codigo', 'local_aulasegura'),
         'destinatarios' => get_string('destinatarios', 'local_aulasegura'), 'comentario' => get_string('comentario', 'local_aulasegura'),
         'ip' => 'IP'];
-    \core\dataformat::download_data('aulasegura-notificaciones-' . date('Ymd'), $exportar, $columnas, $rs, function($n) {
+    \core\dataformat::download_data('aulasegura-notificaciones-' . date('Ymd'), $exportar, $columnas, $rs, function ($n) {
         return ['fecha' => date('Y-m-d H:i', (int) $n->timecreated), 'nombre' => vista::celda($n->nombre),
             'email' => vista::celda($n->email), 'curso' => $n->cursocodigo, 'certificado' => $n->codigo,
             'destinatarios' => vista::celda($n->destinatarios), 'comentario' => vista::celda($n->comentario),
@@ -53,9 +76,13 @@ foreach ($registros as $n) {
         s($n->comentario),
     ];
 }
-echo html_writer::div(get_string('totalresultados', 'local_aulasegura', $total), 'small text-muted mb-2');
+echo html_writer::div(get_string((int) $total === 1 ? 'totalresultado' : 'totalresultados', 'local_aulasegura', $total), 'small text-muted mb-2');
 echo html_writer::table($tabla);
 echo $OUTPUT->paging_bar($total, $pagina, $porpagina, $PAGE->url);
-echo $OUTPUT->download_dataformat_selector(get_string('exportar', 'local_aulasegura'), $PAGE->url->out_omit_querystring(),
-    'exportar', ['sesskey' => sesskey()]);
+echo $OUTPUT->download_dataformat_selector(
+    get_string('exportar', 'local_aulasegura'),
+    $PAGE->url->out_omit_querystring(),
+    'exportar',
+    ['sesskey' => sesskey()]
+);
 echo $OUTPUT->footer();

@@ -1,4 +1,26 @@
 <?php
+// This file is part of Moodle - https://moodle.org/
+//
+// Moodle is free software: you can redistribute it and/or modify
+// it under the terms of the GNU General Public License as published by
+// the Free Software Foundation, either version 3 of the License, or
+// (at your option) any later version.
+//
+// Moodle is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU General Public License for more details.
+//
+// You should have received a copy of the GNU General Public License
+// along with Moodle.  If not, see <https://www.gnu.org/licenses/>.
+
+/**
+ * Notificación de la finalización de un curso.
+ *
+ * @package    local_aulasegura
+ * @copyright  2026 Aula Segura
+ * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
+ */
 
 require_once(__DIR__ . '/../../config.php');
 
@@ -39,8 +61,12 @@ if ($form->is_cancelled()) {
 }
 if ($datos = $form->get_data()) {
     $enviados = notificador::enviar($cert, $form->seleccionados($datos), (string) $datos->comentario);
-    redirect($volver, get_string('notificacionenviada', 'local_aulasegura', $enviados), null,
-        \core\output\notification::NOTIFY_SUCCESS);
+    redirect(
+        $volver,
+        get_string($enviados === 1 ? 'notificacionenviadauno' : 'notificacionenviada', 'local_aulasegura', $enviados),
+        null,
+        \core\output\notification::NOTIFY_SUCCESS
+    );
 }
 
 echo $OUTPUT->header();

@@ -1,4 +1,26 @@
 <?php
+// This file is part of Moodle - https://moodle.org/
+//
+// Moodle is free software: you can redistribute it and/or modify
+// it under the terms of the GNU General Public License as published by
+// the Free Software Foundation, either version 3 of the License, or
+// (at your option) any later version.
+//
+// Moodle is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU General Public License for more details.
+//
+// You should have received a copy of the GNU General Public License
+// along with Moodle.  If not, see <https://www.gnu.org/licenses/>.
+
+/**
+ * CLI: aplica la configuración de Aula Segura.
+ *
+ * @package    local_aulasegura
+ * @copyright  2026 Aula Segura
+ * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
+ */
 
 define('CLI_SCRIPT', true);
 
@@ -15,11 +37,13 @@ require_once($CFG->dirroot . '/user/profile/definelib.php');
 ], ['h' => 'help']);
 
 if ($opciones['help']) {
-    cli_writeln("Aplica la configuración de Aula Segura sobre Moodle.\n\n  --fichero=RUTA   configuración (por defecto /etc/aulasegura/aulasegura.conf)\n  --secretos=RUTA  secretos (por defecto /etc/aulasegura/secretos.conf)");
+    cli_writeln("Aplica la configuración de Aula Segura sobre Moodle.\n\n"
+        . "  --fichero=RUTA   configuración (por defecto /etc/aulasegura/aulasegura.conf)\n"
+        . "  --secretos=RUTA  secretos (por defecto /etc/aulasegura/secretos.conf)");
     exit(0);
 }
 
-$leer = function(string $ruta): array {
+$leer = function (string $ruta): array {
     if (!is_readable($ruta)) {
         return [];
     }
@@ -106,6 +130,9 @@ $ajustes = [
     'showuseridentity' => 'email,department',
     'hiddenuserfields' => 'description,city,country,timezone,firstaccess,lastip,mycourses,groups,suspended',
     'block_html_allowcssclasses' => 0,
+    'forceclean' => 1,
+    'allowobjectembed' => 0,
+    'enabletrusttext' => 0,
     'loglifetime' => 0,
     'profileroles' => '',
     'enableaccessibilitytools' => 1,
@@ -113,11 +140,57 @@ $ajustes = [
     'allowindexing' => 2,
     'agedigitalconsentverification' => 0,
     'sitepolicyhandler' => '',
+    'maxbytes' => 268435456,
+    'usecomments' => 0,
+    'usetags' => 0,
 ];
 $paso('Bastionado de Moodle');
 foreach ($ajustes as $k => $valor) {
     set_config($k, $valor);
 }
+
+$paso('Módulos, bloques y filtros sin uso');
+$modulos = core_plugin_manager::resolve_plugininfo_class('mod');
+foreach ($DB->get_fieldset('modules', 'name') as $modulo) {
+    $modulos::enable_plugin($modulo, in_array($modulo, ['page', 'quiz', 'qbank'], true) ? 1 : 0);
+}
+$bloques = core_plugin_manager::resolve_plugininfo_class('block');
+foreach (
+    ['tag_flickr', 'tag_youtube', 'rss_client', 'globalsearch', 'blog_menu', 'blog_recent', 'blog_tags', 'badges',
+        'online_users', 'login', 'mentees', 'social_activities', 'private_files', 'comments', 'tags'] as $bloque
+) {
+    if ($DB->record_exists('block', ['name' => $bloque])) {
+        $bloques::enable_plugin($bloque, 0);
+    }
+}
+require_once($CFG->libdir . '/filterlib.php');
+foreach (['mathjaxloader', 'displayh5p'] as $filtro) {
+    if (core_component::get_component_directory('filter_' . $filtro)) {
+        filter_set_global_state($filtro, TEXTFILTER_DISABLED);
+    }
+}
+require_once($CFG->dirroot . '/repository/lib.php');
+foreach (['contentbank', 'url', 'user', 'wikimedia'] as $repositorio) {
+    $tipo = repository::get_type_by_typename($repositorio);
+    if ($tipo && $tipo->get_visible()) {
+        $tipo->update_visibility(false);
+    }
+}
+$tarea = \core\task\manager::get_scheduled_task(\core\task\h5p_get_content_types_task::class);
+if ($tarea && !$tarea->get_disabled()) {
+    $tarea->set_disabled(true);
+    \core\task\manager::configure_scheduled_task($tarea);
+}
+foreach (array_unique([(int) $CFG->defaultuserroleid, (int) $DB->get_field('role', 'id', ['shortname' => 'user'])]) as $rolid) {
+    if ($rolid) {
+        unassign_capability('moodle/user:manageownfiles', $rolid, context_system::instance()->id);
+    }
+}
+$menu = array_filter(
+    preg_split('/\R/', (string) get_config('core', 'customusermenuitems')),
+    fn($l) => trim($l) !== '' && !str_starts_with(trim($l), 'privatefiles,')
+);
+set_config('customusermenuitems', implode("\n", $menu));
 
 $paso('Idiomas');
 require_once($CFG->libdir . '/filterlib.php');
@@ -169,9 +242,11 @@ $paso('Imagen corporativa');
 $color = fn(string $k, string $d = '') => preg_match('/^#[0-9a-fA-F]{6}$/', $v($k)) ? core_text::strtolower($v($k)) : $d;
 $fs = get_file_storage();
 $sistema = context_system::instance();
-$imagen = function(string $ruta, string $componente, string $area, array $tipos) use ($fs, $sistema): bool {
-    if ($ruta === '' || !is_readable($ruta) || filesize($ruta) > 5242880
-            || !in_array(core_text::strtolower(pathinfo($ruta, PATHINFO_EXTENSION)), $tipos, true)) {
+$imagen = function (string $ruta, string $componente, string $area, array $tipos) use ($fs, $sistema): bool {
+    if (
+        $ruta === '' || !is_readable($ruta) || filesize($ruta) > 5242880
+            || !in_array(core_text::strtolower(pathinfo($ruta, PATHINFO_EXTENSION)), $tipos, true)
+    ) {
         if ($ruta !== '') {
             cli_problem('    Imagen no válida o ilegible: ' . $ruta);
         }
@@ -189,7 +264,7 @@ set_config('organizacion', $v('ORGANIZACION'), 'local_aulasegura');
 set_config('color', $color('COLOR', '#111111'), 'local_aulasegura');
 set_config('firmante_nombre', $v('FIRMANTE_NOMBRE'), 'local_aulasegura');
 set_config('firmante_cargo', $v('FIRMANTE_CARGO'), 'local_aulasegura');
-$cambio = function(string $marca, string $valor, callable $aplicar): void {
+$cambio = function (string $marca, string $valor, callable $aplicar): void {
     if (get_config('local_aulasegura', 'conf_' . $marca) !== $valor && $aplicar() !== false) {
         set_config('conf_' . $marca, $valor, 'local_aulasegura');
     }
@@ -201,8 +276,11 @@ foreach (['logo', 'logocompact'] as $area) {
 $cambio('favicon', $huella($v('FAVICON')), fn() => $imagen($v('FAVICON'), 'core_admin', 'favicon', array_merge($tipos, ['ico'])));
 if (core_component::get_component_directory('theme_aulasegura')) {
     require_once($CFG->dirroot . '/theme/aulasegura/lib.php');
-    $tema = fn(string $ajuste, string $valor) => $cambio('tema_' . $ajuste, $valor,
-        fn() => set_config($ajuste, $valor, 'theme_aulasegura'));
+    $tema = fn(string $ajuste, string $valor) => $cambio(
+        'tema_' . $ajuste,
+        $valor,
+        fn() => set_config($ajuste, $valor, 'theme_aulasegura')
+    );
     $modos = ['claro' => 'light', 'oscuro' => 'dark', 'auto' => 'auto', 'light' => 'light', 'dark' => 'dark'];
     $tema('colorprincipal', $color('COLOR', '#111111'));
     $tema('coloracento', $color('COLOR_ACENTO'));
@@ -210,8 +288,11 @@ if (core_component::get_component_directory('theme_aulasegura')) {
     $tema('bienvenida_es', str_replace('\\n', "\n", $v('TEXTO_ACCESO')));
     $tema('bienvenida_en', str_replace('\\n', "\n", $v('TEXTO_ACCESO_EN')));
     $tema('pie', $v('PIE_TEXTO'));
-    $cambio('imagenacceso', $huella($v('IMAGEN_ACCESO')),
-        fn() => $imagen($v('IMAGEN_ACCESO'), 'theme_aulasegura', 'imagenacceso', $tipos));
+    $cambio(
+        'imagenacceso',
+        $huella($v('IMAGEN_ACCESO')),
+        fn() => $imagen($v('IMAGEN_ACCESO'), 'theme_aulasegura', 'imagenacceso', $tipos)
+    );
     set_config('theme', 'aulasegura');
     unset_config('scss', 'theme_boost');
     unset_config('brandcolor', 'theme_boost');
@@ -233,6 +314,7 @@ set_config('audiencia_auth', $v('AUDIENCIA_AUTH', 'oidc'), 'local_aulasegura');
 set_config('aviso_dias', (int) $v('AVISO_DIAS', '30'), 'local_aulasegura');
 set_config('verificacion_publica', $si('VERIFICACION_PUBLICA') ? 1 : 0, 'local_aulasegura');
 set_config('auditoria_syslog', $si('AUDITORIA_SYSLOG') ? 1 : 0, 'local_aulasegura');
+set_config('syslog_remoto', $v('SYSLOG_REMOTO') !== '' ? 1 : 0, 'local_aulasegura');
 \local_aulasegura\certificado::secreto();
 unset_config('secreto', 'local_aulasegura');
 
@@ -242,8 +324,10 @@ if (!$categoria) {
     $categoria = (object) ['name' => 'Aula Segura', 'sortorder' => $DB->count_records('user_info_category') + 1];
     $categoria->id = $DB->insert_record('user_info_category', $categoria);
 }
-$multi = fn(string $clave) => \local_aulasegura\i18n::titulo(array_combine($disponibles,
-    array_map(fn($l) => $sm->get_string($clave, 'local_aulasegura', null, $l), $disponibles)));
+$multi = fn(string $clave) => \local_aulasegura\i18n::titulo(array_combine(
+    $disponibles,
+    array_map(fn($l) => $sm->get_string($clave, 'local_aulasegura', null, $l), $disponibles)
+));
 foreach (['puesto' => $multi('campo_puesto'), 'responsable_email' => $multi('campo_responsable')] as $corto => $nombre) {
     if ($DB->record_exists('user_info_field', ['shortname' => $corto])) {
         $DB->set_field('user_info_field', 'name', $nombre, ['shortname' => $corto]);
@@ -259,37 +343,7 @@ foreach (['puesto' => $multi('campo_puesto'), 'responsable_email' => $multi('cam
 }
 
 $paso('Rol «Gestor de formación»');
-$rol = $DB->get_record('role', ['shortname' => 'gestorformacion']);
-if (!$rol) {
-    $rolid = create_role($multi('rol_gestor'), 'gestorformacion', $multi('rol_gestor_desc'), 'editingteacher');
-} else {
-    $rolid = $rol->id;
-    $DB->update_record('role', (object) ['id' => $rolid, 'archetype' => 'editingteacher', 'name' => $multi('rol_gestor'),
-        'description' => $multi('rol_gestor_desc')]);
-}
-set_role_contextlevels($rolid, [CONTEXT_SYSTEM]);
-$DB->delete_records('role_capabilities', ['roleid' => $rolid]);
-foreach (get_default_capabilities('editingteacher') as $cap => $permiso) {
-    assign_capability($cap, $permiso, $rolid, $sistema->id, true);
-}
-foreach (['role_allow_assign' => 'roleid', 'role_allow_override' => 'roleid', 'role_allow_switch' => 'roleid'] as $tabla => $campo) {
-    $DB->delete_records($tabla, [$campo => $rolid]);
-}
-foreach (['local/aulasegura:ver', 'local/aulasegura:gestionar', 'local/aulasegura:importar', 'moodle/course:create',
-        'moodle/category:viewcourselist', 'moodle/course:viewhiddencourses', 'moodle/site:viewparticipants',
-        'moodle/user:viewdetails'] as $cap) {
-    assign_capability($cap, CAP_ALLOW, $rolid, $sistema->id, true);
-}
-foreach (['moodle/site:config', 'moodle/site:configview', 'moodle/role:manage', 'moodle/role:assign', 'moodle/role:override',
-        'moodle/role:safeoverride', 'moodle/role:switchroles', 'moodle/user:create', 'moodle/user:update', 'moodle/user:delete',
-        'moodle/user:editprofile', 'moodle/user:loginas', 'moodle/site:uploadusers', 'moodle/cohort:manage',
-        'moodle/course:delete', 'moodle/restore:restorecourse', 'moodle/restore:restoreactivity', 'moodle/restore:restoresection',
-        'moodle/restore:uploadfile', 'moodle/course:changecategory'] as $cap) {
-    if (get_capability_info($cap)) {
-        assign_capability($cap, CAP_PROHIBIT, $rolid, $sistema->id, true);
-    }
-}
-$sistema->mark_dirty();
+\local_aulasegura\rol::configurar_gestor($multi('rol_gestor'), $multi('rol_gestor_desc'));
 
 $paso('MFA');
 set_config('enabled', 1, 'tool_mfa');
@@ -307,31 +361,37 @@ set_config('graceperiod', 3600, 'factor_grace');
 foreach (['nosetup', 'iprange', 'email', 'token', 'cohort', 'role', 'admin', 'capability', 'sms'] as $f) {
     set_config('enabled', 0, 'factor_' . $f);
 }
-set_config('enabled', 0, 'factor_webauthn');
+set_config('enabled', 1, 'factor_webauthn');
 set_config('weight', 100, 'factor_webauthn');
+set_config('userverification', 'preferred', 'factor_webauthn');
+set_config('authenticatortypes', 'usb,nfc,ble,hybrid,internal', 'factor_webauthn');
+set_config('factor_order', 'totp,webauthn,auth,grace', 'tool_mfa');
 
 $paso('Antivirus');
+set_config('notifyemail', $v('ADMIN_EMAIL'), 'antivirus');
 if ($si('ANTIVIRUS') && file_exists('/var/run/clamav/clamd.ctl')) {
     set_config('antiviruses', 'clamav');
     set_config('runningmethod', 'unixsocket', 'antivirus_clamav');
     set_config('pathtounixsocket', '/var/run/clamav/clamd.ctl', 'antivirus_clamav');
     set_config('clamfailureonupload', $v('ANTIVIRUS_FALLO', 'actlikevirus'), 'antivirus_clamav');
 } else if ($si('ANTIVIRUS')) {
-    cli_writeln('    aviso: ClamAV no está en marcha; el antivirus se activará en la siguiente ejecución.');
+    cli_problem('    ERROR: ANTIVIRUS=si pero no existe el socket de clamd (/var/run/clamav/clamd.ctl): las subidas de ficheros '
+        . 'no se analizan. Arranca clamav-daemon y vuelve a ejecutar «aulasegura configurar».');
 }
 
 $paso('Entra ID (Microsoft 365)');
 $tenant = $v('ENTRA_TENANT');
 $cliente = $v('ENTRA_CLIENTE');
 $secreto = $v('ENTRA_SECRETO');
-$auths = array_filter(explode(',', (string) get_config('core', 'auth')));
-if ($tenant !== '' && $cliente !== '' && $secreto !== '') {
+$auths = [];
+$concertificado = $v('ENTRA_AUTENTICACION') === 'certificado';
+if ($tenant !== '' && $cliente !== '' && ($secreto !== '' || $concertificado)) {
     $base = 'https://login.microsoftonline.com/' . $tenant;
     $oidc = [
         'idptype' => 1,
         'clientid' => $cliente,
         'clientauthmethod' => 1,
-        'clientsecret' => $secreto,
+        'clientsecret' => $concertificado ? '' : $secreto,
         'authendpoint' => $base . '/oauth2/authorize',
         'tokenendpoint' => $base . '/oauth2/token',
         'oidcresource' => 'https://graph.microsoft.com',
@@ -351,19 +411,22 @@ if ($tenant !== '' && $cliente !== '' && $secreto !== '') {
         'field_map_profile_field_puesto' => 'jobTitle',
         'field_map_profile_field_responsable_email' => 'manager_email',
     ];
-    foreach (['firstname', 'lastname', 'email', 'department', 'institution', 'profile_field_puesto',
-            'profile_field_responsable_email'] as $campo) {
+    foreach (
+        ['firstname', 'lastname', 'email', 'department', 'institution', 'profile_field_puesto',
+            'profile_field_responsable_email'] as $campo
+    ) {
         $oidc['field_updatelocal_' . $campo] = 'always';
         $oidc['field_lock_' . $campo] = 'locked';
     }
     foreach ($oidc as $k => $valor) {
         set_config($k, $valor, 'auth_oidc');
     }
-    if (!in_array('oidc', $auths, true)) {
-        $auths[] = 'oidc';
-    }
-    set_config('usersync', 'create,update,suspend,reenable,disabledsyncsuspend,disabledsyncreenable,match,matchswitchauth',
-        'local_o365');
+    $auths[] = 'oidc';
+    set_config(
+        'usersync',
+        'create,update,suspend,reenable,disabledsyncsuspend,disabledsyncreenable,match,matchswitchauth',
+        'local_o365'
+    );
     set_config('usersync_suspension_h', 2, 'local_o365');
     set_config('usersync_suspension_m', 0, 'local_o365');
     set_config('coursesync', 'off', 'local_o365');
@@ -371,7 +434,7 @@ if ($tenant !== '' && $cliente !== '' && $secreto !== '') {
 } else {
     cli_writeln('    aviso: sin datos de Entra ID; sólo podrá entrar el usuario local de seguridad.');
 }
-set_config('auth', implode(',', array_unique($auths)));
+set_config('auth', implode(',', $auths));
 
 $paso('Matriculación');
 $enrols = array_filter(explode(',', (string) $CFG->enrol_plugins_enabled));
@@ -382,6 +445,11 @@ foreach (['manual', 'self', 'cohort'] as $e) {
 }
 $enrols = array_values(array_diff($enrols, ['guest']));
 set_config('enrol_plugins_enabled', implode(',', $enrols));
+
+$paso('Campos bloqueados en cuentas locales');
+foreach (['firstname', 'lastname', 'email', 'department'] as $campo) {
+    set_config('field_lock_' . $campo, 'locked', 'auth_manual');
+}
 
 $paso('Cuenta local de seguridad');
 $admin = get_admin();

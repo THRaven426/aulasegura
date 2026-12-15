@@ -1,7 +1,33 @@
 <?php
+// This file is part of Moodle - https://moodle.org/
+//
+// Moodle is free software: you can redistribute it and/or modify
+// it under the terms of the GNU General Public License as published by
+// the Free Software Foundation, either version 3 of the License, or
+// (at your option) any later version.
+//
+// Moodle is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU General Public License for more details.
+//
+// You should have received a copy of the GNU General Public License
+// along with Moodle.  If not, see <https://www.gnu.org/licenses/>.
 
-defined('MOODLE_INTERNAL') || die();
+/**
+ * Pasos de actualización de local_aulasegura.
+ *
+ * @package    local_aulasegura
+ * @copyright  2026 Aula Segura
+ * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
+ */
 
+/**
+ * Actualiza local_aulasegura.
+ *
+ * @param int $oldversion
+ * @return bool
+ */
 function xmldb_local_aulasegura_upgrade($oldversion) {
     global $DB;
     $dbman = $DB->get_manager();
@@ -25,6 +51,39 @@ function xmldb_local_aulasegura_upgrade($oldversion) {
         $rs->close();
         unset_config('secreto', 'local_aulasegura');
         upgrade_plugin_savepoint(true, 2026112500, 'local', 'aulasegura');
+    }
+
+    if ($oldversion < 2026121600) {
+        if ($DB->record_exists('role', ['shortname' => \local_aulasegura\rol::GESTOR])) {
+            \local_aulasegura\rol::configurar_gestor();
+        }
+        upgrade_plugin_savepoint(true, 2026121600, 'local', 'aulasegura');
+    }
+
+    if ($oldversion < 2026121601) {
+        $conversor = [\local_aulasegura\importador\conversor::class, 'iframes_a_enlaces'];
+        $rs = $DB->get_recordset_sql("SELECT p.id, p.content FROM {page} p
+                                        JOIN {local_aulasegura_curso} a ON a.courseid = p.course
+                                       WHERE " . $DB->sql_like('p.content', ':marca', false), ['marca' => '%<iframe%']);
+        foreach ($rs as $pagina) {
+            $DB->set_field('page', 'content', $conversor($pagina->content), ['id' => $pagina->id]);
+        }
+        $rs->close();
+        $rs = $DB->get_recordset_sql("SELECT c.id, c.summary FROM {course} c
+                                        JOIN {local_aulasegura_curso} a ON a.courseid = c.id
+                                       WHERE " . $DB->sql_like('c.summary', ':marca', false), ['marca' => '%<iframe%']);
+        foreach ($rs as $curso) {
+            $DB->set_field('course', 'summary', $conversor($curso->summary), ['id' => $curso->id]);
+        }
+        $rs->close();
+        upgrade_plugin_savepoint(true, 2026121601, 'local', 'aulasegura');
+    }
+
+    if ($oldversion < 2026121603) {
+        if ($DB->record_exists('role', ['shortname' => \local_aulasegura\rol::GESTOR])) {
+            \local_aulasegura\rol::configurar_gestor();
+        }
+        upgrade_plugin_savepoint(true, 2026121603, 'local', 'aulasegura');
     }
 
     return true;

@@ -1,14 +1,50 @@
 <?php
+// This file is part of Moodle - https://moodle.org/
+//
+// Moodle is free software: you can redistribute it and/or modify
+// it under the terms of the GNU General Public License as published by
+// the Free Software Foundation, either version 3 of the License, or
+// (at your option) any later version.
+//
+// Moodle is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU General Public License for more details.
+//
+// You should have received a copy of the GNU General Public License
+// along with Moodle.  If not, see <https://www.gnu.org/licenses/>.
+
+/**
+ * Notificación de finalización por correo.
+ *
+ * @package    local_aulasegura
+ * @copyright  2026 Aula Segura
+ * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
+ */
 
 namespace local_aulasegura;
 
-defined('MOODLE_INTERNAL') || die();
-
+/**
+ * Notificación de finalización por correo.
+ *
+ * @package    local_aulasegura
+ * @copyright  2026 Aula Segura
+ * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
+ */
 class notificador {
-
+    /** @var string Tabla de notificaciones. */
     const TABLA = 'local_aulasegura_notif';
+    /** @var int Segundos de espera entre notificaciones del mismo certificado. */
     const ESPERA = 600;
 
+    /**
+     * Destinatarios que puede elegir el usuario.
+     *
+     * @param \stdClass $cert
+     * @param \stdClass $cfg
+     * @param \stdClass $usuario
+     * @return array
+     */
     public static function opciones(\stdClass $cert, \stdClass $cfg, \stdClass $usuario): array {
         global $CFG;
         require_once($CFG->dirroot . '/user/profile/lib.php');
@@ -27,11 +63,25 @@ class notificador {
         return $opciones;
     }
 
+    /**
+     * Notificaciones enviadas de un certificado.
+     *
+     * @param int $certid
+     * @return array
+     */
     public static function enviadas(int $certid): array {
         global $DB;
         return $DB->get_records(self::TABLA, ['certid' => $certid], 'timecreated DESC');
     }
 
+    /**
+     * Envía la notificación y la registra.
+     *
+     * @param \stdClass $cert
+     * @param array $emails
+     * @param string $comentario
+     * @return int
+     */
     public static function enviar(\stdClass $cert, array $emails, string $comentario): int {
         global $DB, $USER, $CFG;
         $cfg = curso::por_curso($cert->courseid);
@@ -75,13 +125,32 @@ class notificador {
                 $destino->lastname = '';
                 $destino->mailformat = 1;
                 $destino->emailstop = 0;
-                if (email_to_user($destino, $usuario, $asunto, $texto, $html, $ruta, certificado::nombre_fichero($cert),
-                        false, $usuario->email, fullname($usuario))) {
+                if (
+                    email_to_user(
+                        $destino,
+                        $usuario,
+                        $asunto,
+                        $texto,
+                        $html,
+                        $ruta,
+                        certificado::nombre_fichero($cert),
+                        false,
+                        $usuario->email,
+                        fullname($usuario)
+                    )
+                ) {
                     $enviados++;
                 }
             }
-            email_to_user($usuario, \core_user::get_noreply_user(), get_string('notif_copia', 'local_aulasegura', $datos),
-                $texto, $html, $ruta, certificado::nombre_fichero($cert));
+            email_to_user(
+                $usuario,
+                \core_user::get_noreply_user(),
+                get_string('notif_copia', 'local_aulasegura', $datos),
+                $texto,
+                $html,
+                $ruta,
+                certificado::nombre_fichero($cert)
+            );
         } finally {
             @unlink($ruta);
             @rmdir($dir);
@@ -100,7 +169,7 @@ class notificador {
             'objectid' => $registro->id,
             'context' => \context_course::instance($cert->courseid),
             'relateduserid' => $cert->userid,
-            'other' => ['codigo' => $cert->codigo, 'curso' => $cert->cursocodigo],
+            'other' => ['codigo' => $cert->codigo, 'curso' => $cert->cursocodigo, 'destinatarios' => array_values($emails)],
         ])->trigger();
         return $enviados;
     }

@@ -1,11 +1,38 @@
 <?php
+// This file is part of Moodle - https://moodle.org/
+//
+// Moodle is free software: you can redistribute it and/or modify
+// it under the terms of the GNU General Public License as published by
+// the Free Software Foundation, either version 3 of the License, or
+// (at your option) any later version.
+//
+// Moodle is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU General Public License for more details.
+//
+// You should have received a copy of the GNU General Public License
+// along with Moodle.  If not, see <https://www.gnu.org/licenses/>.
+
+/**
+ * Conversión de Markdown a HTML saneado.
+ *
+ * @package    local_aulasegura
+ * @copyright  2026 Aula Segura
+ * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
+ */
 
 namespace local_aulasegura\importador;
 
-defined('MOODLE_INTERNAL') || die();
-
+/**
+ * Markdown a HTML saneado.
+ *
+ * @package    local_aulasegura
+ * @copyright  2026 Aula Segura
+ * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
+ */
 class conversor {
-
+    /** @var array Clases de los bloques destacados. */
     const CLASES = [
         'aviso' => 'alert alert-warning',
         'importante' => 'alert alert-danger',
@@ -19,13 +46,26 @@ class conversor {
         'note' => 'alert alert-info',
     ];
 
+    /** @var paquete Paquete de origen. */
     protected $paquete;
+    /** @var array Ficheros referenciados. */
     public $usados = [];
 
+    /**
+     * Constructor.
+     *
+     * @param paquete $paquete
+     */
     public function __construct(paquete $paquete) {
         $this->paquete = $paquete;
     }
 
+    /**
+     * Convierte Markdown en HTML saneado.
+     *
+     * @param string $markdown
+     * @return string
+     */
     public function html(string $markdown): string {
         $lineas = explode("\n", $markdown);
         $salida = '';
@@ -58,12 +98,18 @@ class conversor {
         return $salida;
     }
 
+    /**
+     * Conversión de un fragmento de Markdown.
+     *
+     * @param string $texto
+     * @return string
+     */
     protected function markdown(string $texto): string {
         if (trim($texto) === '') {
             return '';
         }
         $html = purify_html(markdown_to_html($texto));
-        $html = preg_replace_callback('/\b(src|href)="([^"]+)"/u', function($m) {
+        $html = preg_replace_callback('/\b(src|href)="([^"]+)"/u', function ($m) {
             $ref = html_entity_decode($m[2]);
             if (preg_match('#^(https?:|mailto:|\#)#i', $ref)) {
                 if ($m[1] === 'href' && preg_match('#^https?:#i', $ref)) {
@@ -82,6 +128,12 @@ class conversor {
         return $html;
     }
 
+    /**
+     * Registra un fichero del paquete y devuelve su nombre.
+     *
+     * @param string $ref
+     * @return string|null
+     */
     protected function registrar(string $ref): ?string {
         $ruta = $this->paquete->ficheros[$ref] ?? $this->paquete->resolver($ref);
         if ($ruta === null || !in_array(strtolower(pathinfo($ruta, PATHINFO_EXTENSION)), paquete::MEDIA, true)) {
@@ -95,20 +147,21 @@ class conversor {
         return $nombre;
     }
 
+    /**
+     * HTML de un vídeo o audio.
+     *
+     * @param string $tipo
+     * @param string $ref
+     * @param string $titulo
+     * @return string
+     */
     protected function medio(string $tipo, string $ref, string $titulo): string {
         $cabecera = $titulo !== '' ? '<p class="font-weight-bold fw-bold mb-1">' . s($titulo) . '</p>' : '';
         if (preg_match('#^https?://#i', $ref)) {
-            $url = s($ref);
-            $host = \core_text::strtolower((string) parse_url($ref, PHP_URL_HOST));
-            $incrustable = preg_match('#^https://#i', $ref)
-                && preg_match('/(^|\.)(sharepoint\.com|microsoftstream\.com)$/', $host);
-            if (!$incrustable) {
-                return '<div class="aulasegura-video mb-3">' . $cabecera . '<a href="' . $url . '">' . $url . '</a></div>';
+            if (!self::incrustable($ref)) {
+                return '<div class="aulasegura-video mb-3">' . $cabecera . '<a href="' . s($ref) . '">' . s($ref) . '</a></div>';
             }
-            return '<div class="aulasegura-video mb-3">' . $cabecera
-                . '<div class="ratio ratio-16x9"><iframe src="' . $url . '" allowfullscreen loading="lazy" '
-                . 'sandbox="allow-scripts allow-same-origin allow-presentation allow-popups" '
-                . 'referrerpolicy="strict-origin-when-cross-origin" title="' . s($titulo ?: 'video') . '"></iframe></div></div>';
+            return '<div class="aulasegura-video mb-3">' . $cabecera . self::enlace_incrustado($ref, $titulo) . '</div>';
         }
         $nombre = $this->registrar($ref);
         if ($nombre === null) {
@@ -122,5 +175,57 @@ class conversor {
         }
         return '<div class="aulasegura-video mb-3">' . $cabecera . '<video controls preload="metadata" class="w-100" '
             . 'controlslist="nodownload"><source src="' . $src . '" type="' . s($mime) . '"></video></div>';
+    }
+
+    /**
+     * Indica si la URL es de SharePoint o Stream.
+     *
+     * @param string $url
+     * @return bool
+     */
+    public static function incrustable(string $url): bool {
+        $host = \core_text::strtolower((string) parse_url($url, PHP_URL_HOST));
+        return preg_match('#^https://#i', $url) === 1 && preg_match('/(^|\.)(sharepoint\.com|microsoftstream\.com)$/', $host) === 1;
+    }
+
+    /**
+     * Enlace que el navegador sustituye por el reproductor.
+     *
+     * @param string $url
+     * @param string $titulo
+     * @return string
+     */
+    public static function enlace_incrustado(string $url, string $titulo): string {
+        return '<a class="aulasegura-incrustado" href="' . s($url) . '" target="_blank">' . s($titulo !== '' ? $titulo : $url) . '</a>';
+    }
+
+    /**
+     * Sustituye los iframes por enlaces.
+     *
+     * @param string $html
+     * @return string
+     */
+    public static function iframes_a_enlaces(string $html): string {
+        if (stripos($html, '<iframe') === false) {
+            return $html;
+        }
+        $cambiar = function (array $m): string {
+            $atributos = $m[1];
+            if (!preg_match('/\bsrc="([^"]*)"/i', $atributos, $src)) {
+                return '';
+            }
+            $url = html_entity_decode($src[1], ENT_QUOTES | ENT_HTML5, 'UTF-8');
+            $titulo = preg_match('/\btitle="([^"]*)"/i', $atributos, $t)
+                ? html_entity_decode($t[1], ENT_QUOTES | ENT_HTML5, 'UTF-8') : '';
+            if (!preg_match('#^https?://#i', $url)) {
+                return '';
+            }
+            if (!self::incrustable($url)) {
+                return '<a href="' . s($url) . '" target="_blank">' . s($titulo !== '' ? $titulo : $url) . '</a>';
+            }
+            return self::enlace_incrustado($url, $titulo === 'video' ? '' : $titulo);
+        };
+        $html = preg_replace_callback('#<div class="ratio ratio-16x9">\s*<iframe\b([^>]*)>\s*</iframe>\s*</div>#i', $cambiar, $html);
+        return preg_replace_callback('#<iframe\b([^>]*)>.*?</iframe>#is', $cambiar, $html);
     }
 }

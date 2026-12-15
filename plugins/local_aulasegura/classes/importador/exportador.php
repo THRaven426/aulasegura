@@ -1,16 +1,50 @@
 <?php
+// This file is part of Moodle - https://moodle.org/
+//
+// Moodle is free software: you can redistribute it and/or modify
+// it under the terms of the GNU General Public License as published by
+// the Free Software Foundation, either version 3 of the License, or
+// (at your option) any later version.
+//
+// Moodle is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU General Public License for more details.
+//
+// You should have received a copy of the GNU General Public License
+// along with Moodle.  If not, see <https://www.gnu.org/licenses/>.
+
+/**
+ * Exportación de un curso a paquete ZIP.
+ *
+ * @package    local_aulasegura
+ * @copyright  2026 Aula Segura
+ * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
+ */
 
 namespace local_aulasegura\importador;
 
 use local_aulasegura\curso;
 
-defined('MOODLE_INTERNAL') || die();
-
+/**
+ * Exporta un curso a paquete ZIP.
+ *
+ * @package    local_aulasegura
+ * @copyright  2026 Aula Segura
+ * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
+ */
 class exportador {
-
+    /** @var array Ficheros del paquete. */
     protected $ficheros = [];
+    /** @var string Idioma principal. */
     protected $principal = 'es';
 
+    /**
+     * Genera el ZIP del curso.
+     *
+     * @param int $courseid
+     * @return string
+     */
     public static function zip(int $courseid): string {
         global $CFG;
         require_once($CFG->dirroot . '/question/engine/bank.php');
@@ -27,6 +61,13 @@ class exportador {
         return $zip;
     }
 
+    /**
+     * Variantes por idioma de un título multilang.
+     *
+     * @param string $texto
+     * @param string $defecto
+     * @return array
+     */
     public static function titulos(string $texto, string $defecto): array {
         if (preg_match_all('#<span lang="([a-z0-9_]+)" class="multilang">(.*?)</span>#su', $texto, $m, PREG_SET_ORDER)) {
             $r = [];
@@ -38,6 +79,13 @@ class exportador {
         return [$defecto => trim(html_entity_decode(strip_tags($texto), ENT_QUOTES | ENT_HTML5, 'UTF-8'))];
     }
 
+    /**
+     * Variantes por idioma de un bloque HTML.
+     *
+     * @param string $html
+     * @param string $defecto
+     * @return array
+     */
     public static function bloques(string $html, string $defecto): array {
         if (strpos($html, 'aulasegura-i18n') === false) {
             return [$defecto => $html];
@@ -63,6 +111,15 @@ class exportador {
         return $r ?: [$defecto => $html];
     }
 
+    /**
+     * Añade los ficheros referenciados y ajusta las rutas.
+     *
+     * @param string $html
+     * @param \context $contexto
+     * @param string $componente
+     * @param string $area
+     * @return string
+     */
     protected function medios(string $html, \context $contexto, string $componente, string $area): string {
         $fs = get_file_storage();
         foreach ($fs->get_area_files($contexto->id, $componente, $area, 0, 'id', false) as $f) {
@@ -78,7 +135,7 @@ class exportador {
                 $html = str_replace('@@PLUGINFILE@@/' . $ref, 'media/' . $nombre, $html);
             }
         }
-        $html = preg_replace_callback('#<p>\s*(<(video|audio)\b.*?</\2>)\s*</p>|<(video|audio)\b.*?</\3>#su', function($m) {
+        $html = preg_replace_callback('#<p>\s*(<(video|audio)\b.*?</\2>)\s*</p>|<(video|audio)\b.*?</\3>#su', function ($m) {
             $tipo = $m[2] !== '' ? $m[2] : $m[3];
             if (!preg_match('#src="(media/[^"]+|https?://[^"]+)"#', $m[0], $src)) {
                 return $m[0];
@@ -89,10 +146,23 @@ class exportador {
         return trim(str_replace("\r", '', $html));
     }
 
+    /**
+     * Texto plano de un fragmento HTML.
+     *
+     * @param string $html
+     * @return string
+     */
     protected function texto(string $html): string {
         return trim(preg_replace("/\n{3,}/", "\n\n", html_to_text($html, 0, false)));
     }
 
+    /**
+     * Genera los ficheros Markdown del curso.
+     *
+     * @param \stdClass $cfg
+     * @param \stdClass $course
+     * @return array
+     */
     protected function generar(\stdClass $cfg, \stdClass $course): array {
         global $DB;
         $titulos = self::titulos($course->fullname, 'es');
@@ -148,8 +218,12 @@ class exportador {
         foreach ($modinfo->get_instances_of('page') as $cm) {
             $page = $DB->get_record('page', ['id' => $cm->instance], 'id, name, content', MUST_EXIST);
             $nombres = self::titulos($page->name, $this->principal);
-            $contenidos = self::bloques($this->medios((string) $page->content, \context_module::instance($cm->id), 'mod_page',
-                'content'), $this->principal);
+            $contenidos = self::bloques($this->medios(
+                (string) $page->content,
+                \context_module::instance($cm->id),
+                'mod_page',
+                'content'
+            ), $this->principal);
             foreach ($idiomas as $idioma) {
                 $md[$idioma] .= "\n# " . ($nombres[$idioma] ?? reset($nombres)) . "\n\n" . ($contenidos[$idioma] ?? '') . "\n";
             }

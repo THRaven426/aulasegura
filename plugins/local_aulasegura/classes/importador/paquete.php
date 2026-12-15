@@ -1,34 +1,85 @@
 <?php
+// This file is part of Moodle - https://moodle.org/
+//
+// Moodle is free software: you can redistribute it and/or modify
+// it under the terms of the GNU General Public License as published by
+// the Free Software Foundation, either version 3 of the License, or
+// (at your option) any later version.
+//
+// Moodle is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU General Public License for more details.
+//
+// You should have received a copy of the GNU General Public License
+// along with Moodle.  If not, see <https://www.gnu.org/licenses/>.
+
+/**
+ * Lectura y validación de paquetes de curso.
+ *
+ * @package    local_aulasegura
+ * @copyright  2026 Aula Segura
+ * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
+ */
 
 namespace local_aulasegura\importador;
 
-defined('MOODLE_INTERNAL') || die();
-
+/**
+ * Paquete de curso (Markdown y medios).
+ *
+ * @package    local_aulasegura
+ * @copyright  2026 Aula Segura
+ * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
+ */
 class paquete {
-
+    /** @var array Claves admitidas en la cabecera. */
     const CLAVES = ['codigo', 'titulo', 'categoria', 'version', 'duracion', 'repetible', 'validez_meses', 'audiencia',
         'notificar', 'destinatarios', 'notificar_responsable', 'nota_minima', 'intentos', 'preguntas', 'autor', 'idioma', 'portada'];
+    /** @var array Extensiones de imagen admitidas. */
     const IMAGENES = ['png', 'jpg', 'jpeg', 'gif', 'webp'];
+    /** @var array Extensiones de medios admitidas. */
     const MEDIA = ['mp4', 'webm', 'm4v', 'mp3', 'ogg', 'png', 'jpg', 'jpeg', 'gif', 'webp', 'pdf'];
+    /** @var int Número máximo de ficheros en el ZIP. */
     const MAX_ENTRADAS = 2000;
-    const MAX_BYTES = 4294967296;
+    /** @var int Tamaño máximo descomprimido. */
+    const MAX_BYTES = 1073741824;
+    /** @var array Tipos de bloques destacados. */
     const BLOQUES = ['aviso', 'importante', 'consejo', 'ejemplo', 'nota', 'warning', 'important', 'tip', 'example', 'note'];
+    /** @var array Títulos que identifican la sección de la evaluación. */
     const TITULOS_CUESTIONARIO = ['cuestionario', 'evaluacion', 'evaluación', 'evaluación final', 'evaluacion final', 'test',
         'quiz', 'assessment', 'final assessment', 'evaluation', 'final quiz'];
 
+    /** @var string Directorio del paquete. */
     public $directorio;
+    /** @var array Cabecera. */
     public $meta = [];
+    /** @var string Introducción. */
     public $introduccion = '';
+    /** @var array Lecciones. */
     public $lecciones = [];
+    /** @var array Preguntas. */
     public $preguntas = [];
+    /** @var array Errores de validación. */
     public $errores = [];
+    /** @var array Avisos de validación. */
     public $avisos = [];
+    /** @var array Ficheros referenciados. */
     public $ficheros = [];
+    /** @var array Traducciones por idioma. */
     public $traducciones = [];
+    /** @var string|null Imagen de portada. */
     public $portada = null;
+    /** @var int Borrador de la portada (asistente). */
     public $portadaborrador = 0;
+    /** @var int Borrador de la introducción (asistente). */
     public $introduccionborrador = 0;
 
+    /**
+     * Carga un paquete desde un directorio.
+     *
+     * @param string $directorio
+     * @return self
+     */
     public static function desde_directorio(string $directorio): self {
         $p = new self();
         $p->directorio = rtrim($directorio, '/');
@@ -45,6 +96,9 @@ class paquete {
         return $p;
     }
 
+    /**
+     * Carga los ficheros curso.<idioma>.md.
+     */
     protected function cargar_traducciones(): void {
         $principal = $this->idioma();
         foreach (glob($this->directorio . '/curso.*.md') ?: [] as $fichero) {
@@ -75,15 +129,31 @@ class paquete {
         ksort($this->traducciones);
     }
 
+    /**
+     * Idioma principal.
+     *
+     * @return string
+     */
     public function idioma(): string {
         $idioma = \core_text::strtolower(trim((string) $this->meta('idioma', 'es')));
         return \local_aulasegura\i18n::valido($idioma) ? $idioma : 'es';
     }
 
+    /**
+     * Idiomas del paquete.
+     *
+     * @return array
+     */
     public function idiomas(): array {
         return array_merge([$this->idioma()], array_keys($this->traducciones));
     }
 
+    /**
+     * Valor para cada idioma.
+     *
+     * @param callable $valor
+     * @return array
+     */
     public function variantes(callable $valor): array {
         $resultado = [$this->idioma() => $valor($this)];
         foreach ($this->traducciones as $idioma => $t) {
@@ -92,6 +162,11 @@ class paquete {
         return $resultado;
     }
 
+    /**
+     * Comprueba que la traducción coincide con el original.
+     *
+     * @param paquete $principal
+     */
     protected function validar_traduccion(paquete $principal): void {
         foreach (array_keys($this->meta) as $clave) {
             if (!in_array($clave, ['titulo', 'idioma'], true)) {
@@ -104,11 +179,11 @@ class paquete {
         }
         $a = (object) ['esperado' => count($principal->lecciones), 'encontrado' => count($this->lecciones)];
         if ($a->esperado !== $a->encontrado) {
-            $this->errores[] = get_string('imp_tr_lecciones', 'local_aulasegura', $a);
+            $this->errores[] = get_string($a->encontrado === 1 ? 'imp_tr_leccion' : 'imp_tr_lecciones', 'local_aulasegura', $a);
         }
         $a = (object) ['esperado' => count($principal->preguntas), 'encontrado' => count($this->preguntas)];
         if ($a->esperado !== $a->encontrado) {
-            $this->errores[] = get_string('imp_tr_preguntas', 'local_aulasegura', $a);
+            $this->errores[] = get_string($a->encontrado === 1 ? 'imp_tr_pregunta' : 'imp_tr_preguntas', 'local_aulasegura', $a);
         } else {
             foreach ($principal->preguntas as $k => $p) {
                 $q = $this->preguntas[$k];
@@ -125,21 +200,71 @@ class paquete {
         $this->recoger_ficheros($this->introduccion);
     }
 
+    /**
+     * Tamaño máximo descomprimido según el espacio libre.
+     *
+     * @param string $directorio
+     * @return int
+     */
+    public static function limite_bytes(string $directorio): int {
+        $libre = @disk_free_space($directorio);
+        return $libre === false ? self::MAX_BYTES : (int) min(self::MAX_BYTES, floor($libre / 2));
+    }
+
+    /**
+     * Bytes ocupados por un directorio.
+     *
+     * @param string $directorio
+     * @return int
+     */
+    protected static function ocupado(string $directorio): int {
+        $total = 0;
+        $it = new \RecursiveIteratorIterator(new \RecursiveDirectoryIterator($directorio, \FilesystemIterator::SKIP_DOTS));
+        foreach ($it as $f) {
+            $total += $f->isFile() && !$f->isLink() ? $f->getSize() : 0;
+        }
+        return $total;
+    }
+
+    /**
+     * Paquete con el error de tamaño.
+     *
+     * @param int $limite
+     * @return self
+     */
+    protected static function demasiado_grande(int $limite): self {
+        $p = new self();
+        $p->errores[] = get_string(
+            'imp_zipgrande',
+            'local_aulasegura',
+            (object) ['entradas' => self::MAX_ENTRADAS, 'mb' => (int) floor($limite / 1048576)]
+        );
+        return $p;
+    }
+
+    /**
+     * Carga un paquete desde un ZIP.
+     *
+     * @param string $zip
+     * @return self
+     */
     public static function desde_zip(string $zip): self {
         $destino = make_request_directory();
+        $limite = self::limite_bytes($destino);
         $packer = get_file_packer('application/zip');
         $contenido = $packer->list_files($zip);
         $total = 0;
         foreach ($contenido ?: [] as $entrada) {
             $total += $entrada->is_directory ? 0 : (int) $entrada->size;
         }
-        if (is_array($contenido) && (count($contenido) > self::MAX_ENTRADAS || $total > self::MAX_BYTES)) {
-            $p = new self();
-            $p->errores[] = get_string('imp_zipgrande', 'local_aulasegura',
-                (object) ['entradas' => self::MAX_ENTRADAS, 'mb' => self::MAX_BYTES / 1048576]);
-            return $p;
+        if (is_array($contenido) && (count($contenido) > self::MAX_ENTRADAS || $total > $limite)) {
+            return self::demasiado_grande($limite);
         }
         $resultado = $packer->extract_to_pathname($zip, $destino);
+        if ($resultado && self::ocupado($destino) > $limite) {
+            remove_dir($destino, true);
+            return self::demasiado_grande($limite);
+        }
         if (!$resultado) {
             $p = new self();
             $p->errores[] = get_string('imp_zipinvalido', 'local_aulasegura');
@@ -154,19 +279,43 @@ class paquete {
         return self::desde_directorio($destino);
     }
 
+    /**
+     * Indica si el paquete no tiene errores.
+     *
+     * @return bool
+     */
     public function valido(): bool {
         return empty($this->errores);
     }
 
+    /**
+     * Valor de la cabecera.
+     *
+     * @param string $clave
+     * @param mixed $defecto
+     * @return mixed
+     */
     public function meta(string $clave, $defecto = null) {
         return array_key_exists($clave, $this->meta) && $this->meta[$clave] !== '' ? $this->meta[$clave] : $defecto;
     }
 
+    /**
+     * Convierte si/no en 1/0.
+     *
+     * @param mixed $valor
+     * @return int
+     */
     public static function si_no($valor): int {
         $v = \core_text::strtolower(trim((string) $valor));
         return in_array($v, ['si', 'sí', 's', 'yes', 'y', 'true', '1'], true) ? 1 : 0;
     }
 
+    /**
+     * Analiza el Markdown del curso.
+     *
+     * @param string $texto
+     * @return bool
+     */
     protected function analizar(string $texto): bool {
         $texto = str_replace(["\r\n", "\r"], "\n", $texto);
         if (substr($texto, 0, 3) === "\xEF\xBB\xBF") {
@@ -242,6 +391,11 @@ class paquete {
         return true;
     }
 
+    /**
+     * Analiza la sección de la evaluación.
+     *
+     * @param array $lineas
+     */
     protected function analizar_cuestionario(array $lineas): void {
         $actual = null;
         foreach ($lineas as $linea) {
@@ -268,6 +422,9 @@ class paquete {
         }
     }
 
+    /**
+     * Valida el paquete.
+     */
     public function validar(): void {
         $codigo = (string) $this->meta('codigo', '');
         if (!preg_match('/^[A-Z0-9][A-Z0-9-]{1,30}$/', $codigo)) {
@@ -297,8 +454,10 @@ class paquete {
             $this->errores[] = get_string('imp_validezrepetible', 'local_aulasegura');
         }
         $audiencia = trim((string) $this->meta('audiencia', 'todos'));
-        if (!in_array(\core_text::strtolower($audiencia), ['todos', 'voluntario'], true)
-                && \local_aulasegura\curso::departamentos($audiencia) === null) {
+        if (
+            !in_array(\core_text::strtolower($audiencia), ['todos', 'voluntario'], true)
+                && \local_aulasegura\curso::departamentos($audiencia) === null
+        ) {
             $this->errores[] = get_string('imp_audiencia', 'local_aulasegura');
         }
         if (self::si_no($this->meta('notificar', 'no'))) {
@@ -363,6 +522,11 @@ class paquete {
         }
     }
 
+    /**
+     * Recoge los ficheros referenciados.
+     *
+     * @param string $markdown
+     */
     protected function recoger_ficheros(string $markdown): void {
         $refs = [];
         if (preg_match_all('/!\[[^\]]*\]\(([^)\s]+)/u', $markdown, $m)) {
@@ -395,6 +559,12 @@ class paquete {
         }
     }
 
+    /**
+     * Ruta real de un fichero del paquete, o null si no es válida.
+     *
+     * @param string $ref
+     * @return string|null
+     */
     public function resolver(string $ref): ?string {
         if ($this->directorio === null) {
             return null;
@@ -410,6 +580,11 @@ class paquete {
         return $ruta;
     }
 
+    /**
+     * Duración estimada según el texto.
+     *
+     * @return int
+     */
     public function minutos_estimados(): int {
         $palabras = 0;
         $videos = 0;
@@ -423,6 +598,12 @@ class paquete {
         return (int) round($palabras / 130 + $videos * 4 + $porintento * 0.8);
     }
 
+    /**
+     * Número de imágenes, vídeos y audios de una lección.
+     *
+     * @param array $leccion
+     * @return array
+     */
     public static function medios(array $leccion): array {
         if (isset($leccion['markdown'])) {
             $md = $leccion['markdown'];
@@ -440,6 +621,11 @@ class paquete {
         ];
     }
 
+    /**
+     * Resumen para la vista previa.
+     *
+     * @return array
+     */
     public function resumen(): array {
         return [
             'codigo' => $this->meta('codigo', ''),

@@ -1,7 +1,30 @@
 <?php
+// This file is part of Moodle - https://moodle.org/
+//
+// Moodle is free software: you can redistribute it and/or modify
+// it under the terms of the GNU General Public License as published by
+// the Free Software Foundation, either version 3 of the License, or
+// (at your option) any later version.
+//
+// Moodle is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU General Public License for more details.
+//
+// You should have received a copy of the GNU General Public License
+// along with Moodle.  If not, see <https://www.gnu.org/licenses/>.
+
+/**
+ * Cadenas en inglés de local_aulasegura.
+ *
+ * @package    local_aulasegura
+ * @copyright  2026 Aula Segura
+ * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
+ */
 
 defined('MOODLE_INTERNAL') || die();
 
+$string['evento_curso_configurado'] = 'Course settings changed';
 $string['pluginname'] = 'Aula Segura';
 $string['aulasegura:ver'] = 'View the training dashboard';
 $string['aulasegura:gestionar'] = 'Manage courses, progress and certificates';
@@ -172,6 +195,7 @@ $string['inscribirme'] = 'Enrol me';
 $string['matriculacionobligatoria'] = 'Aula Segura (mandatory)';
 $string['matriculacionvoluntaria'] = 'Aula Segura (optional)';
 $string['matriculados'] = 'Enrolled';
+$string['mes'] = '1 month';
 $string['meses'] = '{$a} months';
 $string['miformacion'] = 'My training';
 $string['minutos'] = '{$a} min';
@@ -217,7 +241,8 @@ Verify authenticity: {$a->url}
 Comment: {$a->comentario}
 
 The PDF certificate is attached. This message was sent by the person from the {$a->organizacion} training platform; you can reply directly.';
-$string['notificacionenviada'] = 'Notification sent to {$a} recipient(s). A copy was sent to you.';
+$string['notificacionenviada'] = 'Notification sent to {$a} recipients. A copy was sent to you.';
+$string['notificacionenviadauno'] = 'Notification sent to 1 recipient. A copy was sent to you.';
 $string['notificaciones'] = 'Notifications';
 $string['notificadoel'] = 'Notified on {$a->fecha} to {$a->a}';
 $string['notificar'] = 'Notify completion';
@@ -247,23 +272,34 @@ $string['pdf_emitido'] = 'Issued on {$a}';
 $string['pdf_sincaducidad'] = 'No expiry date';
 $string['pdf_verificar'] = 'Verify authenticity: {$a}';
 $string['pendientes'] = 'Pending';
-$string['privacy:metadata:cert'] = 'Training certificates issued. Kept as evidence of compliance with mandatory training.';
+$string['privacy:metadata:cert'] = 'Training certificates issued. They are kept as evidence of compliance with mandatory training and are not deleted on privacy requests: they are sealed and deleting or changing them would invalidate the evidence.';
+$string['privacy:metadata:cert:codigo'] = 'Public verification code of the certificate.';
+$string['privacy:metadata:cert:cursotitulo'] = 'Course title at issue time.';
 $string['privacy:metadata:cert:departamento'] = 'Department at issue time.';
 $string['privacy:metadata:cert:email'] = 'Email at issue time.';
 $string['privacy:metadata:cert:fechaemision'] = 'Issue date.';
+$string['privacy:metadata:cert:motivo'] = 'Reason given when the certificate was revoked.';
 $string['privacy:metadata:cert:nombre'] = 'Full name at issue time.';
 $string['privacy:metadata:cert:nota'] = 'Score obtained.';
 $string['privacy:metadata:cert:puesto'] = 'Job title at issue time.';
+$string['privacy:metadata:cert:revocadopor'] = 'User who revoked the certificate (kept as evidence).';
 $string['privacy:metadata:cert:userid'] = 'Certificate holder.';
 $string['privacy:metadata:email'] = 'Completion notices are emailed to the recipients chosen by the user.';
 $string['privacy:metadata:notif'] = 'Completion notices sent by the user.';
-$string['privacy:metadata:notif:comentario'] = 'Comment added by the user.';
+$string['privacy:metadata:notif:certid'] = 'Certificate the notice refers to.';
+$string['privacy:metadata:notif:comentario'] = 'Comment added by the user. Erased on privacy deletion requests.';
 $string['privacy:metadata:notif:destinatarios'] = 'Notice recipients.';
-$string['privacy:metadata:notif:ip'] = 'IP address it was sent from.';
+$string['privacy:metadata:notif:ip'] = 'IP address it was sent from. Erased on privacy deletion requests.';
 $string['privacy:metadata:notif:timecreated'] = 'Date sent.';
 $string['privacy:metadata:notif:userid'] = 'User who sent the notice.';
 $string['privacy:metadata:preferencia'] = 'Date the user restarted a repeatable course.';
 $string['privacy:metadata:preferenciacert'] = 'Last certificate issued before the user restarted a repeatable course.';
+$string['privacy:metadata:syslog'] = 'When audit to syslog is enabled, security events are sent to the server syslog and, if configured, to a remote syslog or SIEM, where they are kept under that system\'s retention policy.';
+$string['privacy:metadata:syslog:afectado'] = 'User affected by the action.';
+$string['privacy:metadata:syslog:evento'] = 'Event and action performed.';
+$string['privacy:metadata:syslog:fecha'] = 'Date and time of the event.';
+$string['privacy:metadata:syslog:ip'] = 'IP address of the request.';
+$string['privacy:metadata:syslog:usuario'] = 'User who performed the action.';
 $string['procesar'] = 'Process';
 $string['puesto'] = 'Job title';
 $string['reiniciado'] = 'Progress reset. You can take the course again.';
@@ -314,7 +350,8 @@ $string['todocompletado'] = 'All your assigned training is up to date.';
 $string['todos'] = 'All';
 $string['todoslos'] = 'All courses';
 $string['todoslosdepartamentos'] = 'All departments';
-$string['totalresultados'] = '{$a} result(s)';
+$string['totalresultado'] = '1 result';
+$string['totalresultados'] = '{$a} results';
 $string['ultimoacceso'] = 'Last access';
 $string['usuarios'] = 'Users';
 $string['usuariosaldia'] = 'Up to date';
@@ -378,17 +415,19 @@ $string['imp_titulo'] = 'Title is missing.';
 $string['imp_tr_clave'] = 'the "{$a}" key only applies in curso.md; it is ignored in a translation.';
 $string['imp_tr_correctas'] = 'the correct options of question {$a} do not match curso.md.';
 $string['imp_tr_error'] = 'Translation "{$a->idioma}": {$a->error}';
+$string['imp_tr_leccion'] = 'it has 1 lesson and curso.md has {$a->esperado}.';
 $string['imp_tr_lecciones'] = 'it has {$a->encontrado} lessons and curso.md has {$a->esperado}.';
 $string['imp_tr_mismoidioma'] = 'curso.{$a}.md has the same language as curso.md ("idioma" header).';
 $string['imp_tr_nombre'] = '{$a} is ignored: a translation must be named curso.XX.md (for example curso.en.md).';
 $string['imp_tr_opciones'] = 'question {$a} does not have the same number of options as in curso.md.';
+$string['imp_tr_pregunta'] = 'it has 1 question and curso.md has {$a->esperado}.';
 $string['imp_tr_preguntas'] = 'it has {$a->encontrado} questions and curso.md has {$a->esperado}.';
 $string['imp_tr_sintitulo'] = 'it has no "titulo"; the one from curso.md is used.';
 $string['imp_validez'] = 'Validity must be between 0 and 120 months.';
 $string['imp_version'] = 'Version must be an integer greater than 0.';
 $string['imp_versionmenor'] = 'Package version ({$a->nueva}) must be greater than the current one ({$a->actual}).';
 $string['imp_zipinvalido'] = 'The file is not a valid .zip.';
-$string['sinclavesello'] = 'The certificate sealing key is missing or invalid ({$a}). Run «sudo aulasegura configurar» on the server.';
+$string['sinclavesello'] = 'The certificate sealing key is missing or invalid. Run «sudo aulasegura configurar» on the server.';
 $string['imp_zipgrande'] = 'The package is too large: at most {$a->entradas} files and {$a->mb} MB uncompressed.';
 $string['notificacionreciente'] = 'This certificate was notified a moment ago. Wait {$a} minutes before sending it again.';
 $string['imp_validezrepetible'] = 'A course whose certificate expires must be repeatable, otherwise people cannot renew it.';

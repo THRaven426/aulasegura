@@ -9,17 +9,22 @@ AS_CONF="$AS_ETC/aulasegura.conf"
 AS_SECRETOS="$AS_ETC/secretos.conf"
 AS_TLS="$AS_ETC/tls"
 AS_LOG="${AS_LOG:-/var/log/aulasegura}"
-AS_REF_MOODLE="${AS_REF_MOODLE:-}"
-AS_COMMIT_MOODLE="${AS_COMMIT_MOODLE:-5fdb0b5b1abfd8d1d084c616fd35d141db8ab27a}"
-AS_COMMIT_O365="${AS_COMMIT_O365:-510cef2cbc098a295b7b30a360dafe0463a9187d}"
-AS_HUELLA_PGDG="B97B0AFCAA1A47F044F244A07FCC7D46ACCC4CF8"
-AS_URL_MOODLE="${AS_URL_MOODLE:-https://github.com/moodle/moodle.git}"
-AS_URL_O365="${AS_URL_O365:-https://github.com/microsoft/o365-moodle.git}"
-AS_PHP="${AS_PHP:-/usr/bin/php}"
+# Versiones verificadas, rutas de ejecución y usuario web: valores fijos que no se toman del entorno.
+# shellcheck disable=SC2034
+if ! [[ "$(declare -p AS_COMMIT_MOODLE 2>/dev/null)" =~ ^declare\ -[a-zA-Z]*r ]]; then
+    readonly AS_REF_MOODLE=""
+    readonly AS_COMMIT_MOODLE="07e0b772dd712500fb508b6c0515da33f323b1f6"
+    readonly AS_COMMIT_O365="510cef2cbc098a295b7b30a360dafe0463a9187d"
+    readonly AS_HUELLA_PGDG="B97B0AFCAA1A47F044F244A07FCC7D46ACCC4CF8"
+    readonly AS_URL_MOODLE="https://github.com/moodle/moodle.git"
+    readonly AS_URL_O365="https://github.com/microsoft/o365-moodle.git"
+    readonly AS_PHP="/usr/bin/php"
+    readonly AS_USUARIO_WEB="www-data"
+fi
 AS_PHPV="${AS_PHPV:-8.3}"
 AS_PG="${AS_PG:-17}"
-AS_USUARIO_WEB="${AS_USUARIO_WEB:-www-data}"
 
+AS_CREDENCIALES=/root/aulasegura-credenciales.txt
 AS_NOMBRE="Aula Segura"
 AS_IMAGEN_MAX_MB=5
 UI_REGISTRO="${UI_REGISTRO:-}"
@@ -260,25 +265,61 @@ clave_aleatoria() {
     done
 }
 
+# aulasegura.conf y secretos.conf se leen en bash (conf_valor y «source» de los ficheros de respuestas) y en
+# PHP (parse_ini_file con INI_SCANNER_RAW, que no interpreta escapes, y trim de espacios y comillas en los
+# extremos). conf_linea elige la única forma que ambos leen igual: entre comillas dobles si el valor no tiene
+# $ ` \ ni comillas dobles; si no, entre comillas simples si no tiene comillas simples ni «;». Lo demás no
+# se puede representar y se rechaza.
+conf_linea() {
+    local clave="$1" valor="$2"
+    [[ "$valor" != *[[:cntrl:]]* ]] || return 1
+    [[ "$valor" =~ ^[\ \"\'] || "$valor" =~ [\ \"\']$ ]] && return 1
+    if [[ "$valor" != *[\$\`\\\"]* ]]; then
+        printf '%s="%s"' "$clave" "$valor"
+    elif [[ "$valor" != *\'* && "$valor" != *\;* ]]; then
+        printf "%s='%s'" "$clave" "$valor"
+    else
+        return 1
+    fi
+}
+
+conf_valor_admisible() {
+    conf_linea X "$1" >/dev/null
+}
+
+conf_valor_motivo() {
+    printf '%s' "no puede empezar ni terminar con espacios o comillas, ni contener tabuladores o saltos de línea, ni combinar comillas simples o «;» con \$, \`, \\ o comillas dobles"
+}
+
 conf_valor() {
-    local clave="$1" fichero="${2:-$AS_CONF}"
+    local clave="$1" fichero="${2:-$AS_CONF}" l linea="" v
     [[ -r "$fichero" ]] || return 0
-    sed -n "s/^${clave}=\"\{0,1\}\([^\"]*\)\"\{0,1\}\s*$/\1/p" "$fichero" | tail -n1
+    while IFS= read -r l || [[ -n "$l" ]]; do
+        [[ "$l" == "$clave="* ]] && linea="$l"
+    done < "$fichero"
+    [[ -n "$linea" ]] || return 0
+    v="${linea#*=}"
+    if [[ "$v" =~ ^\"(.*)\"[[:space:]]*$ || "$v" =~ ^\'(.*)\'[[:space:]]*$ ]]; then
+        v="${BASH_REMATCH[1]}"
+    else
+        v="${v%"${v##*[![:space:]]}"}"
+    fi
+    printf '%s' "$v"
 }
 
 conf_poner() {
-    local clave="$1" valor="$2" fichero="${3:-$AS_CONF}"
-    valor="${valor//\"/}"
+    local clave="$1" valor="$2" fichero="${3:-$AS_CONF}" linea tmp
+    [[ "$clave" =~ ^[A-Z][A-Z0-9_]*$ ]] || error "Nombre de clave de configuración no válido: $clave"
+    linea="$(conf_linea "$clave" "$valor")" \
+        || error "No se puede guardar $clave en $fichero: el valor $(conf_valor_motivo)."
     [[ -e "$fichero" ]] || (umask 077; : > "$fichero")
-    if grep -q "^${clave}=" "$fichero"; then
-        local tmp
-        tmp="$(mktemp)"
-        K="$clave" V="$valor" awk 'BEGIN{FS=OFS="="} $1==ENVIRON["K"] {print ENVIRON["K"] "=\"" ENVIRON["V"] "\""; next} {print}' "$fichero" > "$tmp"
-        cat "$tmp" > "$fichero"
-        rm -f "$tmp"
-    else
-        printf '%s="%s"\n' "$clave" "$valor" >> "$fichero"
-    fi
+    tmp="$(mktemp)"
+    K="$clave=" L="$linea" awk 'BEGIN {k = ENVIRON["K"]; l = ENVIRON["L"]}
+        index($0, k) == 1 {if (!hecho) print l; hecho = 1; next}
+        {print}
+        END {if (!hecho) print l}' "$fichero" > "$tmp"
+    cat "$tmp" > "$fichero"
+    rm -f "$tmp"
 }
 
 moodle_cli() {
@@ -508,6 +549,7 @@ conf_validar() {
         [SYSLOG_REMOTO]='^([A-Za-z0-9.-]+:[0-9]{1,5})?$'
         [SYSLOG_CA]='^(/[A-Za-z0-9._/-]+)?$'
         [COPIAS_DIR]='^/[A-Za-z0-9._/-]+$'
+        [COPIAS_REMOTO]='^(([A-Za-z0-9._-]+@)?[A-Za-z0-9.-]+:/[A-Za-z0-9._/-]*)?$'
         [COLOR]='^#[0-9A-Fa-f]{6}$'
         [COLOR_ACENTO]='^#[0-9A-Fa-f]{6}$'
         [MODO_COLOR]='^(claro|oscuro|auto)$'
@@ -524,7 +566,7 @@ conf_validar() {
 
 conf_cargar() {
     local k
-    for k in FQDN SUBIDA_MB REGISTROS_DIAS COPIAS_DIAS COPIAS_DIR SESION_HORAS SMTP_PUERTO SYSLOG_REMOTO SYSLOG_CA ANTIVIRUS \
+    for k in FQDN SUBIDA_MB REGISTROS_DIAS COPIAS_DIAS COPIAS_DIR COPIAS_REMOTO SESION_HORAS SMTP_PUERTO SYSLOG_REMOTO SYSLOG_CA ANTIVIRUS \
              COLOR COLOR_ACENTO MODO_COLOR IDIOMA IDIOMAS; do
         printf -v "$k" '%s' "$(conf_valor "$k")"
     done
@@ -540,16 +582,12 @@ plantillas_aplicar() {
     hijos=$(( (memoria - 2500) / 200 ))
     (( hijos < 8 )) && hijos=8
     (( hijos > 60 )) && hijos=60
-    sed -e "s|@HIJOS@|$hijos|" -e "s|@SUBIDA@|${SUBIDA_MB:-1024}|g" "$pl/php-fpm.conf" > "/etc/php/$AS_PHPV/fpm/pool.d/aulasegura.conf"
+    sed -e "s|@HIJOS@|$hijos|" -e "s|@SUBIDA@|${SUBIDA_MB:-1024}|g" -e "s|@USUARIO_WEB@|$AS_USUARIO_WEB|g" \
+        -e "s|@BASEDIR@|$AS_MOODLE/:$AS_DATOS/:$AS_ETC/:/tmp/:/usr/share/php/:/var/run/clamav/:/run/clamav/:/dev/log:/dev/urandom|" \
+        "$pl/php-fpm.conf" > "/etc/php/$AS_PHPV/fpm/pool.d/aulasegura.conf"
     rm -f "/etc/php/$AS_PHPV/fpm/pool.d/www.conf"
     install -m 0644 "$pl/php-cli.ini" "/etc/php/$AS_PHPV/cli/conf.d/90-aulasegura.ini"
-    install -d -m 0750 -o root -g adm /var/log/nginx/aulasegura
-    sed -e "s|@FQDN@|$FQDN|g" -e "s|@MOODLE@|$AS_MOODLE|g" -e "s|@TLS@|$AS_TLS|g" -e "s|@DATOS@|$AS_DATOS|g" \
-        -e "s|@SUBIDA@|$(( ${SUBIDA_MB:-1024} + 16 ))|g" "$pl/nginx.conf" > /etc/nginx/sites-available/aulasegura
-    [[ -s /proc/net/if_inet6 ]] || sed -i '/listen \[::\]/d' /etc/nginx/sites-available/aulasegura
-    install -m 0644 "$pl/nginx-php.conf" /etc/nginx/snippets/aulasegura-php.conf
-    ln -sf /etc/nginx/sites-available/aulasegura /etc/nginx/sites-enabled/aulasegura
-    rm -f /etc/nginx/sites-enabled/default
+    nginx_sitio
     if [[ -n "${SYSLOG_REMOTO:-}" ]]; then
         local host="${SYSLOG_REMOTO%:*}" puerto="${SYSLOG_REMOTO##*:}" tls=""
         if [[ -n "${SYSLOG_CA:-}" ]]; then
@@ -572,13 +610,122 @@ plantillas_aplicar() {
             sed -e "s|@CRON@|$cron|g" -e "s|@USUARIO_WEB@|$AS_USUARIO_WEB|g" -e "s|@PHP@|$AS_PHP|g" "$pl/$u" > "/etc/systemd/system/$u"
         done
         systemctl daemon-reload
-        if command -v auditctl >/dev/null; then
-            sed -e "s|@MOODLE@|$AS_MOODLE|g" "$pl/auditd.rules" > /etc/audit/rules.d/aulasegura.rules
-            augenrules --load >/dev/null 2>&1 || aviso "No se pudieron cargar las reglas de auditd."
-        fi
+    fi
+    auditd_aplicar
+    fail2ban_aplicar
+    if [[ -n "$(conf_valor BD_PUERTO)" ]]; then
+        postgresql_registro "$(conf_valor BD_PUERTO)" || aviso "No se pudo activar log_connections/log_disconnections en PostgreSQL."
     fi
     antivirus_ajustar
     nginx -t >/dev/null 2>&1 || { nginx -t; error "La configuración de nginx generada no es válida."; }
+}
+
+nginx_sitio() {
+    local pl="$AS_REPO/sistema/plantillas" ocsp="" sitio=/etc/nginx/sites-available/aulasegura
+    install -d -m 0750 -o root -g adm /var/log/nginx/aulasegura
+    if tls_ocsp_posible "$AS_TLS/fullchain.pem"; then
+        ocsp="    ssl_stapling on;\n    ssl_stapling_verify on;\n    ssl_trusted_certificate /etc/ssl/certs/ca-certificates.crt;\n    resolver $(resolutor_dns) valid=300s ipv6=$([[ -s /proc/net/if_inet6 ]] && echo on || echo off);\n    resolver_timeout 5s;\n"
+    fi
+    sed -e "s|@FQDN@|$FQDN|g" -e "s|@MOODLE@|$AS_MOODLE|g" -e "s|@TLS@|$AS_TLS|g" -e "s|@DATOS@|$AS_DATOS|g" \
+        -e "s|@SUBIDA@|$(( ${SUBIDA_MB:-1024} + 16 ))|g" -e "s|^@OCSP@$|$ocsp|" "$pl/nginx.conf" > "$sitio"
+    [[ -s /proc/net/if_inet6 ]] || sed -i '/listen \[::\]/d' "$sitio"
+    install -m 0644 "$pl/nginx-php.conf" /etc/nginx/snippets/aulasegura-php.conf
+    ln -sf "$sitio" /etc/nginx/sites-enabled/aulasegura
+    rm -f /etc/nginx/sites-enabled/default
+    nginx_global
+}
+
+nginx_global() {
+    local f=/etc/nginx/nginx.conf
+    [[ -f "$f" ]] || return 0
+    sed -i -e 's/^\(\s*\)#\?\s*server_tokens .*/\1server_tokens off;/' \
+        -e 's/^\(\s*\)ssl_protocols .*/\1ssl_protocols TLSv1.2 TLSv1.3;/' \
+        -e 's/^\(\s*\)ssl_prefer_server_ciphers .*/\1ssl_prefer_server_ciphers off;/' "$f"
+}
+
+resolutor_dns() {
+    local ns
+    ns="$(awk '$1 == "nameserver" && $2 !~ /:/ {print $2; exit}' /etc/resolv.conf 2>/dev/null)"
+    printf '%s' "${ns:-127.0.0.53}"
+}
+
+tls_ocsp_posible() {
+    local cert="$1"
+    [[ -r "$cert" ]] || return 1
+    [[ "$(openssl x509 -in "$cert" -noout -subject -nameopt RFC2253 2>/dev/null | sed 's/^subject=//')" \
+        != "$(openssl x509 -in "$cert" -noout -issuer -nameopt RFC2253 2>/dev/null | sed 's/^issuer=//')" ]] || return 1
+    [[ -n "$(openssl x509 -in "$cert" -noout -ocsp_uri 2>/dev/null)" ]] || return 1
+    openssl verify -untrusted "$cert" "$cert" >/dev/null 2>&1
+}
+
+postgresql_registro() {
+    local puerto="${1:-}"
+    [[ "$puerto" =~ ^[0-9]+$ ]] || return 1
+    sudo -u postgres psql -p "$puerto" -qtA -v ON_ERROR_STOP=1 >/dev/null <<'EOF'
+alter system set log_connections = on;
+alter system set log_disconnections = on;
+select pg_reload_conf();
+EOF
+}
+
+fail2ban_aplicar() {
+    local pl="$AS_REPO/sistema/plantillas"
+    [[ -d /etc/fail2ban/jail.d && -d /etc/fail2ban/filter.d ]] || return 0
+    install -m 0644 "$pl/fail2ban-filtro.conf" /etc/fail2ban/filter.d/aulasegura-acceso.conf
+    install -m 0644 "$pl/fail2ban-jail.conf" /etc/fail2ban/jail.d/aulasegura.conf
+    if servicio_activo fail2ban; then
+        fail2ban-client reload >/dev/null 2>&1 || aviso "fail2ban no aceptó la configuración (fail2ban-client -t)."
+    fi
+}
+
+auditd_conf_poner() {
+    local f=/etc/audit/auditd.conf
+    if grep -Eq "^\s*$1\s*=" "$f"; then
+        sed -i -E "s|^\s*$1\s*=.*|$1 = $2|" "$f"
+    else
+        printf '%s = %s\n' "$1" "$2" >> "$f"
+    fi
+}
+
+auditd_aplicar() {
+    local pl="$AS_REPO/sistema/plantillas" reglas=/etc/audit/rules.d/aulasegura.rules tmp marca="" priv ejecutable
+    command -v auditctl >/dev/null && [[ -d /etc/audit/rules.d ]] || return 0
+    [[ "$(uname -m)" == "x86_64" ]] && marca="x86"
+    tmp="$(mktemp)"
+    {
+        sed -e "s|@MOODLE@|$AS_MOODLE|g" "$pl/auditd.rules" \
+            | if [[ -n "$marca" ]]; then sed 's/^@X86@//'; else sed '/^@X86@/d'; fi
+        for priv in kmod:modulos setfacl:perm_chng chacl:perm_chng chcon:perm_chng usermod:usermod; do
+            ejecutable="$(command -v "${priv%%:*}" 2>/dev/null || true)"
+            [[ "$ejecutable" == /* ]] || continue
+            printf -- '-a always,exit -F path=%s -F perm=x -F auid>=1000 -F auid!=unset -k aulasegura_%s\n' "$ejecutable" "${priv#*:}"
+        done
+        while IFS= read -r priv; do
+            printf -- '-a always,exit -F path=%s -F perm=x -F auid>=1000 -F auid!=unset -k aulasegura_privilegiados\n' "$priv"
+        done < <(find /usr/bin /usr/sbin /usr/lib /usr/libexec -xdev -type f -perm /6000 2>/dev/null | sort)
+    } > "$tmp"
+    if [[ -f /etc/audit/auditd.conf ]]; then
+        local antes
+        antes="$(sha256sum < /etc/audit/auditd.conf)"
+        auditd_conf_poner max_log_file_action keep_logs
+        auditd_conf_poner space_left_action email
+        auditd_conf_poner action_mail_acct root
+        if [[ "$(sha256sum < /etc/audit/auditd.conf)" != "$antes" ]] && servicio_activo auditd; then
+            servicio reload auditd || aviso "No se pudo recargar auditd: reinícialo para aplicar auditd.conf."
+        fi
+    fi
+    install -m 0640 "$pl/auditd-final.rules" /etc/audit/rules.d/99-aulasegura-final.rules
+    if cmp -s "$tmp" "$reglas" && auditctl -l 2>/dev/null | grep -q aulasegura_codigo; then
+        rm -f "$tmp"
+        return 0
+    fi
+    install -m 0640 "$tmp" "$reglas"
+    rm -f "$tmp"
+    if auditctl -s 2>/dev/null | grep -q '^enabled 2'; then
+        aviso "Las reglas de auditd son inmutables hasta reiniciar: las nuevas se aplicarán en el próximo arranque."
+    else
+        augenrules --load >/dev/null 2>&1 || aviso "No se pudieron cargar las reglas de auditd (augenrules --load)."
+    fi
 }
 
 antivirus_ajustar() {
@@ -603,11 +750,25 @@ sello_asegurar() {
     chmod 0440 "$clave"
 }
 
+registro_preparar() {
+    local f="$1"
+    if [[ -e "$f" ]]; then
+        chown root:adm "$f" 2>/dev/null || true
+        chmod 0640 "$f" 2>/dev/null || true
+    else
+        install -m 0640 -o root -g adm /dev/null "$f" 2>/dev/null || true
+    fi
+}
+
 permisos_registros() {
     install -d -m 0751 -o root -g adm "$AS_LOG"
     chown root:adm "$AS_LOG"
     chmod 0751 "$AS_LOG"
     install -d -m 0750 -o "$AS_USUARIO_WEB" -g adm "$AS_LOG/php"
+    local f
+    for f in operaciones.log copias.log ordenes.log instalacion.log; do
+        registro_preparar "$AS_LOG/$f"
+    done
     if [[ -f "$AS_LOG/php-error.log" && ! -e "$AS_LOG/php/php-error.log" ]]; then
         chown -h "$AS_USUARIO_WEB":adm "$AS_LOG/php-error.log"
         sudo -u "$AS_USUARIO_WEB" mv -n "$AS_LOG/php-error.log" "$AS_LOG/php/php-error.log" 2>/dev/null || rm -f "$AS_LOG/php-error.log"
@@ -628,6 +789,34 @@ git_fijado() {
     git -C "$destino" checkout -q --force --detach FETCH_HEAD
     [[ "$(git -C "$destino" rev-parse HEAD)" == "$commit" ]] \
         || error "$url: la versión descargada ($(git -C "$destino" rev-parse HEAD)) no es la esperada ($commit). No se instala."
+}
+
+fuente_git_config_segura() {
+    local dir="$1" clave
+    while IFS= read -r clave; do
+        [[ "$clave" =~ ^(core\.(repositoryformatversion|filemode|bare|logallrefupdates|ignorecase|precomposeunicode|symlinks)|remote\.[^.]+\.(url|fetch|tagopt|promisor|partialclonefilter)|branch\.[^.]+\.(remote|merge)|extensions\.(objectformat|partialclone)|gc\.auto)$ ]] \
+            || { printf '%s' "$clave"; return 1; }
+    done < <(git config --file "$dir/.git/config" --name-only --list 2>/dev/null | tr 'A-Z' 'a-z')
+}
+
+fuente_verificada() {
+    local dir="$1" commit="$2" head extra clave
+    local -a g=(env GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null GIT_NO_REPLACE_OBJECTS=1 GIT_ATTR_NOSYSTEM=1
+        git -c safe.directory="$dir" -c core.fileMode=true -c core.fsmonitor=false -c core.hooksPath=/dev/null
+        -c core.untrackedCache=false -c protocol.allow=never -C "$dir")
+    [[ -d "$dir/.git" && ! -L "$dir/.git" ]] || error "$dir debe ser un clon de git para verificar la versión (ver docs/instalacion.md)."
+    [[ ! -e "$dir/.git/objects/info/alternates" && ! -e "$dir/.git/commondir" ]] \
+        || error "$dir usa objetos de otro repositorio (alternates o worktree enlazado). Usa un clon independiente."
+    clave="$(fuente_git_config_segura "$dir")" \
+        || error "$dir/.git/config contiene «$clave», que no se admite en un clon verificado (filtros, hooks u órdenes). Usa un clon recién hecho."
+    head="$("${g[@]}" rev-parse --verify 'HEAD^{commit}' 2>/dev/null || true)"
+    [[ "$head" == "$commit" ]] || error "$dir está en ${head:-ninguna versión} y la versión verificada es $commit. No se instala."
+    "${g[@]}" fsck --full --strict --no-dangling --no-progress >/dev/null 2>&1 \
+        || error "$dir: git fsck --full --strict encuentra objetos dañados o no válidos. No se instala."
+    extra="$("${g[@]}" status --porcelain=v1 --ignored=matching --untracked-files=all 2>/dev/null | head -n 5 || true)"
+    if [[ -n "$extra" ]] || ! "${g[@]}" diff --quiet --no-ext-diff --no-textconv HEAD -- 2>/dev/null; then
+        error "$dir tiene ficheros modificados, añadidos o ignorados (vendor/ incluido) respecto al commit $commit (${extra//$'\n'/, }). Déjalo limpio con «git -C $dir clean -xdff && git -C $dir checkout -f $commit». No se instala."
+    fi
 }
 
 idioma_descargar() {
@@ -656,18 +845,24 @@ idioma_desde_zip() {
     local zip="$1" lang="$2" stage r=0
     idioma_valido "$lang"
     stage="$(mktemp -d)"
-    if ! unzip -qo "$zip" -d "$stage" || [[ ! -d "$stage/$lang" ]] \
-            || find "$stage/$lang" ! -type f ! -type d | grep -q .; then
+    chmod 0711 "$stage"
+    install -d -m 0700 -o nobody -g nogroup "$stage/z"
+    install -m 0400 -o nobody -g nogroup "$zip" "$stage/paquete.zip"
+    if ! sudo -u nobody bash -c 'ulimit -f 204800 && unzip -q "$1" -d "$2"' _ "$stage/paquete.zip" "$stage/z" \
+            || [[ ! -d "$stage/z/$lang" ]] \
+            || [[ "$(find "$stage/z" -mindepth 1 -maxdepth 1 -printf '%f\n')" != "$lang" ]] \
+            || find "$stage/z/$lang" ! -type f ! -type d | grep -q .; then
         rm -rf "$stage"
         return 1
     fi
+    stage="$stage/z"
     chmod -R u=rwX,g=rX,o=rX "$stage/$lang"
     tar -C "$stage" -cf - "$lang" | sudo -u "$AS_USUARIO_WEB" sh -c '
         set -e; umask 007; d="$1"; l="$2"
         mkdir -p "$d"; rm -rf "$d/.$l.nuevo"; mkdir "$d/.$l.nuevo"
         tar -C "$d/.$l.nuevo" --no-same-owner --no-same-permissions -xf -
         rm -rf "$d/$l"; mv "$d/.$l.nuevo/$l" "$d/$l"; rmdir "$d/.$l.nuevo"' _ "$AS_DATOS/lang" "$lang" || r=1
-    rm -rf "$stage"
+    rm -rf "${stage%/z}"
     return $r
 }
 
@@ -731,8 +926,23 @@ tls_aplicar() {
 }
 
 composer_instalar() {
-    cd "$AS_MOODLE" && COMPOSER_ALLOW_SUPERUSER=1 COMPOSER_HOME=/root/.composer \
-        composer install --no-dev --classmap-authoritative --no-interaction --no-plugins --no-scripts
+    local cache="${1:-}"
+    local -a entorno=(COMPOSER_ALLOW_SUPERUSER=1 COMPOSER_HOME=/root/.composer)
+    if [[ -n "$cache" ]]; then
+        [[ -d "$cache" ]] || { echo "No existe la caché de composer $cache."; return 1; }
+        entorno+=(COMPOSER_CACHE_DIR="$cache" COMPOSER_DISABLE_NETWORK=1)
+        echo "Dependencias tomadas de la caché $cache (sin red)."
+    fi
+    cd "$AS_MOODLE" || return 1
+    env "${entorno[@]}" composer validate --no-check-all --no-check-publish --no-interaction || return 1
+    rm -rf "${AS_MOODLE:?}/vendor"
+    env "${entorno[@]}" composer install --no-dev --classmap-authoritative --no-interaction --no-plugins --no-scripts
+}
+
+composer_auditar() {
+    cd "$AS_MOODLE" || return 1
+    COMPOSER_ALLOW_SUPERUSER=1 COMPOSER_HOME=/root/.composer \
+        composer audit --locked --no-dev --no-interaction --no-plugins --abandoned=report --format=plain
 }
 
 tls_asistente() {
@@ -806,6 +1016,28 @@ tls_asistente() {
                 AS_TLS_OPCION="" ;;
         esac
     done
+}
+
+fqdn_valido() {
+    local f="$1" etiqueta="" valida=0
+    local -a etiquetas=()
+    if (( ${#f} <= 253 )) && [[ "$f" == *.* && "$f" != *..* && "$f" != .* && "$f" != *. ]]; then
+        IFS=. read -r -a etiquetas <<<"$f"
+        valida=1
+        for etiqueta in "${etiquetas[@]}"; do
+            [[ "$etiqueta" =~ ^[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?$ ]] || valida=0
+        done
+        [[ "${etiquetas[-1]}" =~ ^[0-9]+$ ]] && valida=0
+    fi
+    (( valida )) && return 0
+    aviso "Nombre DNS no válido: «$1» (nombre completo con dominio; letras, números y guiones, sin guion al principio ni al final de cada parte)."
+    return 1
+}
+
+usuario_valido() {
+    [[ "$1" =~ ^[a-z0-9._-]{3,30}$ ]] && return 0
+    aviso "Usuario no válido: «$1» (3 a 30 minúsculas, números, . _ -)."
+    return 1
 }
 
 color_valido() {
@@ -1037,6 +1269,101 @@ plugins_rutas() {
         destino="${p#*:}"
         printf 'public/%s\n' "${destino%%:*}"
     done
+}
+
+credenciales_borrar() {
+    [[ -e "$AS_CREDENCIALES" ]] || { info "No existe $AS_CREDENCIALES."; return 0; }
+    shred -u -z -n 3 -- "$AS_CREDENCIALES" 2>/dev/null || rm -f -- "$AS_CREDENCIALES"
+    ok "$AS_CREDENCIALES sobrescrito y borrado."
+}
+
+fqdn_local_asegurar() {
+    local fqdn="$1"
+    [[ -n "$fqdn" ]] || return 0
+    [[ -z "$(getent ahosts "$fqdn" 2>/dev/null)" ]] || return 0
+    printf '127.0.1.1\t%s\t# Aula Segura: el servidor debe poder llegar a su propio nombre\n' "$fqdn" >> /etc/hosts
+    aviso "$fqdn no resolvía desde el servidor: añadido a /etc/hosts (127.0.1.1). Dalo de alta también en el DNS."
+}
+
+AS_ENTRA_DIR="$AS_ETC/entra"
+AS_ENTRA_ENLACE_CLAVE="aulasegura-entra-clave.pem"
+AS_ENTRA_ENLACE_CERT="aulasegura-entra-certificado.pem"
+
+entra_metodo_valido() {
+    [[ "$1" =~ ^(secreto|certificado)$ ]] && return 0
+    aviso "Indica «secreto» o «certificado»."
+    return 1
+}
+
+entra_huella() {
+    openssl x509 -in "$1" -noout -fingerprint -sha1 2>/dev/null | sed 's/^[^=]*=//; s/://g'
+}
+
+entra_caducidad() {
+    openssl x509 -in "$1" -noout -enddate 2>/dev/null | sed 's/^notAfter=//'
+}
+
+entra_par_valido() {
+    local cert="$1" clave="$2" bits
+    openssl x509 -in "$cert" -noout -checkend 2592000 >/dev/null 2>&1 \
+        || { aviso "$cert no es un certificado X.509 PEM o caduca en menos de 30 días."; return 1; }
+    openssl pkey -in "$clave" -noout -passin pass: >/dev/null 2>&1 \
+        || { aviso "$clave no es una clave privada PEM sin contraseña."; return 1; }
+    [[ "$(openssl x509 -in "$cert" -noout -pubkey | openssl sha256)" == "$(openssl pkey -in "$clave" -pubout -passin pass: | openssl sha256)" ]] \
+        || { aviso "La clave privada no corresponde al certificado."; return 1; }
+    bits="$(openssl x509 -in "$cert" -noout -text 2>/dev/null | sed -n 's/.*Public-Key: (\([0-9]*\) bit).*/\1/p' | head -n1)"
+    openssl x509 -in "$cert" -noout -text 2>/dev/null | grep -q 'rsaEncryption' && [[ "${bits:-0}" -ge 2048 ]] \
+        || { aviso "Entra ID necesita un certificado RSA de 2048 bits o más."; return 1; }
+}
+
+entra_certificado_guardar() {
+    local cert="$1" clave="$2" sufijo="$3"
+    install -d -m 0750 -o root -g "$AS_USUARIO_WEB" "$AS_ENTRA_DIR"
+    (umask 077; openssl pkey -in "$clave" -passin pass: -out "$AS_ENTRA_DIR/.clave$sufijo.tmp") || return 1
+    openssl x509 -in "$cert" -out "$AS_ENTRA_DIR/.certificado$sufijo.tmp" || return 1
+    chown root:"$AS_USUARIO_WEB" "$AS_ENTRA_DIR/.clave$sufijo.tmp" "$AS_ENTRA_DIR/.certificado$sufijo.tmp"
+    chmod 0440 "$AS_ENTRA_DIR/.clave$sufijo.tmp"
+    chmod 0444 "$AS_ENTRA_DIR/.certificado$sufijo.tmp"
+    mv -f "$AS_ENTRA_DIR/.clave$sufijo.tmp" "$AS_ENTRA_DIR/clave$sufijo.pem"
+    mv -f "$AS_ENTRA_DIR/.certificado$sufijo.tmp" "$AS_ENTRA_DIR/certificado$sufijo.pem"
+}
+
+entra_certificado_crear() {
+    local fqdn="$1" dias="${2:-730}" tmp r=0
+    [[ "$dias" =~ ^[0-9]{1,4}$ ]] && (( dias >= 30 )) || { aviso "Días de validez no válidos: $dias."; return 1; }
+    install -d -m 0750 -o root -g "$AS_USUARIO_WEB" "$AS_ENTRA_DIR"
+    tmp="$(mktemp -d -p "$AS_ENTRA_DIR")"
+    openssl req -x509 -newkey rsa:3072 -sha256 -days "$dias" -nodes -subj "/CN=Aula Segura $fqdn" \
+        -keyout "$tmp/clave.pem" -out "$tmp/certificado.pem" >/dev/null 2>&1 \
+        && entra_certificado_guardar "$tmp/certificado.pem" "$tmp/clave.pem" "-pendiente" || r=1
+    shred -u -- "$tmp/clave.pem" 2>/dev/null || true
+    rm -rf -- "$tmp"
+    return "$r"
+}
+
+entra_certificado_importar() {
+    local cert="$1" clave="$2"
+    entra_par_valido "$cert" "$clave" || return 1
+    entra_certificado_guardar "$cert" "$clave" "-pendiente"
+}
+
+entra_certificado_activar() {
+    [[ -f "$AS_ENTRA_DIR/clave-pendiente.pem" && -f "$AS_ENTRA_DIR/certificado-pendiente.pem" ]] || return 0
+    if [[ -f "$AS_ENTRA_DIR/certificado.pem" ]]; then
+        mv -f "$AS_ENTRA_DIR/certificado.pem" "$AS_ENTRA_DIR/certificado-anterior.pem"
+    fi
+    [[ -f "$AS_ENTRA_DIR/clave.pem" ]] && { shred -u -- "$AS_ENTRA_DIR/clave.pem" 2>/dev/null || rm -f -- "$AS_ENTRA_DIR/clave.pem"; }
+    mv -f "$AS_ENTRA_DIR/clave-pendiente.pem" "$AS_ENTRA_DIR/clave.pem"
+    mv -f "$AS_ENTRA_DIR/certificado-pendiente.pem" "$AS_ENTRA_DIR/certificado.pem"
+}
+
+entra_certificado_publicar() {
+    local d="$AS_DATOS/microsoft_certs"
+    [[ -f "$AS_ENTRA_DIR/clave.pem" && -f "$AS_ENTRA_DIR/certificado.pem" ]] || return 0
+    sudo -u "$AS_USUARIO_WEB" mkdir -p "$d"
+    chmod 0750 "$d"
+    ln -sfn "$AS_ENTRA_DIR/clave.pem" "$d/$AS_ENTRA_ENLACE_CLAVE"
+    ln -sfn "$AS_ENTRA_DIR/certificado.pem" "$d/$AS_ENTRA_ENLACE_CERT"
 }
 
 servicio_activo() {

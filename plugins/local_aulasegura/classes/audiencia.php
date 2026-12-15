@@ -1,17 +1,54 @@
 <?php
+// This file is part of Moodle - https://moodle.org/
+//
+// Moodle is free software: you can redistribute it and/or modify
+// it under the terms of the GNU General Public License as published by
+// the Free Software Foundation, either version 3 of the License, or
+// (at your option) any later version.
+//
+// Moodle is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU General Public License for more details.
+//
+// You should have received a copy of the GNU General Public License
+// along with Moodle.  If not, see <https://www.gnu.org/licenses/>.
+
+/**
+ * Matriculación automática según la audiencia de cada curso.
+ *
+ * @package    local_aulasegura
+ * @copyright  2026 Aula Segura
+ * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
+ */
 
 namespace local_aulasegura;
 
-defined('MOODLE_INTERNAL') || die();
-
+/**
+ * Matriculación automática por audiencia (todos, departamentos o voluntario).
+ *
+ * @package    local_aulasegura
+ * @copyright  2026 Aula Segura
+ * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
+ */
 class audiencia {
-
+    /**
+     * Métodos de autenticación cuyos usuarios forman la audiencia.
+     *
+     * @return array
+     */
     public static function metodos_autenticacion(): array {
         $valor = (string) get_config('local_aulasegura', 'audiencia_auth');
         $lista = array_filter(array_map('trim', explode(',', $valor)), fn($v) => $v !== '');
         return $lista ?: ['oidc'];
     }
 
+    /**
+     * Usuarios que deben estar matriculados en el curso.
+     *
+     * @param \stdClass $cfg
+     * @return array
+     */
     public static function usuarios_objetivo(\stdClass $cfg): array {
         global $DB, $CFG;
         if (empty($cfg->activo) || curso::es_voluntario($cfg)) {
@@ -42,6 +79,13 @@ class audiencia {
         return $resultado;
     }
 
+    /**
+     * Matricula y desmatricula según la audiencia del curso.
+     *
+     * @param \stdClass|null $cfg
+     * @param bool $proteger
+     * @return array
+     */
     public static function sincronizar_curso(?\stdClass $cfg, bool $proteger = false): array {
         global $DB, $CFG;
         require_once($CFG->dirroot . '/cohort/lib.php');
@@ -60,6 +104,7 @@ class audiencia {
         if ($proteger && !empty($cfg->activo) && count($bajas) > max(10, (int) ceil(count($actuales) * 0.2))) {
             $aviso = 'Aula Segura: se omiten ' . count($bajas) . ' bajas en ' . $cfg->codigo
                 . ' (más del 20 % de ' . count($actuales) . '); revisa la sincronización con Entra ID o guarda el curso desde el panel.';
+            // phpcs:ignore moodle.PHP.ForbiddenFunctions.FoundWithAlternative -- Debe quedar en el registro del servidor.
             error_log($aviso);
             if (CLI_SCRIPT) {
                 mtrace($aviso);
@@ -73,6 +118,11 @@ class audiencia {
         return $resultado;
     }
 
+    /**
+     * Sincroniza la audiencia de todos los cursos activos.
+     *
+     * @return array
+     */
     public static function sincronizar_todo(): array {
         $total = ['altas' => 0, 'bajas' => 0];
         foreach (curso::todos(false) as $cfg) {
