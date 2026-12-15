@@ -116,11 +116,46 @@ $ajustes = [
     'allowindexing' => 2,
     'agedigitalconsentverification' => 0,
     'sitepolicyhandler' => '',
+    'maxbytes' => 268435456,
+    'usecomments' => 0,
+    'usetags' => 0,
 ];
 $paso('Bastionado de Moodle');
 foreach ($ajustes as $k => $valor) {
     set_config($k, $valor);
 }
+
+$paso('Módulos, bloques y filtros sin uso');
+$modulos = core_plugin_manager::resolve_plugininfo_class('mod');
+foreach ($DB->get_fieldset('modules', 'name') as $modulo) {
+    $modulos::enable_plugin($modulo, in_array($modulo, ['page', 'quiz', 'qbank'], true) ? 1 : 0);
+}
+$bloques = core_plugin_manager::resolve_plugininfo_class('block');
+foreach (['tag_flickr', 'tag_youtube', 'rss_client', 'globalsearch', 'blog_menu', 'blog_recent', 'blog_tags', 'badges',
+        'online_users', 'login', 'mentees', 'social_activities', 'private_files', 'comments', 'tags'] as $bloque) {
+    if ($DB->record_exists('block', ['name' => $bloque])) {
+        $bloques::enable_plugin($bloque, 0);
+    }
+}
+require_once($CFG->libdir . '/filterlib.php');
+foreach (['mathjaxloader', 'displayh5p'] as $filtro) {
+    if (core_component::get_component_directory('filter_' . $filtro)) {
+        filter_set_global_state($filtro, TEXTFILTER_DISABLED);
+    }
+}
+$tarea = \core\task\manager::get_scheduled_task(\core\task\h5p_get_content_types_task::class);
+if ($tarea && !$tarea->get_disabled()) {
+    $tarea->set_disabled(true);
+    \core\task\manager::configure_scheduled_task($tarea);
+}
+foreach (array_unique([(int) $CFG->defaultuserroleid, (int) $DB->get_field('role', 'id', ['shortname' => 'user'])]) as $rolid) {
+    if ($rolid) {
+        unassign_capability('moodle/user:manageownfiles', $rolid, context_system::instance()->id);
+    }
+}
+$menu = array_filter(preg_split('/\R/', (string) get_config('core', 'customusermenuitems')),
+    fn($l) => trim($l) !== '' && !str_starts_with(trim($l), 'privatefiles,'));
+set_config('customusermenuitems', implode("\n", $menu));
 
 $paso('Idiomas');
 require_once($CFG->libdir . '/filterlib.php');
@@ -280,17 +315,22 @@ set_config('graceperiod', 3600, 'factor_grace');
 foreach (['nosetup', 'iprange', 'email', 'token', 'cohort', 'role', 'admin', 'capability', 'sms'] as $f) {
     set_config('enabled', 0, 'factor_' . $f);
 }
-set_config('enabled', 0, 'factor_webauthn');
+set_config('enabled', 1, 'factor_webauthn');
 set_config('weight', 100, 'factor_webauthn');
+set_config('userverification', 'preferred', 'factor_webauthn');
+set_config('authenticatortypes', 'usb,nfc,ble,hybrid,internal', 'factor_webauthn');
+set_config('factor_order', 'totp,webauthn,auth,grace', 'tool_mfa');
 
 $paso('Antivirus');
+set_config('notifyemail', $v('ADMIN_EMAIL'), 'antivirus');
 if ($si('ANTIVIRUS') && file_exists('/var/run/clamav/clamd.ctl')) {
     set_config('antiviruses', 'clamav');
     set_config('runningmethod', 'unixsocket', 'antivirus_clamav');
     set_config('pathtounixsocket', '/var/run/clamav/clamd.ctl', 'antivirus_clamav');
     set_config('clamfailureonupload', $v('ANTIVIRUS_FALLO', 'actlikevirus'), 'antivirus_clamav');
 } else if ($si('ANTIVIRUS')) {
-    cli_writeln('    aviso: ClamAV no está en marcha; el antivirus se activará en la siguiente ejecución.');
+    cli_problem('    ERROR: ANTIVIRUS=si pero no existe el socket de clamd (/var/run/clamav/clamd.ctl): las subidas de ficheros '
+        . 'no se analizan. Arranca clamav-daemon y vuelve a ejecutar «aulasegura configurar».');
 }
 
 $paso('Entra ID (Microsoft 365)');
@@ -353,6 +393,11 @@ foreach (['manual', 'self', 'cohort'] as $e) {
 }
 $enrols = array_values(array_diff($enrols, ['guest']));
 set_config('enrol_plugins_enabled', implode(',', $enrols));
+
+$paso('Campos bloqueados en cuentas locales');
+foreach (['firstname', 'lastname', 'email', 'department'] as $campo) {
+    set_config('field_lock_' . $campo, 'locked', 'auth_manual');
+}
 
 $paso('Cuenta local de seguridad');
 $admin = get_admin();
