@@ -92,6 +92,7 @@ SSH_ENDURECER="si"
 # (no recomendado; el instalador y «aulasegura comprobar» lo avisan).
 SSH_ORIGEN=""
 
+# Días que se conservan la auditoría y los registros de nginx y de Moodle (mínimo efectivo: 365).
 REGISTROS_DIAS="730"
 SYSLOG_REMOTO=""
 SYSLOG_CA=""

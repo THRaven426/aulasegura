@@ -116,6 +116,24 @@ falso "texto corto con comillas dobles" texto_corto_valido 'di "hola"'
 falso "texto corto de más de 300 caracteres" texto_corto_valido "$(printf 'x%.0s' {1..301})"
 cierto "método de Entra: certificado" entra_metodo_valido certificado
 falso "método de Entra no válido" entra_metodo_valido clave
+for v in 1 587 65535; do cierto "puerto válido: $v" puerto_valido "$v"; done
+for v in 0 65536 "" abc 0587 "-1" "1+1" 'a[$(id)]'; do falso "puerto no válido: «$v»" puerto_valido "$v"; done
+for v in 1 1024 99999; do cierto "subida válida: $v MB" subida_valida "$v"; done
+for v in 0 100000 mucho "1024MB" "1e3"; do falso "subida no válida: «$v»" subida_valida "$v"; done
+cierto "días de registros válidos" registros_dias_validos 730
+falso "días de registros no válidos" registros_dias_validos "dos años"
+cierto "días de copias válidos" copias_dias_validos 30
+falso "días de copias no válidos" copias_dias_validos 0
+for v in tls ssl ninguna; do cierto "seguridad SMTP: $v" smtp_seguridad_valida "$v"; done
+for v in TSL starttls ""; do falso "seguridad SMTP no válida: «$v»" smtp_seguridad_valida "$v"; done
+if [[ -f /usr/share/zoneinfo/Europe/Madrid ]]; then
+    for v in Europe/Madrid Atlantic/Canary UTC America/Argentina/Buenos_Aires; do cierto "zona horaria: $v" zona_horaria_valida "$v"; done
+    for v in Marte/Olympus "Europe/Madrid " ../../etc/passwd "" "/Europe/Madrid"; do falso "zona horaria no válida: «$v»" zona_horaria_valida "$v"; done
+else
+    saltar "zonas horarias" "sin /usr/share/zoneinfo"
+fi
+for v in seguridad@empresa.es a.b+c@sub.empresa.local; do cierto "correo válido: $v" correo_valido "$v"; done
+for v in "no-es-correo" "a@b" "a@@b.es" "a b@c.es" "a..b@c.es"; do falso "correo no válido: «$v»" correo_valido "$v"; done
 
 seccion "Imágenes"
 printf '\x89PNG\r\n\x1a\n\0\0\0\rIHDR' > "$TMP/logo.png"
@@ -435,6 +453,14 @@ if command -v openssl >/dev/null 2>&1 && openssl genpkey -algorithm ed25519 -out
     printf 'x' > "$TMP/copia/otro.txt"
     falso "copia con un fichero inesperado: se rechaza" verificar
     nueva_copia
+    printf 'core 2026100502\nauth_oidc 2026100502\n' > "$TMP/copia/versiones.txt"
+    falso "versiones.txt fuera de SHA256SUMS: se rechaza" verificar
+    (cd "$TMP/copia" && sha256sum ./* > SHA256SUMS.nuevo && grep -v 'SHA256SUMS' SHA256SUMS.nuevo > SHA256SUMS; rm -f SHA256SUMS.nuevo)
+    copias_firmar "$TMP/copia"
+    cierto "copia con versiones.txt firmado: se acepta" verificar
+    printf 'core 2099010100\n' >> "$TMP/copia/versiones.txt"
+    falso "versiones.txt manipulado: no supera las sumas" verificar
+    nueva_copia
     openssl pkey -in "$TMP/prueba-ed25519.key" -pubout -out "$TMP/otro-servidor.pub" 2>/dev/null
     falso "copia firmada por otro servidor con la clave local: se rechaza" verificar "$TMP/otro-servidor.pub"
     cierto "--clave-publica con la clave del servidor de origen: se acepta" verificar "$AS_COPIAS_FIRMA_PUB"
@@ -448,6 +474,21 @@ if command -v openssl >/dev/null 2>&1 && openssl genpkey -algorithm ed25519 -out
 else
     saltar "firma de las copias" "openssl sin Ed25519"
 fi
+
+seccion "Versiones de la copia frente al código instalado"
+compatibles() {
+    (
+        as_cli() { printf 'core 2026100502\nauth_oidc 2026100502\nlocal_aulasegura 2026121701\n'; }
+        printf '%b' "$1" > "$TMP/versiones.txt"
+        copia_versiones_compatibles "$TMP/versiones.txt"
+    ) 2>/dev/null
+}
+cierto "mismas versiones: compatible" compatibles 'core 2026100502\nauth_oidc 2026100502\n'
+cierto "copia más antigua: compatible (se pone al día al restaurar)" compatibles 'core 2025100500\nauth_oidc 2025100500\n'
+cierto "plugin de la copia que ya no está en el código: no impide restaurar" compatibles 'core 2026100502\nmod_viejo 2030010100\n'
+falso "plugin más nuevo en la copia: incompatible" compatibles 'core 2026100502\nauth_oidc 2026100503\n'
+igual "se indica qué componente y qué versiones" "$(compatibles 'auth_oidc 2026100503\n')" "    auth_oidc: copia 2026100503, código instalado 2026100502"
+falso "Moodle más nuevo en la copia: incompatible" compatibles 'core 2026100502.01\n'
 
 seccion "Versiones fijadas (versiones.conf)"
 for v in v5.3.2 v5.4.0 v10.0.12 MOODLE_503_STABLE MOODLE_39_STABLE; do cierto "referencia de Moodle válida: $v" version_ref_valida moodle "$v"; done
@@ -725,6 +766,38 @@ cierto "COPIAS=no: basta el temporizador de cron" activos "$cc"
 printf 'COPIAS="si"\n' >> "$cc"
 falso "COPIAS=si: hace falta también el de copias" activos "$cc"
 
+seccion "Primera copia tras instalar y retención de registros"
+cd2="$TMP/copias-nuevas"; mkdir -p "$cd2"
+marca="$TMP/instalado"
+cc="$TMP/aulasegura-primera.conf"
+printf 'FQDN="formacion.ejemplo.es"\nCOPIAS="si"\nCOPIAS_DIR="%s"\nCOPIAS_REMOTO="usuario@copias:/srv"\n' "$cd2" > "$cc"
+copias_c() { AS_CONF_PRUEBA="$cc" AS_INSTALADO="$marca" bash -c 'source "$1"; AS_CONF="$AS_CONF_PRUEBA"; COMPROBAR_AVISOS=0 COMPROBAR_FALLOS=0 COMPROBAR_R=0; gpg() { return 1; }; comprobar_copias; echo "fallos=$COMPROBAR_FALLOS"' _ "$RAIZ/sistema/aulasegura" 2>&1; }
+rm -f "$marca"
+salida="$(copias_c)"
+[[ "$salida" == *"[FALLA]"*"Copia completa y firmada en las últimas 48 horas"* && "$salida" == *"[FALLA]"*"fuera del servidor en las últimas 48 horas"* ]] \
+    && bien "sin marca de instalación: la falta de copias es un fallo" || mal "sin marca de instalación" "$salida"
+: > "$marca"
+salida="$(copias_c)"
+[[ "$salida" == *"[ OK ]"*"menos de 48 horas, la primera se hace con la copia nocturna"* && "$salida" == *"[ OK ]"*"se envía con la primera copia nocturna"* \
+    && "$salida" != *"Copia completa y firmada en las últimas 48 horas"* ]] \
+    && bien "instalación reciente sin copias: no se avisa" || mal "instalación reciente sin copias" "$salida"
+touch -d '-3 days' "$marca"
+salida="$(copias_c)"
+[[ "$salida" == *"[FALLA]"*"Copia completa y firmada en las últimas 48 horas"* ]] \
+    && bien "instalación de hace más de 48 horas sin copias: fallo" || mal "instalación antigua sin copias" "$salida"
+touch -d '-1 hour' "$marca"; mkdir -p "$cd2/aulasegura-1"; : > "$cd2/aulasegura-1/SHA256SUMS"
+salida="$(copias_c)"
+[[ "$salida" == *"[FALLA]"*"Copia completa y firmada en las últimas 48 horas"* ]] \
+    && bien "copia hecha tras instalar que no verifica: fallo" || mal "copia posterior sin verificar" "$salida"
+rm -rf "$cd2/aulasegura-1"; ln -sf /dev/null "$TMP/instalado-enlace"
+salida="$(AS_INSTALADO="$TMP/instalado-enlace" bash -c 'source "$1"; copias_primera_pendiente "$2" && echo PENDIENTE' _ "$RAIZ/sistema/aulasegura" "$cd2" 2>&1)"
+[[ "$salida" != *PENDIENTE* ]] && bien "la marca de instalación no puede ser un enlace" || mal "marca como enlace" "$salida"
+ret() { (REGISTROS_DIAS="$1"; registros_dias_efectivos); }
+igual "retención de registros: 730 se mantiene" "$(ret 730)" "730"
+igual "retención de registros: mínimo 365 como Moodle" "$(ret 90)" "365"
+igual "retención de registros: valor no válido, 730" "$(ret abc)" "730"
+igual "retención de registros: sin valor, 730" "$(ret '')" "730"
+
 seccion "Plantilla de nginx (gzip)"
 pl="$RAIZ/sistema/plantillas/nginx.conf"
 sitio="$TMP/nginx-sitio.conf"
@@ -794,6 +867,27 @@ if command -v php >/dev/null 2>&1; then
     fi
 else
     saltar "detección de /dev/log" "no hay php"
+fi
+
+seccion "Preguntas del instalador en modo interactivo (sin fichero de respuestas)"
+# Sin terminal (setsid: sin /dev/tty), cada pregunta toma su valor por defecto. Con set -u, una variable sin valor previo hacía
+# abortar la instalación interactiva («SSH_ENDURECER: unbound variable»).
+interactivo() {
+    (
+        set -u
+        AS_NO_INTERACTIVO=0; FQDN=formacion.local
+        copias_gpg_preparar() { COPIAS_GPG=ABCDEF; return 0; }
+        tls_asistente() { :; }; valores_guardables() { :; }; preguntar_politica() { :; }
+        eval "$(sed -n '/^preguntas() {/,/^}/p' "$RAIZ/instalar.sh")"
+        preguntas </dev/null >/dev/null 2>&1 || exit 1
+        printf '%s|%s|%s|%s|%s|%s' "$SSH_ENDURECER" "$ANTIVIRUS" "$COPIAS" "$ADMIN_EMAIL" "$NOREPLY" "$ZONA_HORARIA"
+    ) 2>/dev/null
+}
+if [[ -f /usr/share/zoneinfo/Europe/Madrid ]]; then
+    igual "las preguntas terminan con los valores por defecto" "$(timeout 60 setsid -w bash -c "$(declare -f interactivo); RAIZ='$RAIZ'; source '$RAIZ/sistema/comun.sh'; interactivo" 2>/dev/null </dev/null)" \
+        "si|si|si|seguridad@formacion.local|formacion@formacion.local|Europe/Madrid"
+else
+    saltar "preguntas en modo interactivo" "sin /usr/share/zoneinfo"
 fi
 
 seccion "Instalador y orden aulasegura"

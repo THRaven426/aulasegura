@@ -376,6 +376,14 @@ orden_exportar_plantilla() {
     ok "Plantilla copiada en $destino"
 }
 
+# Versiones de Moodle y de cada plugin que hay en la base de datos («componente versión»). Va en claro y firmada
+# con la copia para que «restaurar» compruebe, antes de tocar nada, que el código instalado puede usarla.
+copia_versiones_bd() {
+    sudo -u postgres psql -p "$(conf_valor BD_PUERTO || true)" -X -q -tA -F ' ' -v ON_ERROR_STOP=1 -d aulasegura -c \
+        "select 'core', value from mdl_config where name = 'version'
+         union all select plugin, value from mdl_config_plugins where name = 'version' order by 1"
+}
+
 orden_copia() {
     local dir dias gpg marca destino
     copias_activas || aviso "COPIAS=no: las copias diarias de Aula Segura están desactivadas; se hace sólo esta copia manual."
@@ -395,7 +403,8 @@ orden_copia() {
         && tar -C "$(dirname "$AS_DATOS")" --exclude='moodledata/cache' --exclude='moodledata/localcache' \
             --exclude='moodledata/sessions' --exclude='moodledata/temp' --exclude='moodledata/trashdir' \
             --exclude='moodledata/lock' --exclude='moodledata/microsoft_certs' -czf - "$(basename "$AS_DATOS")" | "${cifrar[@]}" "$destino/moodledata.tar.gz.gpg" \
-        && tar -C / -czf - etc/aulasegura "${AS_MOODLE#/}/config.php" | "${cifrar[@]}" "$destino/configuracion.tar.gz.gpg"
+        && tar -C / -czf - etc/aulasegura "${AS_MOODLE#/}/config.php" | "${cifrar[@]}" "$destino/configuracion.tar.gz.gpg" \
+        && copia_versiones_bd > "$destino/versiones.txt"
     } || { rm -rf "$destino"; error "Copia: falló la copia o el cifrado con la clave $gpg; se descarta."; }
     (cd "$destino" && sha256sum ./* > SHA256SUMS) && copias_firmar "$destino" \
         || { rm -rf "$destino"; error "Copia: no se pudo calcular o firmar SHA256SUMS; se descarta."; }
@@ -472,6 +481,16 @@ copia_reciente() {
     return 1
 }
 
+# Instalación de hace menos de 48 horas sin ninguna copia posterior: la primera la hace el temporizador
+# nocturno, así que aún no es un fallo. Una copia hecha tras instalar se comprueba como siempre.
+copias_primera_pendiente() {
+    local t
+    [[ -f "$AS_INSTALADO" && ! -L "$AS_INSTALADO" && "$(stat -c %u "$AS_INSTALADO" 2>/dev/null)" == "$(id -u)" ]] || return 1
+    t="$(stat -c %Y "$AS_INSTALADO" 2>/dev/null)" || return 1
+    (( $(date +%s) - t < 172800 )) || return 1
+    [[ -z "$(find "$1" -maxdepth 2 -mindepth 2 -name SHA256SUMS -newer "$AS_INSTALADO" 2>/dev/null | head -n1)" ]]
+}
+
 ssh_efectiva_ok() {
     sshd -T 2>/dev/null | ssh_efectiva_revisar
 }
@@ -486,6 +505,7 @@ comprobar_ssh() {
         comprobar_linea op.acc.6 "Endurecimiento de SSH (sin systemd: no se aplica)" aviso
     else
         comprobar_si op.acc.6 "Configuración SSH de Aula Segura ($AS_SSHD_DROPIN)" test -f "$AS_SSHD_DROPIN"
+        sshd_dir_asegurar
         problemas="$(sshd -T 2>/dev/null | ssh_efectiva_revisar | paste -sd';' -)"
         comprobar_si op.acc.6 "sshd aplica la configuración endurecida${problemas:+ ($problemas)}" ssh_efectiva_ok
         if sshd -T 2>/dev/null | grep -qx 'passwordauthentication yes'; then
@@ -532,7 +552,7 @@ fqdn_resuelve() {
 }
 
 comprobar_copias() {
-    local gpg permisos dir remoto
+    local gpg permisos dir remoto pendiente
     if ! copias_activas; then
         comprobar_linea mp.info.6 "Copias de Aula Segura desactivadas: herramienta externa (COPIAS=no; debe copiar la base de datos, $AS_DATOS y $AS_ETC)" aviso
         [[ -z "$(conf_valor COPIAS_REMOTO)" ]] || comprobar_linea mp.info.6 "COPIAS_REMOTO se ignora con COPIAS=no" aviso
@@ -548,11 +568,19 @@ comprobar_copias() {
         comprobar_linea mp.info.6 "La clave privada de las copias no debe estar en el servidor" 1
     fi
     dir="$(conf_valor COPIAS_DIR)"; dir="${dir:-/var/backups/aulasegura}"
-    comprobar_si mp.info.6 "Copia completa y firmada en las últimas 48 horas ($dir)" copia_reciente "$dir"
+    pendiente=0
+    if ! copia_reciente "$dir" && copias_primera_pendiente "$dir"; then
+        pendiente=1
+        comprobar_linea mp.info.6 "Copia completa y firmada: instalación de hace menos de 48 horas, la primera se hace con la copia nocturna ($dir)" 0
+    else
+        comprobar_si mp.info.6 "Copia completa y firmada en las últimas 48 horas ($dir)" copia_reciente "$dir"
+    fi
     permisos="$(stat -c '%U:%G %a' "$AS_COPIAS_FIRMA_CLAVE" 2>/dev/null || echo ausente)"
     comprobar_si mp.info.6 "Clave de firma de las copias protegida ($permisos)" test "$permisos" == "root:root 600"
     remoto="$(conf_valor COPIAS_REMOTO)"
-    if [[ -n "$remoto" ]]; then
+    if [[ -n "$remoto" ]] && (( pendiente )); then
+        comprobar_linea mp.info.6 "Copia enviada fuera del servidor: se envía con la primera copia nocturna ($remoto)" 0
+    elif [[ -n "$remoto" ]]; then
         comprobar_si mp.info.6 "Copia enviada fuera del servidor en las últimas 48 horas ($remoto)" remoto_reciente
     else
         comprobar_linea mp.info.6 "Copias fuera del servidor: COPIAS_REMOTO sin configurar" aviso
@@ -624,6 +652,16 @@ orden_restaurar() {
     [[ -n "$origen" ]] || error "Indica el directorio de la copia."
     copia="$origen"
     copia_verificar "$origen" "$pub" "$sin_firma"
+    if [[ -f "$origen/versiones.txt" ]]; then
+        local incompatibles
+        if ! incompatibles="$(copia_versiones_compatibles "$origen/versiones.txt")"; then
+            fallo "La copia es de versiones más nuevas que el código instalado; Moodle no puede volver atrás:"
+            [[ -z "$incompatibles" ]] || printf '%s\n' "$incompatibles" >&2
+            error "Instala antes esas versiones (aulasegura versiones fijar ... y aulasegura actualizar) y vuelve a restaurar. No se ha cambiado nada."
+        fi
+    else
+        aviso "La copia no indica sus versiones (es de una versión anterior de Aula Segura): se comprobará tras restaurar."
+    fi
     claro="$(umask 077; mktemp -d -p /var/tmp aulasegura-restaurar.XXXXXX)"
     chmod 0700 "$claro"
     # shellcheck disable=SC2064
@@ -677,6 +715,16 @@ orden_restaurar() {
     fi
     if [[ "$(conf_valor ENTRA_AUTENTICACION)" == "certificado" ]]; then entra_certificado_publicar; fi
     moodle_cli admin/cli/purge_caches.php
+    local pendiente=0
+    moodle_cli admin/cli/upgrade.php --is-pending >/dev/null 2>&1 || pendiente=$?
+    if (( pendiente == 2 )); then
+        # La copia es de versiones anteriores al código: se pone al día como en una actualización.
+        ui_ejecutar "Poniendo al día la base de datos restaurada (upgrade.php)" \
+            moodle_cli admin/cli/upgrade.php --non-interactive --allow-unstable \
+            || error "La base de datos restaurada no se pudo poner al día con el código instalado. El sitio queda en mantenimiento y sin cron; la copia del estado anterior está en ${COPIA_ULTIMA:-$(conf_valor COPIAS_DIR)}."
+    elif (( pendiente != 0 )); then
+        error "No se pudo comprobar la base de datos restaurada (upgrade.php --is-pending). El sitio queda en mantenimiento y sin cron."
+    fi
     moodle_cli admin/cli/maintenance.php --disable >/dev/null
     con_systemd && systemctl start aulasegura-cron.timer || true
     registrar "restaurar $copia$( (( sin_firma )) && printf ' sin-firma')"

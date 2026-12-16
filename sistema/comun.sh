@@ -11,6 +11,7 @@ AS_TLS="$AS_ETC/tls"
 AS_LOG="${AS_LOG:-/var/log/aulasegura}"
 AS_VERSIONES="$AS_ETC/versiones.conf"
 AS_VUELTA_ATRAS="${AS_VUELTA_ATRAS:-/var/lib/aulasegura/vuelta-atras}"
+AS_INSTALADO="${AS_INSTALADO:-/var/lib/aulasegura/instalado}"
 # Versiones verificadas, rutas de ejecución y usuario web: valores fijos que no se toman del entorno.
 # shellcheck disable=SC2034
 if ! [[ "$(declare -p AS_COMMIT_MOODLE 2>/dev/null)" =~ ^declare\ -[a-zA-Z]*r ]]; then
@@ -340,7 +341,7 @@ as_cli() {
 }
 
 preguntar() {
-    local var="$1" texto="$2" defecto="${3:-}" respuesta
+    local var="$1" texto="$2" defecto="${3:-}" respuesta=""
     if [[ -n "${!var:-}" ]]; then
         return 0
     fi
@@ -413,7 +414,7 @@ confirmar() {
 }
 
 preguntar_secreto() {
-    local var="$1" texto="$2" respuesta
+    local var="$1" texto="$2" respuesta=""
     if [[ -n "${!var:-}" || "${AS_NO_INTERACTIVO:-0}" == "1" ]]; then
         return 0
     fi
@@ -423,7 +424,7 @@ preguntar_secreto() {
 }
 
 preguntar_si() {
-    local texto="$1" defecto="${2:-s}" respuesta
+    local texto="$1" defecto="${2:-s}" respuesta=""
     if [[ "${AS_NO_INTERACTIVO:-0}" == "1" ]]; then
         [[ "$defecto" == "s" ]]
         return
@@ -651,6 +652,36 @@ si_no_valido() {
     return 1
 }
 
+# Entero entre $2 y $3 (sin ceros a la izquierda ni signos: se usa en aritmética de bash y en plantillas).
+entero_valido() {
+    [[ "$1" =~ ^[1-9][0-9]{0,5}$ ]] && (( $1 >= $2 && $1 <= $3 )) && return 0
+    aviso "Indica un número entre $2 y $3."
+    return 1
+}
+subida_valida() { entero_valido "$1" 1 99999; }
+registros_dias_validos() { entero_valido "$1" 1 99999; }
+# Días que se conservan los registros: los de REGISTROS_DIAS, con el mismo mínimo de 365 que aplica Moodle.
+registros_dias_efectivos() {
+    local d="${REGISTROS_DIAS:-730}"
+    registros_dias_validos "$d" || d=730
+    (( d < 365 )) && d=365
+    printf '%s' "$d"
+}
+copias_dias_validos() { entero_valido "$1" 1 9999; }
+puerto_valido() { entero_valido "$1" 1 65535; }
+
+smtp_seguridad_valida() {
+    [[ "$1" =~ ^(tls|ssl|ninguna)$ ]] && return 0
+    aviso "Responde «tls», «ssl» o «ninguna»."
+    return 1
+}
+
+zona_horaria_valida() {
+    [[ "$1" =~ ^[A-Za-z][A-Za-z0-9_+-]*(/[A-Za-z0-9_+-]+){0,2}$ && -f "/usr/share/zoneinfo/$1" ]] && return 0
+    aviso "Zona horaria no válida: «$1» (p. ej. Europe/Madrid, Atlantic/Canary)."
+    return 1
+}
+
 conf_quitar() {
     local clave="$1" fichero="${2:-$AS_CONF}" tmp
     [[ -f "$fichero" ]] || return 0
@@ -785,7 +816,7 @@ plantillas_aplicar() {
         linea+="local5.*    action(type=\"omfwd\" target=\"$host\" port=\"$puerto\" protocol=\"tcp\"$tls queue.type=\"LinkedList\" queue.filename=\"aulasegura_fwd\" queue.maxDiskSpace=\"1g\" queue.saveOnShutdown=\"on\" action.resumeRetryCount=\"-1\")"
     fi
     sed -e "s|@REMOTO@|$linea|" "$pl/rsyslog.conf" > /etc/rsyslog.d/30-aulasegura.conf
-    sed -e "s|@RETENCION@|${REGISTROS_DIAS:-730}|g" "$pl/logrotate.conf" > /etc/logrotate.d/aulasegura
+    sed -e "s|@RETENCION@|$(registros_dias_efectivos)|g" "$pl/logrotate.conf" > /etc/logrotate.d/aulasegura
     permisos_registros
     sello_asegurar
     cron="$AS_MOODLE/admin/cli/cron.php"
@@ -1753,8 +1784,16 @@ ssh_recargar() {
     # Con activación por socket (ssh.socket) sin conexiones, sshd leerá la configuración al arrancar.
 }
 
+# «sshd -t» y «sshd -T» fallan si no existe /run/sshd («Missing privilege separation directory»). Lo crea
+# ssh.service al arrancar, pero con activación por socket (Ubuntu 24.04) no existe hasta la primera conexión:
+# instalando desde la consola, el endurecimiento se descartaba y «comprobar» daba fallo.
+sshd_dir_asegurar() {
+    [[ -d /run/sshd ]] || install -d -m 0755 -o root -g root /run/sshd 2>/dev/null || true
+}
+
 # Escribe el drop-in, lo valida con «sshd -t» y, si no es válido, deja la configuración como estaba.
 ssh_dropin_instalar() {
+    sshd_dir_asegurar
     local f="$AS_SSHD_DROPIN" tmp anterior=""
     [[ -d "${f%/*}" ]] || { aviso "No existe ${f%/*}: no se endurece SSH."; return 1; }
     tmp="${f%/*}/.aulasegura.tmp"
@@ -1784,6 +1823,7 @@ ssh_aplicar() {
     if [[ "${SSH_ENDURECER:-si}" == "no" ]]; then
         if [[ -f "$AS_SSHD_DROPIN" ]]; then
             rm -f -- "$AS_SSHD_DROPIN"
+            sshd_dir_asegurar
             if sshd -t >/dev/null 2>&1; then ssh_recargar || true; fi
             aviso "SSH_ENDURECER=no: se ha quitado $AS_SSHD_DROPIN."
         else
@@ -1884,6 +1924,7 @@ ufw_ssh_limitado() {
 
 ssh_puerto() {
     local p
+    sshd_dir_asegurar
     p="$(sshd -T 2>/dev/null | awk '$1 == "port" {print $2; exit}')"
     printf '%s' "${p:-22}"
 }
@@ -1937,6 +1978,11 @@ copia_verificar() {
     for f in "$origen"/*; do
         nombre="$(basename "$f")"
         [[ "$nombre" == SHA256SUMS ]] && continue
+        if [[ "$nombre" == versiones.txt ]]; then
+            [[ -f "$f" && ! -L "$f" ]] || error "versiones.txt no es un fichero regular. No se restaura."
+            grep -qE "^[0-9a-f]{64}  (\./)?versiones\.txt\$" "$origen/SHA256SUMS" || error "versiones.txt no figura en SHA256SUMS. No se restaura."
+            continue
+        fi
         if [[ "$nombre" == SHA256SUMS.sig ]]; then
             [[ -f "$f" && ! -L "$f" ]] || error "SHA256SUMS.sig no es un fichero regular. No se restaura."
             continue
@@ -1960,6 +2006,17 @@ copia_verificar() {
     (cd "$origen" && sha256sum -c --quiet --strict SHA256SUMS) || error "La copia no supera la verificación de integridad."
 }
 
+# Comprueba que ninguna versión de la copia es más nueva que la del código instalado (Moodle no admite bajar de
+# versión: el sitio quedaría con una actualización pendiente imposible y sin cron). Devuelve 1 y lista las que no.
+copia_versiones_compatibles() {
+    local fichero="$1" codigo
+    codigo="$(as_cli versiones_codigo.php 2>/dev/null)" || { aviso "No se pudieron leer las versiones del código instalado."; return 1; }
+    awk 'NR == FNR { if ($1 ~ /^[a-z0-9_]+$/ && $2 ~ /^[0-9.]+$/) disco[$1] = $2; next }
+         $1 ~ /^[a-z0-9_]+$/ && $2 ~ /^[0-9.]+$/ && ($1 in disco) && $2 + 0 > disco[$1] + 0 {
+             printf "    %s: copia %s, código instalado %s\n", $1, $2, disco[$1]; malo = 1 }
+         END { exit malo }' <(printf '%s\n' "$codigo") "$fichero"
+}
+
 # Copias de Aula Segura (COPIAS=si) o herramienta externa de la organización (COPIAS=no).
 copias_activas() {
     [[ "$(conf_valor COPIAS)" != "no" ]]
@@ -1978,7 +2035,7 @@ preguntas_copias() {
     explicar "Copias de seguridad de Aula Segura: diarias, cifradas con GPG y firmadas. Responde «no» sólo si la"
     explicar "organización ya tiene su propia herramienta de copias; entonces debe incluir la base de datos PostgreSQL"
     explicar "(base «aulasegura»), $AS_DATOS y $AS_ETC."
-    COPIAS="${COPIAS,,}"; COPIAS="${COPIAS/sí/si}"
+    COPIAS="${COPIAS:-}"; COPIAS="${COPIAS,,}"; COPIAS="${COPIAS/sí/si}"
     preguntar_valido COPIAS "Copias de Aula Segura (si/no)" "${COPIAS:-si}" si_no_valido
     if [[ "$COPIAS" == "no" ]]; then
         [[ -z "${COPIAS_REMOTO:-}" ]] || aviso "COPIAS=no: se ignora COPIAS_REMOTO ($COPIAS_REMOTO)."
@@ -1987,7 +2044,7 @@ preguntas_copias() {
         return 0
     fi
     preguntar COPIAS_DIR "Directorio de copias de seguridad" "/var/backups/aulasegura"
-    preguntar COPIAS_DIAS "Días de retención de copias" "30"
+    preguntar_valido COPIAS_DIAS "Días de retención de copias" "${COPIAS_DIAS:-30}" copias_dias_validos
     explicar "Opcional: copia diaria también fuera del servidor por SSH (rsync). Prepara antes la clave SSH de root y known_hosts."
     preguntar COPIAS_REMOTO "Destino remoto de las copias usuario@servidor:/ruta (vacío para ninguno)" ""
     explicar "Las copias se cifran siempre con una clave pública GPG cuya clave privada se guarda fuera del servidor."

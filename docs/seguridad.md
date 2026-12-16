@@ -72,7 +72,7 @@ La columna «Organización» indica lo que corresponde decidir o aportar fuera d
 | Información | Aviso de privacidad obligatorio en el primer acceso, con el contacto del delegado de protección de datos (`DPO_EMAIL`, o el correo de soporte) y, si se aporta, la política propia de la organización (`POLITICA_PRIVACIDAD`, HTML o Markdown) |
 | Destinatarios | Gestores de formación; destinatarios de las notificaciones; syslog o SIEM si se configura |
 | Verificación pública | Sólo muestra iniciales, curso, fechas y estado a quien conozca el código; el nombre completo sólo lo ven el titular y los gestores. Se puede desactivar (*Ajustes > Verificación pública*) |
-| Conservación | Certificados: se conservan como evidencia. Registros: según `REGISTROS_DIAS` |
+| Conservación | Certificados: se conservan como evidencia. Registros: según `REGISTROS_DIAS`, con un mínimo de 365 días (Moodle, auditoría y nginx) |
 | Derechos | Exportación y borrado desde la herramienta de privacidad de Moodle. Al borrar, se anonimizan el comentario y la IP de las notificaciones y se conservan los certificados sellados |
 
 ## 7. Desarrollo seguro
@@ -87,9 +87,27 @@ La columna «Organización» indica lo que corresponde decidir o aportar fuera d
 | Repositorio | `SECURITY.md` con el procedimiento para informar de vulnerabilidades en privado; Dependabot revisa cada semana las acciones de GitHub; las acciones del flujo de integración continua están fijadas por hash de commit (con la versión en un comentario), con permisos de sólo lectura y sin credenciales persistentes en el clon |
 | Dependencias | Moodle y los plugins de Microsoft fijados a commits verificados; clave del repositorio de PostgreSQL comprobada por huella; paquetes de idioma con suma de comprobación y descomprimidos sin privilegios |
 
+### Avisos de `composer audit` en las dependencias de Moodle
+
+Revisión del 16/12/2026 sobre Moodle v5.3.2: 34 avisos en 10 librerías. Moodle fija versiones exactas y lleva una copia de cada librería en `public/lib` (es la que carga), así que actualizarlas por nuestra cuenta no las cambiaría y alejaría el código del que Moodle prueba; la rama `MOODLE_503_STABLE` (5.3.2+) aún trae las mismas versiones. Hasta que Moodle las actualice (`aulasegura versiones disponibles` lo mostrará), la exposición en Aula Segura es esta:
+
+| Librería (versión) | Avisos | Exposición en Aula Segura |
+|---|---|---|
+| mtdowling/jmespath.php 2.8.0 | 1 crítico: inyección de código en `CompilerRuntime` | No expuesto: sólo se usa con `JP_PHP_COMPILE` (no definido) y la usa el SDK de AWS con expresiones fijas |
+| aws/aws-sdk-php 3.369.22 | 2 (cliente de cifrado de S3, firma de CloudFront) | No expuesto: sin S3, CloudFront ni el factor SMS de AWS (desactivado) |
+| symfony/filesystem 7.4.18 | 1 alto: rutas que escapan del directorio base | No expuesto: sólo lo usan scripts de composer, no el sitio |
+| guzzlehttp/guzzle 7.10.0 | 13 (proxy, cookies, comprobación de host, fragmentos) | Bajo: sólo peticiones salientes de Moodle (`core\http_client`); sin proxy ni proveedores de IA configurados, LTI desactivado. Entra ID usa el cliente cURL de Moodle |
+| guzzlehttp/psr7 2.8.0 | 5 (confusión de host, CRLF) | Bajo: Moodle construye sus URL a partir de `wwwroot`, no de la cabecera `Host` |
+| slim/slim 4.15.2 | 2 (`_METHOD` y decodificación doble en restricciones de ruta) | Bajo: Moodle no usa el middleware de `_METHOD` y vuelve a validar los parámetros de cada ruta |
+| phpmailer/phpmailer 6.9.3 | 7 (cabeceras por propiedades sin validar, STARTTLS, nombres de adjunto) | Bajo: las propiedades afectadas las fija Moodle o el administrador. Para evitar el de STARTTLS usa `SMTP_SEGURIDAD=ssl` (puerto 465) si el servidor de correo lo admite |
+| firebase/php-jwt 6.11.1 | 1 bajo: claves HMAC cortas | No expuesto: LTI desactivado |
+| lcobucci/jwt 5.6.0 | 1: excepción con ciertas firmas ECDSA | No expuesto: la usa el servidor OAuth 2 de Moodle y el fallo sólo rechaza firmas válidas; no acepta firmas falsas |
+
+Además, nginx no ejecuta por URL ningún fichero PHP de esas librerías de terceros (`/lib/guzzlehttp/`, `/lib/phpmailer/`, `/lib/aws-sdk/`…): sólo se cargan desde el código de Moodle.
+
 ## 8. Comprobación automática
 
-`sudo aulasegura comprobar` revisa los controles técnicos anteriores, incluye el informe de seguridad de Moodle y devuelve código 1 si alguno falla (apto para monitorización). En producción, con Entra ID, SMTP, antivirus y copias configurados, el resultado esperado es todo `OK` (con `COPIAS=no`, las copias salen como aviso informativo). Los controles que dependen de systemd (cortafuegos, auditd, fail2ban, tareas programadas) salen como fallo si no se pueden verificar.
+`sudo aulasegura comprobar` revisa los controles técnicos anteriores, incluye el informe de seguridad de Moodle y devuelve código 1 si alguno falla (apto para monitorización). En producción, con Entra ID, SMTP, antivirus y copias configurados, el resultado esperado es todo `OK` (con `COPIAS=no`, las copias salen como aviso informativo; en las 48 horas siguientes a instalar, mientras no se haya hecho la primera copia nocturna, la falta de copias no cuenta como fallo). Los controles que dependen de systemd (cortafuegos, auditd, fail2ban, tareas programadas) salen como fallo si no se pueden verificar.
 
 ```
 == Controles de seguridad ==
