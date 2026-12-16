@@ -232,4 +232,8 @@ if ($historial) {
     }
     echo html_writer::table($tabla);
 }
+echo html_writer::tag('p', get_string('dispositivos_enlace', 'local_aulasegura') . ' ' . html_writer::link(
+    new moodle_url('/local/aulasegura/dispositivos.php'),
+    get_string('dispositivos', 'local_aulasegura')
+), ['class' => 'small text-muted mt-4']);
 echo $OUTPUT->footer();

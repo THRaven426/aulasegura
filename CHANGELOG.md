@@ -1,5 +1,51 @@
 # Registro de cambios
 
+## Sin publicar — Actualizaciones con vuelta atrás, versiones fijadas y copias opcionales
+
+### Actualizaciones
+
+- `aulasegura versiones`: versión instalada, fijada y de Aula Segura de Moodle y de los plugins de Microsoft. `versiones disponibles` lista con `git ls-remote` las versiones publicadas más nuevas (las de otra rama mayor, marcadas «requiere --otra-rama»); `versiones fijar moodle|o365 ETIQUETA` resuelve la etiqueta a su commit y lo guarda en `/etc/aulasegura/versiones.conf` (0600 root) tras confirmar; `versiones restablecer` vuelve a las de Aula Segura. Cambiar de rama mayor exige `--otra-rama`; Moodle no admite bajar de versión y se rechaza. Las URL de origen siguen siendo sólo las oficiales.
+- `aulasegura actualizar`:
+  - `--simular` muestra el plan (actual → destino, copia, instantánea, pasos) sin tocar nada.
+  - Antes de cambiar nada comprueba espacio, HTTPS y la prueba de aceptación (`--sin-prueba` para instalaciones sin los cursos incluidos) y hace una **instantánea de vuelta atrás** en `/var/lib/aulasegura/vuelta-atras/` (0700 root): código de Moodle, plugins de Microsoft, Aula Segura con `--repo` y `pg_dump` de la base de datos. Se conservan las dos últimas.
+  - Tras actualizar exige `upgrade.php` sin errores, prueba de aceptación con 0 fallos y HTTP 200 en `/login/index.php`; si algo falla, **vuelve atrás sola** (código, órdenes instaladas y base de datos restaurada en una base nueva que sustituye a la fallida) y sólo sale del mantenimiento si la vuelta atrás se comprueba; si no, queda en mantenimiento con instrucciones.
+  - `--deshacer` vuelve a mano a la última instantánea, con confirmación.
+  - Cada paso queda en `operaciones.log` y en la auditoría.
+- La descarga de Moodle y de los plugins de Microsoft se hace por commit (y si no, por la etiqueta), comprueba que el HEAD es el commit fijado y pasa `git fsck --full --strict`. `AS_REF_MOODLE` pasa a `v5.3.2` y se añade `AS_REF_O365`.
+- `sistema/aulasegura` usa el `comun.sh` que tiene al lado si existe y es de root (o del propio usuario) y nadie más puede modificarlo, lo que permite ejecutar la orden de una versión nueva sin instalarla.
+
+### Copias
+
+- `COPIAS=si|no` (por defecto `si`; las instalaciones anteriores se migran a `si`). Con `no` el instalador no pregunta directorio, retención, destino remoto ni clave GPG; `aulasegura-copia.timer` queda parado y desactivado (instalación y `configurar`); `comprobar` muestra las copias como aviso informativo; `COPIAS_REMOTO` se ignora con aviso; `aulasegura copia` sigue funcionando a mano. La herramienta externa debe copiar la base de datos, `moodledata` y `/etc/aulasegura` (ver `docs/operacion.md`).
+
+### Pruebas
+
+- `pruebas/sistema/probar.sh`: validación de `versiones.conf`, resolución de etiquetas con `git ls-remote` simulado, rechazo de otra rama sin `--otra-rama`, `--simular` sin cambios, vuelta atrás con fallos simulados (en `upgrade.php` se restaura; si falla la propia vuelta atrás queda en mantenimiento), `--deshacer`, retención de dos instantáneas y `COPIAS=no` (temporizador, `comprobar`, preguntas y `COPIAS_REMOTO`).
+
+## Sin publicar — Sesiones, privacidad, SSH y copias firmadas
+
+### Sesiones y privacidad
+
+- El botón del aviso de privacidad dice «He leído el Aviso de privacidad» («I have read the…») en lugar de «Doy mi consentimiento a…», porque el tratamiento no se basa en el consentimiento. Se hace con un paquete de idioma local que no sustituye una personalización del administrador.
+- `SESION_MINUTOS` sustituye a `SESION_HORAS`: sesión cerrada tras 30 min, **1 h (por defecto)**, 2 h, 3 h o 4 h de inactividad. El instalador lo pregunta con un menú y el administrador lo cambia en *Administración del sitio > Plugins > Aula Segura > Ajustes*. Los ficheros con `SESION_HORAS` siguen valiendo: se traduce con un máximo de 4 h y se avisa; `aulasegura configurar` y `actualizar` migran `aulasegura.conf`.
+- `SESIONES_SIMULTANEAS` (1, 2 o 3; por defecto 2): límite de sesiones abiertas a la vez por usuario.
+- Página **Mis dispositivos**: accesos de los últimos 90 días y cierre de sesiones por el propio usuario.
+- Aviso de privacidad obligatorio con el contacto del DPO (`DPO_EMAIL`; vacío: el correo de soporte) y política propia opcional (`POLITICA_PRIVACIDAD`, HTML o Markdown de hasta 200 KB, copiada a `/etc/aulasegura`).
+
+### Servidor
+
+- **SSH endurecido** con `/etc/ssh/sshd_config.d/00-aulasegura.conf` (`SSH_ENDURECER`, por defecto `si`): sin reenvíos, `MaxAuthTries 4`, cierre de conexiones inactivas, `LogLevel VERBOSE` y algoritmos sin CBC ni SHA-1. Contraseñas y acceso de root según las claves SSH presentes, para no dejar a nadie fuera; validado con `sshd -t` antes de recargar.
+- `SSH_ORIGEN`: ufw sólo admite SSH desde las IP o redes indicadas (IPv4/IPv6). Vacío: cualquier origen, con aviso en el instalador y en `aulasegura comprobar`. `aulasegura configurar` reaplica SSH y las reglas.
+- **Copias firmadas**: `SHA256SUMS.sig` con una clave Ed25519 del servidor. `restaurar` verifica la firma (`--clave-publica` para copias de otro servidor; `--sin-firma` explícito para copias sin firma) y `comprobar` sólo da por buena una copia reciente si su firma es válida.
+- **gzip** desactivado en las respuestas de la aplicación (BREACH); sólo se comprimen CSS, JavaScript, SVG y fuentes, estáticos o servidos por Moodle.
+- `aulasegura comprobar` añade: copia firmada, permisos de la clave de firma, fichero SSH, valores efectivos de `sshd -T` y SSH limitado por origen.
+
+### Repositorio
+
+- `SECURITY.md` (inglés y español) con el procedimiento para informar de vulnerabilidades en privado.
+- Dependabot semanal para las acciones de GitHub; acciones del flujo de calidad fijadas por hash de commit y sin credenciales persistentes.
+- Pruebas nuevas en `pruebas/sistema/probar.sh`: validación de las variables nuevas, traducción de `SESION_HORAS`, decisiones de SSH sobre una raíz simulada, `sshd -t` real con el fichero de endurecimiento, reglas de ufw simuladas, firma y verificación de copias y plantilla de nginx con gzip (`nginx -t`).
+
 ## Sin publicar — Interfaz, idiomas, cursos e instalador
 
 ### Interfaz

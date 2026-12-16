@@ -9,11 +9,14 @@ AS_CONF="$AS_ETC/aulasegura.conf"
 AS_SECRETOS="$AS_ETC/secretos.conf"
 AS_TLS="$AS_ETC/tls"
 AS_LOG="${AS_LOG:-/var/log/aulasegura}"
+AS_VERSIONES="$AS_ETC/versiones.conf"
+AS_VUELTA_ATRAS="${AS_VUELTA_ATRAS:-/var/lib/aulasegura/vuelta-atras}"
 # Versiones verificadas, rutas de ejecución y usuario web: valores fijos que no se toman del entorno.
 # shellcheck disable=SC2034
 if ! [[ "$(declare -p AS_COMMIT_MOODLE 2>/dev/null)" =~ ^declare\ -[a-zA-Z]*r ]]; then
-    readonly AS_REF_MOODLE=""
+    readonly AS_REF_MOODLE="v5.3.2"
     readonly AS_COMMIT_MOODLE="07e0b772dd712500fb508b6c0515da33f323b1f6"
+    readonly AS_REF_O365="MOODLE_503_STABLE"
     readonly AS_COMMIT_O365="510cef2cbc098a295b7b30a360dafe0463a9187d"
     readonly AS_HUELLA_PGDG="B97B0AFCAA1A47F044F244A07FCC7D46ACCC4CF8"
     readonly AS_URL_MOODLE="https://github.com/moodle/moodle.git"
@@ -545,6 +548,12 @@ conf_validar() {
         [REGISTROS_DIAS]='^[0-9]{1,5}$'
         [COPIAS_DIAS]='^[0-9]{1,4}$'
         [SESION_HORAS]='^[0-9]{1,2}$'
+        [SESION_MINUTOS]='^(30|60|120|180|240)$'
+        [SESIONES_SIMULTANEAS]='^[123]$'
+        [DPO_EMAIL]="$AS_RE_CORREO"
+        [SSH_ENDURECER]='^(si|no)$'
+        [COPIAS]='^(si|no)$'
+        [CORTAFUEGOS]='^(si|no)$'
         [SMTP_PUERTO]='^([0-9]{1,5})?$'
         [SYSLOG_REMOTO]='^([A-Za-z0-9.-]+:[0-9]{1,5})?$'
         [SYSLOG_CA]='^(/[A-Za-z0-9._/-]+)?$'
@@ -562,17 +571,194 @@ conf_validar() {
         [[ -z "$v" && "$k" != "FQDN" && "$k" != "COPIAS_DIR" ]] && continue
         [[ "$v" =~ ${re[$k]} ]] || error "Valor no válido en la configuración: $k=$v"
     done
+    [[ -z "${SSH_ORIGEN:-}" ]] || ssh_origen_valido "$SSH_ORIGEN" 2>/dev/null \
+        || error "Valor no válido en la configuración: SSH_ORIGEN=$SSH_ORIGEN (IP o redes CIDR separadas por comas)."
 }
 
 conf_cargar() {
     local k
-    for k in FQDN SUBIDA_MB REGISTROS_DIAS COPIAS_DIAS COPIAS_DIR COPIAS_REMOTO SESION_HORAS SMTP_PUERTO SYSLOG_REMOTO SYSLOG_CA ANTIVIRUS \
-             COLOR COLOR_ACENTO MODO_COLOR IDIOMA IDIOMAS; do
+    for k in FQDN SUBIDA_MB REGISTROS_DIAS COPIAS COPIAS_DIAS COPIAS_DIR COPIAS_REMOTO SESION_HORAS SMTP_PUERTO SYSLOG_REMOTO SYSLOG_CA ANTIVIRUS \
+             COLOR COLOR_ACENTO MODO_COLOR IDIOMA IDIOMAS SESION_MINUTOS SESIONES_SIMULTANEAS DPO_EMAIL POLITICA_PRIVACIDAD \
+             SSH_ORIGEN SSH_ENDURECER CORTAFUEGOS; do
         printf -v "$k" '%s' "$(conf_valor "$k")"
     done
     SUBIDA_MB="${SUBIDA_MB:-1024}"; REGISTROS_DIAS="${REGISTROS_DIAS:-730}"
-    COPIAS_DIAS="${COPIAS_DIAS:-30}"; COPIAS_DIR="${COPIAS_DIR:-/var/backups/aulasegura}"
+    COPIAS="${COPIAS:-si}"; COPIAS_DIAS="${COPIAS_DIAS:-30}"; COPIAS_DIR="${COPIAS_DIR:-/var/backups/aulasegura}"
+    sesion_minutos_resolver
+    SESION_MINUTOS="${SESION_MINUTOS:-60}"; SESIONES_SIMULTANEAS="${SESIONES_SIMULTANEAS:-2}"
+    SSH_ENDURECER="${SSH_ENDURECER:-si}"
     conf_validar
+}
+
+# Los ficheros de versiones anteriores traen SESION_HORAS (sin límite): se traduce a minutos con un máximo de 4 h.
+sesion_minutos_resolver() {
+    local h
+    [[ -z "${SESION_MINUTOS:-}" && -n "${SESION_HORAS:-}" ]] || return 0
+    [[ "$SESION_HORAS" =~ ^[0-9]{1,2}$ ]] || error "Valor no válido en la configuración: SESION_HORAS=$SESION_HORAS"
+    h=$(( 10#$SESION_HORAS ))
+    (( h < 1 )) && h=1
+    (( h > 4 )) && h=4
+    SESION_MINUTOS=$(( h * 60 ))
+    aviso "SESION_HORAS=$SESION_HORAS está obsoleta: se usa SESION_MINUTOS=$SESION_MINUTOS (de 30 min a 4 h)."
+}
+
+AS_SESION_OPCIONES=(30 60 120 180 240)
+
+sesion_minutos_valido() {
+    local v="$1"
+    [[ "$v" =~ ^[1-5]$ ]] && return 0
+    [[ " ${AS_SESION_OPCIONES[*]} " == *" $v "* && -n "$v" ]] && return 0
+    aviso "Elige una opción del 1 al 5 (o 30, 60, 120, 180 o 240 minutos)."
+    return 1
+}
+
+sesion_minutos_de() {
+    if [[ "$1" =~ ^[1-5]$ ]]; then printf '%s' "${AS_SESION_OPCIONES[$1 - 1]}"; else printf '%s' "$1"; fi
+}
+
+sesion_opcion_de() {
+    local i
+    for i in "${!AS_SESION_OPCIONES[@]}"; do
+        [[ "${AS_SESION_OPCIONES[i]}" == "$1" ]] && { printf '%s' $(( i + 1 )); return 0; }
+    done
+    printf '2'
+}
+
+sesion_texto() {
+    case "$1" in
+        30) printf '30 min' ;;
+        *) printf '%s h' $(( $1 / 60 )) ;;
+    esac
+}
+
+sesiones_simultaneas_valido() {
+    [[ "$1" =~ ^[123]$ ]] && return 0
+    aviso "Sesiones simultáneas por usuario: 1, 2 o 3."
+    return 1
+}
+
+AS_RE_CORREO='^[A-Za-z0-9._%+-]+@[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?\.[A-Za-z]{2,}$'
+
+correo_valido() {
+    (( ${#1} <= 254 )) && [[ "$1" =~ $AS_RE_CORREO && "$1" != *..* ]] && return 0
+    aviso "Correo no válido: «$1» (p. ej. dpo@empresa.es)."
+    return 1
+}
+
+si_no_valido() {
+    [[ "$1" =~ ^(si|no)$ ]] && return 0
+    aviso "Responde «si» o «no»."
+    return 1
+}
+
+conf_quitar() {
+    local clave="$1" fichero="${2:-$AS_CONF}" tmp
+    [[ -f "$fichero" ]] || return 0
+    tmp="$(mktemp)"
+    K="$clave=" awk 'index($0, ENVIRON["K"]) != 1' "$fichero" > "$tmp"
+    cat "$tmp" > "$fichero"
+    rm -f "$tmp"
+}
+
+# Completa aulasegura.conf de versiones anteriores con las claves nuevas (sesiones, SSH y copias).
+conf_migrar() {
+    if [[ -z "$(conf_valor SESION_MINUTOS)" ]]; then
+        SESION_MINUTOS="" SESION_HORAS="$(conf_valor SESION_HORAS)"
+        sesion_minutos_resolver
+        conf_poner SESION_MINUTOS "${SESION_MINUTOS:-60}"
+    fi
+    conf_quitar SESION_HORAS
+    [[ -n "$(conf_valor SESIONES_SIMULTANEAS)" ]] || conf_poner SESIONES_SIMULTANEAS 2
+    [[ -n "$(conf_valor SSH_ENDURECER)" ]] || conf_poner SSH_ENDURECER si
+    [[ -n "$(conf_valor COPIAS)" ]] || conf_poner COPIAS si
+    return 0
+}
+
+# Política de privacidad propia: HTML o Markdown de texto, hasta 200 KB.
+AS_POLITICA_MAX_KB=200
+
+politica_valida() {
+    local ruta="$1" tam ext mime
+    POLITICA_EXT=""
+    if [[ "$ruta" != /* || -L "$ruta" || ! -f "$ruta" || ! -r "$ruta" ]]; then
+        aviso "La política de privacidad «$ruta» debe ser un fichero regular legible con ruta absoluta."
+        return 1
+    fi
+    ext="${ruta##*.}"; ext="${ext,,}"
+    case "$ext" in
+        html|htm) ext="html" ;;
+        md) ;;
+        *) aviso "La política de privacidad debe ser un fichero .html o .md (es «$ruta»)."; return 1 ;;
+    esac
+    tam="$(stat -L -c %s -- "$ruta")"
+    if (( tam == 0 || tam > AS_POLITICA_MAX_KB * 1024 )); then
+        aviso "La política de privacidad ocupa $(( (tam + 1023) / 1024 )) KB; debe tener contenido y un máximo de $AS_POLITICA_MAX_KB KB."
+        return 1
+    fi
+    if command -v file >/dev/null 2>&1; then
+        mime="$(file -b --mime-type -- "$ruta" 2>/dev/null || true)"
+        if [[ "$mime" != text/* ]]; then
+            aviso "La política de privacidad debe ser texto (HTML o Markdown); tipo real: ${mime:-desconocido}."
+            return 1
+        fi
+    elif LC_ALL=C grep -qP '\x00' -- "$ruta" 2>/dev/null; then
+        aviso "La política de privacidad debe ser texto (HTML o Markdown)."
+        return 1
+    fi
+    POLITICA_EXT="$ext"
+}
+
+politica_instalar() {
+    local origen="$1" destino e
+    politica_valida "$origen" || return 1
+    destino="${AS_ETC:?}/politica-privacidad.$POLITICA_EXT"
+    if [[ "$(readlink -f -- "$origen")" != "$(readlink -f -- "$destino" 2>/dev/null || true)" ]]; then
+        install -m 0640 -o root -g "$AS_USUARIO_WEB" -- "$origen" "$destino.nuevo"
+        mv -f -- "$destino.nuevo" "$destino"
+    else
+        chown root:"$AS_USUARIO_WEB" -- "$destino"
+        chmod 0640 -- "$destino"
+    fi
+    for e in html md; do
+        [[ "$e" == "$POLITICA_EXT" ]] || rm -f -- "${AS_ETC:?}/politica-privacidad.$e"
+    done
+    POLITICA_DESTINO="$destino"
+}
+
+politica_guardar() {
+    local e
+    if [[ -n "${POLITICA_PRIVACIDAD:-}" ]]; then
+        politica_instalar "$POLITICA_PRIVACIDAD" || error "No se pudo copiar la política de privacidad."
+        POLITICA_PRIVACIDAD="$POLITICA_DESTINO"
+    else
+        for e in html md; do
+            rm -f -- "${AS_ETC:?}/politica-privacidad.$e"
+        done
+    fi
+}
+
+preguntar_politica() {
+    local defecto="${POLITICA_PRIVACIDAD:-}" ruta texto="Política de privacidad propia (.html o .md; vacío: la incluida)"
+    [[ -n "$defecto" ]] && texto+=" («-» para quitarla)"
+    while :; do
+        POLITICA_PRIVACIDAD=""
+        preguntar POLITICA_PRIVACIDAD "$texto" "$defecto"
+        ruta="$POLITICA_PRIVACIDAD"
+        [[ "$ruta" == "-" ]] && ruta=""
+        if [[ -z "$ruta" ]]; then
+            POLITICA_PRIVACIDAD=""
+            return 0
+        fi
+        # shellcheck disable=SC2088
+        [[ "$ruta" == "~/"* ]] && ruta="$HOME/${ruta:2}"
+        [[ "$ruta" == /* && ! -L "$ruta" ]] && ruta="$(readlink -f -- "$ruta" 2>/dev/null || printf '%s' "$ruta")"
+        if politica_valida "$ruta"; then
+            POLITICA_PRIVACIDAD="$ruta"
+            return 0
+        fi
+        [[ "${AS_NO_INTERACTIVO:-0}" == "1" ]] && error "POLITICA_PRIVACIDAD no válida: $ruta"
+        [[ "$POLITICA_PRIVACIDAD" == "$defecto" ]] && defecto=""
+    done
 }
 
 plantillas_aplicar() {
@@ -775,6 +961,8 @@ permisos_registros() {
     fi
 }
 
+# Descarga exactamente el commit fijado desde la URL oficial (por commit; si el servidor no lo admite, por la
+# referencia) y no da por buena la descarga si el HEAD no es ese commit o si git fsck encuentra objetos dañados.
 git_fijado() {
     local url="$1" ref="$2" commit="$3" destino="$4"
     [[ "$commit" =~ ^[0-9a-f]{40}$ ]] || error "Commit no válido para $url: $commit"
@@ -783,12 +971,15 @@ git_fijado() {
         git init -q "$destino"
         git -C "$destino" remote add origin "$url"
     fi
-    git -C "$destino" -c protocol.version=2 fetch -q --depth 1 origin "${ref:-$commit}" \
-        || git -C "$destino" -c protocol.version=2 fetch -q --depth 1 origin "$commit" \
-        || error "No se pudo descargar $url ($ref $commit)."
+    git -C "$destino" remote set-url origin "$url"
+    git -C "$destino" -c protocol.version=2 fetch -q --depth 1 origin "$commit" \
+        || { [[ -n "$ref" ]] && git -C "$destino" -c protocol.version=2 fetch -q --depth 1 origin "$ref"; } \
+        || error "No se pudo descargar $url (${ref:+$ref }$commit)."
     git -C "$destino" checkout -q --force --detach FETCH_HEAD
     [[ "$(git -C "$destino" rev-parse HEAD)" == "$commit" ]] \
         || error "$url: la versión descargada ($(git -C "$destino" rev-parse HEAD)) no es la esperada ($commit). No se instala."
+    git -C "$destino" fsck --full --strict --no-dangling --no-progress >/dev/null 2>&1 \
+        || error "$url: git fsck encuentra objetos dañados o no válidos en $destino. No se instala."
 }
 
 fuente_git_config_segura() {
@@ -1372,4 +1563,605 @@ servicio_activo() {
     else
         service "$1" status >/dev/null 2>&1
     fi
+}
+
+ssh_ipv4_valida() {
+    local o
+    local -a p=()
+    [[ "$1" =~ ^[0-9]{1,3}(\.[0-9]{1,3}){3}$ ]] || return 1
+    IFS=. read -r -a p <<<"$1"
+    for o in "${p[@]}"; do
+        (( 10#$o <= 255 )) || return 1
+    done
+}
+
+ssh_ipv6_valida() {
+    local ip="$1" g n=0 sin
+    local -a grupos=()
+    [[ "$ip" =~ ^[0-9A-Fa-f:]+$ && "$ip" == *:* && "$ip" != *:::* ]] || return 1
+    sin="${ip//::/}"
+    (( ${#ip} - ${#sin} <= 2 )) || return 1
+    [[ "$ip" == :* && "$ip" != ::* ]] && return 1
+    [[ "$ip" == *: && "$ip" != *:: ]] && return 1
+    IFS=: read -r -a grupos <<<"$ip"
+    for g in "${grupos[@]}"; do
+        [[ -z "$g" ]] && continue
+        (( ${#g} <= 4 )) || return 1
+        n=$(( n + 1 ))
+    done
+    if [[ "$ip" == *::* ]]; then (( n <= 7 )); else (( n == 8 )); fi
+}
+
+ssh_prefijo_ok() {
+    [[ -z "$1" ]] && return 0
+    [[ "$1" =~ ^[0-9]{1,3}$ ]] && (( 10#$1 >= 1 && 10#$1 <= $2 ))
+}
+
+ssh_origen_lista() {
+    local v="${1//[[:space:]]/}"
+    local -a partes=()
+    IFS=, read -r -a partes <<<"$v"
+    (( ${#partes[@]} )) && printf '%s\n' "${partes[@]}"
+    [[ "$v" != *, ]] || printf '\n'
+}
+
+# Lista separada por comas de IP o redes CIDR (IPv4 o IPv6) desde las que se admite SSH.
+ssh_origen_valido() {
+    local o ip prefijo n=0
+    while IFS= read -r o; do
+        n=$(( n + 1 ))
+        ip="${o%/*}"; prefijo=""
+        [[ "$o" == */* ]] && prefijo="${o#*/}"
+        if ssh_ipv4_valida "$ip"; then
+            ssh_prefijo_ok "$prefijo" 32 && continue
+        elif ssh_ipv6_valida "$ip"; then
+            ssh_prefijo_ok "$prefijo" 128 && continue
+        fi
+        aviso "Origen SSH no válido: «$o» (IP o red CIDR IPv4/IPv6, p. ej. 10.0.0.0/24 o 2001:db8::/48; vacío = cualquiera)."
+        return 1
+    done < <(ssh_origen_lista "$1")
+    (( n > 0 )) && return 0
+    aviso "Indica al menos una IP o red, o déjalo vacío para admitir cualquier origen."
+    return 1
+}
+
+ssh_origen_normalizar() {
+    local v="${1//[[:space:]]/}"
+    printf '%s' "${v//,,/,}"
+}
+
+AS_SSHD_DROPIN="${AS_SSHD_DROPIN:-/etc/ssh/sshd_config.d/00-aulasegura.conf}"
+AS_SSH_RAIZ="${AS_SSH_RAIZ:-}"
+
+ssh_passwd() {
+    if [[ -n "$AS_SSH_RAIZ" ]]; then
+        cat -- "$AS_SSH_RAIZ/etc/passwd" 2>/dev/null
+    else
+        getent passwd 2>/dev/null || cat /etc/passwd
+    fi
+}
+
+ssh_tiene_claves() {
+    local home="$1" f
+    [[ -n "$home" ]] || return 1
+    for f in "$AS_SSH_RAIZ$home/.ssh/authorized_keys" "$AS_SSH_RAIZ$home/.ssh/authorized_keys2"; do
+        [[ -f "$f" && ! -L "$f" ]] && grep -Eq '^[[:space:]]*[^#[:space:]]' -- "$f" 2>/dev/null && return 0
+    done
+    return 1
+}
+
+ssh_es_sudo() {
+    local usuario="$1" gid="$2" grupos f
+    grupos="$(if [[ -n "$AS_SSH_RAIZ" ]]; then cat -- "$AS_SSH_RAIZ/etc/group" 2>/dev/null; else getent group sudo admin 2>/dev/null; fi)"
+    awk -F: -v u="$usuario" -v g="$gid" '($1 == "sudo" || $1 == "admin") && ($3 == g || ("," $4 ",") ~ ("," u ",")) {e = 1}
+        END {exit !e}' <<<"$grupos" && return 0
+    for f in "$AS_SSH_RAIZ/etc/sudoers" "$AS_SSH_RAIZ"/etc/sudoers.d/*; do
+        [[ -f "$f" ]] || continue
+        awk -v u="$usuario" '$1 == u {e = 1} END {exit !e}' "$f" 2>/dev/null && return 0
+    done
+    return 1
+}
+
+# Decide cómo se entra por SSH sin dejar fuera a nadie: sólo se quitan las contraseñas si una cuenta de
+# administración tiene clave y quien instala (SUDO_USER) no depende de su contraseña.
+ssh_decidir() {
+    local nombre uid gid home shell instalador="${SUDO_USER:-}" root_claves=0 hay_admin=0 instalador_claves=0
+    local -a admin_claves=()
+    while IFS=: read -r nombre _ uid gid _ home shell; do
+        [[ "$uid" =~ ^[0-9]+$ ]] || continue
+        [[ "$shell" == */nologin || "$shell" == */false ]] && continue
+        if [[ "$nombre" == "root" ]]; then
+            ssh_tiene_claves "$home" && root_claves=1
+            continue
+        fi
+        (( uid >= 1000 || uid == 0 )) || continue
+        if [[ "$nombre" == "$instalador" ]] && ssh_tiene_claves "$home"; then
+            instalador_claves=1
+        fi
+        ssh_es_sudo "$nombre" "$gid" || continue
+        hay_admin=1
+        ssh_tiene_claves "$home" && admin_claves+=("$nombre")
+    done < <(ssh_passwd)
+    SSH_DEC_AVISO=""
+    if (( ${#admin_claves[@]} )); then
+        SSH_DEC_ROOT="no"; SSH_DEC_CLAVE="no"
+        SSH_DEC_MOTIVO="Cuentas con sudo y clave SSH: ${admin_claves[*]}. Se desactivan el acceso directo de root y las contraseñas."
+    elif (( root_claves )); then
+        SSH_DEC_ROOT="prohibit-password"; SSH_DEC_CLAVE="no"
+        SSH_DEC_MOTIVO="Sólo root tiene clave SSH: root entra sólo con clave y se desactivan las contraseñas."
+        SSH_DEC_AVISO="Se recomienda una cuenta personal con sudo y clave SSH; después, «aulasegura configurar» desactivará el acceso directo de root."
+    else
+        SSH_DEC_CLAVE="yes"
+        if (( hay_admin )); then SSH_DEC_ROOT="no"; else SSH_DEC_ROOT="prohibit-password"; fi
+        SSH_DEC_MOTIVO="Ninguna cuenta de administración tiene clave SSH: se mantiene el acceso con contraseña$([[ "$SSH_DEC_ROOT" == "no" ]] && printf ' (root no entra directamente)')."
+        SSH_DEC_AVISO="Añade una clave SSH a tu cuenta de administración (ssh-copy-id) y ejecuta «aulasegura configurar» para desactivar las contraseñas."
+    fi
+    if [[ "$SSH_DEC_CLAVE" == "no" && -n "$instalador" && "$instalador" != "root" ]] && (( ! instalador_claves )); then
+        SSH_DEC_CLAVE="yes"
+        SSH_DEC_MOTIVO+=" Pero la cuenta $instalador, que ejecuta esta orden, no tiene clave SSH: se mantienen las contraseñas."
+        SSH_DEC_AVISO="Añade una clave SSH a $instalador (ssh-copy-id) y ejecuta «aulasegura configurar» para desactivar las contraseñas."
+    fi
+}
+
+ssh_dropin() {
+    cat <<DROPIN
+# Aula Segura: endurecimiento de SSH. Lo genera «aulasegura configurar»; los cambios a mano se pierden.
+# Prefijo 00: sshd usa el primer valor que encuentra, así prevalece sobre 50-cloud-init.conf.
+# Para no aplicarlo: SSH_ENDURECER="no" en /etc/aulasegura/aulasegura.conf y «aulasegura configurar».
+PermitRootLogin $SSH_DEC_ROOT
+PasswordAuthentication $SSH_DEC_CLAVE
+KbdInteractiveAuthentication no
+PermitEmptyPasswords no
+MaxAuthTries 4
+LoginGraceTime 60
+X11Forwarding no
+AllowAgentForwarding no
+AllowTcpForwarding no
+DisableForwarding yes
+PermitUserEnvironment no
+ClientAliveInterval 300
+ClientAliveCountMax 3
+MaxStartups 10:30:60
+MaxSessions 10
+LogLevel VERBOSE
+IgnoreRhosts yes
+HostbasedAuthentication no
+Ciphers chacha20-poly1305@openssh.com,aes256-gcm@openssh.com,aes128-gcm@openssh.com,aes256-ctr,aes192-ctr,aes128-ctr
+MACs hmac-sha2-512-etm@openssh.com,hmac-sha2-256-etm@openssh.com,umac-128-etm@openssh.com
+KexAlgorithms sntrup761x25519-sha512@openssh.com,curve25519-sha256,curve25519-sha256@libssh.org,ecdh-sha2-nistp521,ecdh-sha2-nistp384,ecdh-sha2-nistp256,diffie-hellman-group16-sha512,diffie-hellman-group18-sha512,diffie-hellman-group-exchange-sha256
+DROPIN
+}
+
+ssh_recargar() {
+    if systemctl is-active --quiet ssh.service 2>/dev/null; then
+        systemctl reload ssh.service
+    elif systemctl is-active --quiet sshd.service 2>/dev/null; then
+        systemctl reload sshd.service
+    fi
+    # Con activación por socket (ssh.socket) sin conexiones, sshd leerá la configuración al arrancar.
+}
+
+# Escribe el drop-in, lo valida con «sshd -t» y, si no es válido, deja la configuración como estaba.
+ssh_dropin_instalar() {
+    local f="$AS_SSHD_DROPIN" tmp anterior=""
+    [[ -d "${f%/*}" ]] || { aviso "No existe ${f%/*}: no se endurece SSH."; return 1; }
+    tmp="${f%/*}/.aulasegura.tmp"
+    ssh_dropin > "$tmp"
+    chmod 0644 "$tmp"
+    if [[ -f "$f" ]]; then
+        if cmp -s "$tmp" "$f"; then
+            rm -f "$tmp"
+            SSH_CAMBIADO=0
+            return 0
+        fi
+        anterior="$(mktemp)"
+        cp -p -- "$f" "$anterior"
+    fi
+    mv -f -- "$tmp" "$f"
+    if ! sshd -t >/dev/null 2>&1; then
+        if [[ -n "$anterior" ]]; then mv -f -- "$anterior" "$f"; else rm -f -- "$f"; fi
+        aviso "sshd -t rechaza la configuración endurecida: se deja SSH como estaba ($(sshd -t 2>&1 | head -n1))."
+        return 1
+    fi
+    [[ -z "$anterior" ]] || rm -f -- "$anterior"
+    SSH_CAMBIADO=1
+}
+
+ssh_aplicar() {
+    SSH_CAMBIADO=0
+    if [[ "${SSH_ENDURECER:-si}" == "no" ]]; then
+        if [[ -f "$AS_SSHD_DROPIN" ]]; then
+            rm -f -- "$AS_SSHD_DROPIN"
+            if sshd -t >/dev/null 2>&1; then ssh_recargar || true; fi
+            aviso "SSH_ENDURECER=no: se ha quitado $AS_SSHD_DROPIN."
+        else
+            nota "SSH sin endurecer (SSH_ENDURECER=no)."
+        fi
+        return 0
+    fi
+    if ! command -v sshd >/dev/null 2>&1; then
+        nota "No hay servidor SSH (sshd): nada que endurecer."
+        return 0
+    fi
+    if ! con_systemd; then
+        nota "Sin systemd: no se cambia la configuración de SSH."
+        return 0
+    fi
+    ssh_decidir
+    ssh_dropin_instalar || return 0
+    if (( SSH_CAMBIADO )); then
+        ssh_recargar || aviso "No se pudo recargar ssh: la configuración se aplicará al reiniciarlo."
+    fi
+    ok "SSH endurecido ($AS_SSHD_DROPIN): PermitRootLogin $SSH_DEC_ROOT, PasswordAuthentication $SSH_DEC_CLAVE"
+    nota "$SSH_DEC_MOTIVO"
+    [[ -z "$SSH_DEC_AVISO" ]] || aviso "$SSH_DEC_AVISO"
+}
+
+# Revisa la salida de «sshd -T» (entrada estándar) y escribe lo que no cumple.
+ssh_efectiva_revisar() {
+    awk '
+        BEGIN {
+            n = split("kbdinteractiveauthentication=no permitemptypasswords=no x11forwarding=no allowagentforwarding=no allowtcpforwarding=no disableforwarding=yes permituserenvironment=no ignorerhosts=yes hostbasedauthentication=no loglevel=VERBOSE clientaliveinterval=300 clientalivecountmax=3 logingracetime=60 maxstartups=10:30:60 maxsessions=10", e, " ")
+            for (i = 1; i <= n; i++) { split(e[i], kv, "="); esperado[kv[1]] = kv[2] }
+        }
+        { v[$1] = $2 }
+        END {
+            for (k in esperado) if (v[k] != esperado[k]) { printf "%s %s (esperado %s)\n", k, v[k], esperado[k]; m = 1 }
+            if (v["maxauthtries"] == "" || v["maxauthtries"] + 0 > 4) { printf "maxauthtries %s\n", v["maxauthtries"]; m = 1 }
+            if (v["permitrootlogin"] == "yes" || v["permitrootlogin"] == "") { print "permitrootlogin " v["permitrootlogin"]; m = 1 }
+            if (v["ciphers"] ~ /cbc/) { print "ciphers con CBC"; m = 1 }
+            if (v["macs"] ~ /(^|,)(hmac-sha1|umac-64|hmac-md5)/) { print "macs con SHA1 o de 64 bits"; m = 1 }
+            if (v["kexalgorithms"] ~ /sha1/) { print "kexalgorithms con SHA1"; m = 1 }
+            exit m
+        }'
+}
+
+# Origen de una regla SSH de ufw («*» si es abierta); falla si la regla no es de SSH en ese puerto.
+ufw_ssh_regla_origen() {
+    local regla="$1" puerto="$2" o='[0-9A-Fa-f.:/]+'
+    case "$regla" in
+        "limit $puerto/tcp"|"allow $puerto/tcp"|"limit $puerto"|"allow $puerto"|"limit OpenSSH"|"allow OpenSSH") printf '*' ;;
+        *)
+            if [[ "$regla" =~ ^(limit|allow)\ from\ ($o)\ to\ any\ port\ $puerto\ proto\ tcp$ \
+                    || "$regla" =~ ^(limit|allow)\ proto\ tcp\ from\ ($o)\ to\ any\ port\ $puerto$ ]]; then
+                printf '%s' "${BASH_REMATCH[2]}"
+            else
+                return 1
+            fi ;;
+    esac
+}
+
+ufw_reglas_anadidas() {
+    LC_ALL=C ufw show added 2>/dev/null | sed -n 's/^ufw //p' | sed 's/ comment .*//'
+}
+
+# Reglas de ufw para SSH: limitadas a SSH_ORIGEN o, si está vacío, abiertas con «limit». Quita las demás de SSH.
+ufw_ssh_aplicar() {
+    local puerto="$1" o regla origen
+    local -a quieren=() sobran=()
+    if [[ -n "${SSH_ORIGEN:-}" ]]; then
+        while IFS= read -r o; do
+            [[ -n "$o" ]] && quieren+=("$o")
+        done < <(ssh_origen_lista "$SSH_ORIGEN")
+        for o in "${quieren[@]}"; do
+            ufw limit from "$o" to any port "$puerto" proto tcp comment 'SSH' >/dev/null || return 1
+        done
+    else
+        quieren=("*")
+        ufw limit "$puerto/tcp" comment 'SSH' >/dev/null || return 1
+    fi
+    while IFS= read -r regla; do
+        origen="$(ufw_ssh_regla_origen "$regla" "$puerto")" || continue
+        [[ "$regla" == limit* ]] && printf '%s\n' "${quieren[@]}" | grep -qxF -- "$origen" && continue
+        sobran+=("$regla")
+    done < <(ufw_reglas_anadidas)
+    for regla in "${sobran[@]}"; do
+        # shellcheck disable=SC2086
+        ufw --force delete $regla >/dev/null || return 1
+    done
+}
+
+ufw_ssh_limitado() {
+    local puerto="$1" regla origen abierta=0 limitada=0
+    while IFS= read -r regla; do
+        origen="$(ufw_ssh_regla_origen "$regla" "$puerto")" || continue
+        if [[ "$origen" == "*" ]]; then abierta=1; else limitada=1; fi
+    done < <(ufw_reglas_anadidas)
+    (( limitada && ! abierta ))
+}
+
+ssh_puerto() {
+    local p
+    p="$(sshd -T 2>/dev/null | awk '$1 == "port" {print $2; exit}')"
+    printf '%s' "${p:-22}"
+}
+
+AS_COPIAS_FIRMA_CLAVE="$AS_ETC/copias-firma.key"
+AS_COPIAS_FIRMA_PUB="$AS_ETC/copias-firma.pub"
+
+# Clave Ed25519 propia del servidor para firmar las copias (la pública se guarda también fuera, para verificarlas).
+copias_firma_asegurar() {
+    local clave="$AS_COPIAS_FIRMA_CLAVE" pub="$AS_COPIAS_FIRMA_PUB"
+    if [[ ! -s "$clave" ]]; then
+        (umask 077; openssl genpkey -algorithm ed25519 -out "$clave.nuevo" 2>/dev/null) || return 1
+        mv -f -- "$clave.nuevo" "$clave"
+    fi
+    if [[ ! -s "$pub" ]] || ! cmp -s <(openssl pkey -in "$clave" -pubout 2>/dev/null) "$pub"; then
+        openssl pkey -in "$clave" -pubout -out "$pub.nuevo" 2>/dev/null || return 1
+        mv -f -- "$pub.nuevo" "$pub"
+    fi
+    if (( EUID == 0 )); then
+        chown root:root -- "$clave" "$pub"
+    fi
+    chmod 0600 -- "$clave"
+    chmod 0644 -- "$pub"
+}
+
+copias_firma_huella() {
+    openssl pkey -pubin -in "$1" -outform DER 2>/dev/null | sha256sum | cut -c1-32
+}
+
+copias_clave_publica_valida() {
+    [[ -f "$1" && -r "$1" ]] && openssl pkey -pubin -in "$1" -noout -text 2>/dev/null | grep -q '^ED25519 Public-Key'
+}
+
+copias_firmar() {
+    openssl pkeyutl -sign -inkey "$AS_COPIAS_FIRMA_CLAVE" -rawin -in "$1/SHA256SUMS" -out "$1/SHA256SUMS.sig" 2>/dev/null
+}
+
+copias_firma_verificar() {
+    local dir="$1" pub="$2"
+    [[ -f "$dir/SHA256SUMS" && -f "$dir/SHA256SUMS.sig" ]] && copias_clave_publica_valida "$pub" \
+        && openssl pkeyutl -verify -pubin -inkey "$pub" -rawin -in "$dir/SHA256SUMS" -sigfile "$dir/SHA256SUMS.sig" >/dev/null 2>&1
+}
+
+# Comprueba una copia antes de restaurarla: ficheros esperados, firma Ed25519 de SHA256SUMS y sumas.
+copia_verificar() {
+    local origen="$1" pub="$2" sin_firma="${3:-0}" f nombre
+    [[ -f "$origen/SHA256SUMS" ]] || error "No parece una copia de Aula Segura."
+    for nombre in basedatos.dump.gpg moodledata.tar.gz.gpg; do
+        [[ -f "$origen/$nombre" ]] || error "La copia no contiene $nombre: sólo se restauran copias cifradas con GPG."
+    done
+    for f in "$origen"/*; do
+        nombre="$(basename "$f")"
+        [[ "$nombre" == SHA256SUMS ]] && continue
+        if [[ "$nombre" == SHA256SUMS.sig ]]; then
+            [[ -f "$f" && ! -L "$f" ]] || error "SHA256SUMS.sig no es un fichero regular. No se restaura."
+            continue
+        fi
+        [[ "$nombre" =~ ^(basedatos\.dump|moodledata\.tar\.gz|configuracion\.tar\.gz)\.gpg$ && -f "$f" && ! -L "$f" ]] \
+            || error "La copia contiene un fichero inesperado: $nombre. No se restaura."
+        grep -qE "^[0-9a-f]{64}  (\./)?$nombre\$" "$origen/SHA256SUMS" || error "$nombre no figura en SHA256SUMS. No se restaura."
+    done
+    if ! copias_clave_publica_valida "$pub"; then
+        (( sin_firma )) || error "No hay una clave pública Ed25519 válida para verificar la firma ($pub). Indica la del servidor de origen con --clave-publica RUTA."
+        aviso "--sin-firma: no se verifica la firma de la copia (no hay clave pública válida en $pub)."
+    elif [[ ! -f "$origen/SHA256SUMS.sig" ]]; then
+        (( sin_firma )) || error "La copia no está firmada (falta SHA256SUMS.sig). Si es de una versión anterior y confías en ella: --sin-firma."
+        aviso "--sin-firma: la copia no está firmada; se restaura sin verificar su origen."
+    elif copias_firma_verificar "$origen" "$pub"; then
+        ok "Firma de la copia verificada (clave $(copias_firma_huella "$pub"))."
+    else
+        (( sin_firma )) || error "La firma de la copia no es válida con la clave $pub: puede estar manipulada o venir de otro servidor (--clave-publica RUTA). No se restaura."
+        aviso "--sin-firma: la firma de la copia NO es válida con $pub; se restaura igualmente."
+    fi
+    (cd "$origen" && sha256sum -c --quiet --strict SHA256SUMS) || error "La copia no supera la verificación de integridad."
+}
+
+# Copias de Aula Segura (COPIAS=si) o herramienta externa de la organización (COPIAS=no).
+copias_activas() {
+    [[ "$(conf_valor COPIAS)" != "no" ]]
+}
+
+copias_temporizador_aplicar() {
+    con_systemd || return 0
+    if [[ "${COPIAS:-si}" == "no" ]]; then
+        systemctl disable --now aulasegura-copia.timer >/dev/null 2>&1 || true
+    else
+        systemctl enable --now aulasegura-copia.timer >/dev/null 2>&1
+    fi
+}
+
+preguntas_copias() {
+    explicar "Copias de seguridad de Aula Segura: diarias, cifradas con GPG y firmadas. Responde «no» sólo si la"
+    explicar "organización ya tiene su propia herramienta de copias; entonces debe incluir la base de datos PostgreSQL"
+    explicar "(base «aulasegura»), $AS_DATOS y $AS_ETC."
+    COPIAS="${COPIAS,,}"; COPIAS="${COPIAS/sí/si}"
+    preguntar_valido COPIAS "Copias de Aula Segura (si/no)" "${COPIAS:-si}" si_no_valido
+    if [[ "$COPIAS" == "no" ]]; then
+        [[ -z "${COPIAS_REMOTO:-}" ]] || aviso "COPIAS=no: se ignora COPIAS_REMOTO ($COPIAS_REMOTO)."
+        COPIAS_DIR="${COPIAS_DIR:-/var/backups/aulasegura}"; COPIAS_DIAS="${COPIAS_DIAS:-30}"
+        COPIAS_REMOTO=""; COPIAS_GPG=""; COPIAS_GPG_ORIGEN=""
+        return 0
+    fi
+    preguntar COPIAS_DIR "Directorio de copias de seguridad" "/var/backups/aulasegura"
+    preguntar COPIAS_DIAS "Días de retención de copias" "30"
+    explicar "Opcional: copia diaria también fuera del servidor por SSH (rsync). Prepara antes la clave SSH de root y known_hosts."
+    preguntar COPIAS_REMOTO "Destino remoto de las copias usuario@servidor:/ruta (vacío para ninguno)" ""
+    explicar "Las copias se cifran siempre con una clave pública GPG cuya clave privada se guarda fuera del servidor."
+    while :; do
+        explicar "Indica la ruta a un fichero .asc o la huella de una clave ya importada."
+        preguntar COPIAS_GPG "Clave pública GPG de las copias" ""
+        COPIAS_GPG_ORIGEN="$COPIAS_GPG"
+        copias_gpg_preparar "$COPIAS_GPG" validar && break
+        [[ "${AS_NO_INTERACTIVO:-0}" == "1" ]] && error "COPIAS_GPG no es una clave pública GPG válida."
+        COPIAS_GPG=""
+    done
+}
+
+# Versiones de Moodle y de los plugins de Microsoft: las de esta versión de Aula Segura (AS_REF_*, AS_COMMIT_*) o
+# las que fije el administrador en versiones.conf. Las URL de origen son siempre las oficiales (AS_URL_*).
+version_ref_valida() {
+    case "$1" in
+        moodle) [[ "$2" =~ ^v[0-9]{1,2}\.[0-9]{1,2}\.[0-9]{1,3}$ || "$2" =~ ^MOODLE_[0-9]{2,3}_STABLE$ ]] ;;
+        o365) [[ "$2" =~ ^v20[0-9]{6}_m[0-9]{3}$ || "$2" =~ ^MOODLE_[0-9]{2,3}_STABLE$ ]] ;;
+        *) return 1 ;;
+    esac
+}
+
+version_commit_valido() {
+    [[ "$1" =~ ^[0-9a-f]{40}$ ]]
+}
+
+# Rama mayor de una referencia: v5.3.2, MOODLE_503_STABLE y v20261214_m503 son de la 5.3.
+version_rama() {
+    local n
+    if [[ "$1" =~ ^v([0-9]+)\.([0-9]+)\.[0-9]+$ ]]; then
+        printf '%s.%s' "${BASH_REMATCH[1]}" "${BASH_REMATCH[2]}"
+    elif [[ "$1" =~ ^MOODLE_([0-9]{2,3})_STABLE$ || "$1" =~ ^v[0-9]{8}_m([0-9]{3})$ ]]; then
+        n="${BASH_REMATCH[1]}"
+        if (( ${#n} == 3 )); then printf '%s.%s' "${n:0:1}" "$(( 10#${n:1} ))"; else printf '%s.%s' "${n:0:1}" "${n:1}"; fi
+    else
+        return 1
+    fi
+}
+
+version_url() {
+    case "$1" in
+        moodle) printf '%s' "$AS_URL_MOODLE" ;;
+        o365) printf '%s' "$AS_URL_O365" ;;
+        *) return 1 ;;
+    esac
+}
+
+version_nombre() {
+    case "$1" in
+        moodle) printf 'Moodle' ;;
+        *) printf 'Plugins de Microsoft (auth_oidc, local_o365)' ;;
+    esac
+}
+
+versiones_fichero_seguro() {
+    local f="$1" uid modo
+    [[ -f "$f" && ! -L "$f" ]] || { aviso "$f no es un fichero regular."; return 1; }
+    uid="$(stat -c %u "$f")"; modo="$(stat -c %a "$f")"
+    [[ "$uid" == "0" || "$uid" == "$EUID" ]] && (( (8#$modo & 8#022) == 0 )) \
+        || { aviso "$f debe ser de root y no modificable por otros (chown root:root; chmod 600)."; return 1; }
+}
+
+# Deja en AS_V_{MOODLE,O365}_{REF,COMMIT} las versiones a instalar y en AS_V_*_FIJADA si vienen de versiones.conf.
+versiones_cargar() {
+    local f="$AS_VERSIONES" t T ref commit
+    AS_V_MOODLE_REF="$AS_REF_MOODLE"; AS_V_MOODLE_COMMIT="$AS_COMMIT_MOODLE"; AS_V_MOODLE_FIJADA=0
+    AS_V_O365_REF="$AS_REF_O365"; AS_V_O365_COMMIT="$AS_COMMIT_O365"; AS_V_O365_FIJADA=0
+    [[ -e "$f" ]] || return 0
+    versiones_fichero_seguro "$f" || error "No se usa $f."
+    for t in moodle o365; do
+        T="${t^^}"
+        ref="$(conf_valor "${T}_REF" "$f")"; commit="$(conf_valor "${T}_COMMIT" "$f")"
+        [[ -z "$ref" ]] || version_ref_valida "$t" "$ref" \
+            || error "Valor no válido en $f: ${T}_REF=$ref ($( [[ $t == moodle ]] && echo 'vX.Y.Z o MOODLE_XYZ_STABLE' || echo 'vAAAAMMDD_mXYZ o MOODLE_XYZ_STABLE'))."
+        [[ -z "$commit" ]] || version_commit_valido "$commit" || error "Valor no válido en $f: ${T}_COMMIT=$commit (40 caracteres hexadecimales)."
+        if [[ -n "$commit" ]]; then
+            printf -v "AS_V_${T}_REF" '%s' "$ref"
+            printf -v "AS_V_${T}_COMMIT" '%s' "$commit"
+            printf -v "AS_V_${T}_FIJADA" '%s' 1
+        elif [[ -n "$ref" ]]; then
+            aviso "$f: ${T}_REF=$ref sin ${T}_COMMIT; se usa la versión de Aula Segura (fíjala con «aulasegura versiones fijar»)."
+        fi
+    done
+}
+
+versiones_guardar() {
+    local t="$1" ref="$2" commit="$3" T="${1^^}"
+    version_ref_valida "$t" "$ref" && version_commit_valido "$commit" || error "Versión no válida: $t $ref $commit"
+    if [[ ! -e "$AS_VERSIONES" ]]; then
+        (umask 077; : > "$AS_VERSIONES")
+        printf '# Versiones fijadas con «aulasegura versiones». Vacío: las de Aula Segura.\n' > "$AS_VERSIONES"
+    fi
+    versiones_fichero_seguro "$AS_VERSIONES" || error "No se cambia $AS_VERSIONES."
+    conf_poner "${T}_REF" "$ref" "$AS_VERSIONES"
+    conf_poner "${T}_COMMIT" "$commit" "$AS_VERSIONES"
+    chmod 0600 "$AS_VERSIONES"
+    if (( EUID == 0 )); then chown root:root "$AS_VERSIONES"; fi
+}
+
+versiones_quitar() {
+    local t T
+    [[ -e "$AS_VERSIONES" ]] || return 0
+    for t in "$@"; do
+        T="${t^^}"
+        conf_quitar "${T}_REF" "$AS_VERSIONES"
+        conf_quitar "${T}_COMMIT" "$AS_VERSIONES"
+    done
+    grep -q '^[A-Z]' "$AS_VERSIONES" || rm -f -- "$AS_VERSIONES"
+}
+
+# Etiquetas publicadas en la URL oficial: «etiqueta commit», con las anotadas desreferenciadas (^{}).
+versiones_remotas() {
+    local t="$1" url
+    url="$(version_url "$t")" || return 1
+    GIT_TERMINAL_PROMPT=0 git -c protocol.version=2 ls-remote --tags "$url" \
+        | awk '{r = $2; sub(/^refs\/tags\//, "", r)
+                if (r ~ /\^\{\}$/) {sub(/\^\{\}$/, "", r); p[r] = $1} else if (!(r in e)) e[r] = $1}
+               END {for (r in e) print r, ((r in p) ? p[r] : e[r])}' \
+        | while read -r ref commit; do
+            version_ref_valida "$t" "$ref" && [[ "$ref" == v* ]] && version_commit_valido "$commit" && printf '%s %s\n' "$ref" "$commit"
+        done | sort -V
+    return "${PIPESTATUS[0]}"
+}
+
+# Commit de una etiqueta (o rama MOODLE_XYZ_STABLE) en la URL oficial.
+version_resolver() {
+    local t="$1" ref="$2" url salida commit=""
+    version_ref_valida "$t" "$ref" || return 1
+    url="$(version_url "$t")"
+    if [[ "$ref" == MOODLE_* ]]; then
+        salida="$(GIT_TERMINAL_PROMPT=0 git -c protocol.version=2 ls-remote --heads "$url" "refs/heads/$ref")" || return 1
+        commit="$(awk -v r="refs/heads/$ref" '$2 == r {print $1}' <<<"$salida")"
+    else
+        salida="$(GIT_TERMINAL_PROMPT=0 git -c protocol.version=2 ls-remote --tags "$url" "refs/tags/$ref" "refs/tags/$ref^{}")" || return 1
+        commit="$(awk -v r="refs/tags/$ref" '$2 == r "^{}" {p = $1} $2 == r {e = $1} END {print (p != "" ? p : e)}' <<<"$salida")"
+    fi
+    version_commit_valido "$commit" || return 1
+    printf '%s' "$commit"
+}
+
+# Filtra «etiqueta commit» (entrada) y deja las posteriores a DESDE (5.3.2 para Moodle, AAAAMMDD para o365),
+# con «misma» si son de la rama RAMA y «otra» si son de una rama mayor posterior.
+versiones_nuevas() {
+    local t="$1" rama="$2" desde="$3" ref commit r v
+    while read -r ref commit; do
+        r="$(version_rama "$ref")" || continue
+        if [[ "$t" == moodle ]]; then
+            v="${ref#v}"
+            [[ "$v" != "$desde" && "$(printf '%s\n%s\n' "$desde" "$v" | sort -V | tail -n1)" == "$v" ]] || continue
+        else
+            v="${ref#v}"; v="${v%%_*}"
+            [[ "$desde" =~ ^[0-9]{8}$ ]] && (( 10#$v > 10#$desde )) || continue
+        fi
+        if [[ "$r" == "$rama" ]]; then
+            printf '%s %s misma\n' "$ref" "$commit"
+        elif [[ "$(printf '%s\n%s\n' "$rama" "$r" | sort -V | tail -n1)" == "$r" ]]; then
+            printf '%s %s otra\n' "$ref" "$commit"
+        fi
+    done
+}
+
+# Versión de Moodle del código (version.php): «5.3.2 (Build: 20261207)».
+moodle_release() {
+    local f="${1:-$AS_MOODLE}/public/version.php"
+    [[ -f "$f" ]] || f="${1:-$AS_MOODLE}/version.php"
+    [[ -f "$f" ]] || return 0
+    sed -n "s/^\$release *= *'\([^']*\)'.*/\1/p" "$f" | head -n1
+}
+
+git_commit() {
+    [[ -d "$1/.git" ]] || return 0
+    git -c safe.directory="$1" -C "$1" rev-parse --verify -q 'HEAD^{commit}' 2>/dev/null || true
+}
+
+git_fecha() {
+    [[ -d "$1/.git" ]] || return 0
+    git -c safe.directory="$1" -C "$1" log -1 --format=%cd --date=format:%Y%m%d 2>/dev/null || true
+}
+
+# Referencia conocida de un commit instalado (la fijada o la de Aula Segura).
+version_ref_de() {
+    local t="$1" commit="$2" T="${1^^}" v
+    [[ -n "$commit" ]] || return 0
+    v="AS_V_${T}_COMMIT"
+    if [[ "$commit" == "${!v:-}" ]]; then v="AS_V_${T}_REF"; printf '%s' "${!v:-}"; return 0; fi
+    v="AS_COMMIT_${T}"
+    if [[ "$commit" == "${!v}" ]]; then v="AS_REF_${T}"; printf '%s' "${!v}"; fi
 }

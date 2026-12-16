@@ -99,7 +99,6 @@ $ajustes = [
     'allowcategorythemes' => 0,
     'allowthemechangeonurl' => 0,
     'allowuserblockhiding' => 1,
-    'sessiontimeout' => max(1, (int) $v('SESION_HORAS', '8')) * 3600,
     'sessiontimeoutwarning' => 1200,
     'enablewebservices' => 0,
     'enablemobilewebservice' => 0,
@@ -139,7 +138,7 @@ $ajustes = [
     'navshowallcourses' => 0,
     'allowindexing' => 2,
     'agedigitalconsentverification' => 0,
-    'sitepolicyhandler' => '',
+    'sitepolicyhandler' => 'tool_policy',
     'maxbytes' => 268435456,
     'usecomments' => 0,
     'usetags' => 0,
@@ -148,6 +147,32 @@ $paso('Bastionado de Moodle');
 foreach ($ajustes as $k => $valor) {
     set_config($k, $valor);
 }
+
+$paso('Caducidad de sesión');
+$minutos = $v('SESION_MINUTOS');
+if ($minutos === '' && $v('SESION_HORAS') !== '') {
+    $minutos = (string) \local_aulasegura\sesion::desde_horas((int) $v('SESION_HORAS'));
+    cli_writeln('    aviso: SESION_HORAS está obsoleta; se usa SESION_MINUTOS=' . $minutos . '.');
+}
+if ($minutos === '') {
+    $minutos = (string) \local_aulasegura\sesion::DEFECTO;
+} else if (!ctype_digit($minutos) || !in_array((int) $minutos, \local_aulasegura\sesion::OPCIONES, true)) {
+    cli_writeln('    aviso: SESION_MINUTOS no válido (' . $minutos . '); valores admitidos: '
+        . implode(', ', \local_aulasegura\sesion::OPCIONES) . '. Se usa ' . \local_aulasegura\sesion::DEFECTO . '.');
+    $minutos = (string) \local_aulasegura\sesion::DEFECTO;
+}
+$simultaneas = $v('SESIONES_SIMULTANEAS', (string) \local_aulasegura\sesion::SIMULTANEAS_DEFECTO);
+if (
+    !ctype_digit($simultaneas) || (int) $simultaneas < \local_aulasegura\sesion::SIMULTANEAS_MIN
+        || (int) $simultaneas > \local_aulasegura\sesion::SIMULTANEAS_MAX
+) {
+    cli_writeln('    aviso: SESIONES_SIMULTANEAS no válido (' . $simultaneas . '); se usa '
+        . \local_aulasegura\sesion::SIMULTANEAS_DEFECTO . '.');
+    $simultaneas = (string) \local_aulasegura\sesion::SIMULTANEAS_DEFECTO;
+}
+set_config('sesion_minutos', (int) $minutos, 'local_aulasegura');
+set_config('sesiones_simultaneas', (int) $simultaneas, 'local_aulasegura');
+\local_aulasegura\sesion::aplicar();
 
 $paso('Módulos, bloques y filtros sin uso');
 $modulos = core_plugin_manager::resolve_plugininfo_class('mod');
@@ -191,6 +216,7 @@ $menu = array_filter(
     fn($l) => trim($l) !== '' && !str_starts_with(trim($l), 'privatefiles,')
 );
 set_config('customusermenuitems', implode("\n", $menu));
+\local_aulasegura\dispositivo::menu_usuario();
 
 $paso('Idiomas');
 require_once($CFG->libdir . '/filterlib.php');
@@ -458,6 +484,39 @@ if ($v('ADMIN_EMAIL') !== '') {
 }
 $DB->set_field('user', 'firstname', 'Seguridad', ['id' => $admin->id]);
 $DB->set_field('user', 'lastname', $v('ORGANIZACION', 'Aula Segura'), ['id' => $admin->id]);
+
+$paso('Aviso de privacidad y delegado de protección de datos');
+set_config('contactdataprotectionofficer', 1, 'tool_dataprivacy');
+set_config('showdataretentionsummary', 1, 'tool_dataprivacy');
+set_config('dporoles', '', 'tool_dataprivacy');
+$dpo = $v('DPO_EMAIL', $v('EMAIL_SOPORTE', $v('ADMIN_EMAIL')));
+if ($dpo !== '' && !validate_email($dpo)) {
+    cli_writeln('    aviso: DPO_EMAIL no es una dirección válida: ' . $dpo);
+    $dpo = $v('EMAIL_SOPORTE', $v('ADMIN_EMAIL'));
+}
+\local_aulasegura\politica::textos_aceptacion();
+$politica = $v('POLITICA_PRIVACIDAD');
+$datospolitica = [
+    'organizacion' => $v('ORGANIZACION', 'Aula Segura'),
+    'dpo' => $dpo,
+    'registros' => max(365, (int) $v('REGISTROS_DIAS', '730')),
+    'entra' => in_array('oidc', $auths, true),
+    'idiomas' => $disponibles ?: [$idioma],
+];
+$mensajes = [
+    \local_aulasegura\politica::CREADA => 'política de privacidad creada',
+    \local_aulasegura\politica::ACTUALIZADA => 'nueva versión de la política de privacidad (deberá aceptarse de nuevo)',
+    \local_aulasegura\politica::SIN_CAMBIOS => 'la política de privacidad ya existe; no se modifica',
+];
+try {
+    cli_writeln('    ' . $mensajes[\local_aulasegura\politica::asegurar($datospolitica + ['fichero' => $politica])]);
+} catch (\moodle_exception $e) {
+    cli_problem('    ERROR: no se pudo aplicar POLITICA_PRIVACIDAD (' . $politica . '): debe ser un fichero .html o .md legible, '
+        . 'en UTF-8 y de 1 MB como máximo. Se mantiene la política actual.');
+    if (!\local_aulasegura\politica::actual()) {
+        cli_writeln('    ' . $mensajes[\local_aulasegura\politica::asegurar($datospolitica)] . ' con la plantilla');
+    }
+}
 
 \local_aulasegura\audiencia::sincronizar_todo();
 purge_all_caches();

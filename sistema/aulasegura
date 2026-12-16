@@ -1,11 +1,15 @@
 #!/usr/bin/env bash
 set -Eeuo pipefail
 
-if [[ -f /opt/aulasegura/lib/comun.sh ]]; then
-    source /opt/aulasegura/lib/comun.sh
+# comun.sh junto a la orden (repositorio) o el instalado en /opt/aulasegura/lib (/usr/local/sbin/aulasegura).
+DIR_ORDEN="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")" && pwd)"
+if [[ -f "$DIR_ORDEN/comun.sh" && "$(stat -c '%u %A' "$DIR_ORDEN/comun.sh")" =~ ^(0|$EUID)\ -.{4}-.{2}-.$ ]]; then
+    AS_COMUN_CARGADO="$DIR_ORDEN/comun.sh"
 else
-    source "$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")" && pwd)/comun.sh"
+    AS_COMUN_CARGADO=/opt/aulasegura/lib/comun.sh
 fi
+# shellcheck source=comun.sh
+source "$AS_COMUN_CARGADO"
 
 REGISTRO_OP="$AS_LOG/operaciones.log"
 # shellcheck disable=SC2034
@@ -30,7 +34,7 @@ Estado
   registros [n]               últimas n líneas de la auditoría (por defecto 50)
 
 Configuración
-  configurar                  vuelve a aplicar /etc/aulasegura/aulasegura.conf
+  configurar                  vuelve a aplicar /etc/aulasegura/aulasegura.conf (incluidos SSH y ufw)
   entra                       configura o cambia los datos de Microsoft Entra ID (secreto o certificado)
   entra-certificado [--dias N] [--importar CERT CLAVE]
                               prepara un certificado nuevo para Entra ID (se activa con «entra»)
@@ -51,10 +55,23 @@ Cursos
   exportar-plantilla DIR      copia la plantilla de curso a DIR
 
 Mantenimiento
-  copia                       copia cifrada con GPG (base de datos, ficheros y configuración)
+  copia                       copia cifrada con GPG y firmada (base de datos, ficheros y configuración);
+                              diaria si COPIAS=si en aulasegura.conf
   copia-clave FICHERO|HUELLA  fija la clave pública GPG con la que se cifran las copias
-  restaurar DIR [--si]        restaura una copia (hace antes una copia del estado actual)
-  actualizar [--repo DIR]     actualiza Moodle, plugins y Aula Segura (con copia previa)
+  restaurar DIR [--si] [--clave-publica RUTA] [--sin-firma]
+                              restaura una copia (hace antes una copia del estado actual);
+                              verifica su firma con la clave pública de este servidor o la indicada
+  actualizar [--repo DIR] [--simular] [--si] [--sin-prueba]
+                              actualiza Moodle, plugins y, con --repo, Aula Segura: instantánea de vuelta
+                              atrás, copia previa (COPIAS=si), comprobación y vuelta atrás automática si falla
+  actualizar --deshacer [--si]
+                              vuelve al estado de la última instantánea de vuelta atrás
+  versiones                   versiones de Moodle y de los plugins de Microsoft: instalada, fijada y de Aula Segura
+  versiones disponibles       versiones publicadas más nuevas que la instalada
+  versiones fijar moodle|o365 ETIQUETA [--si] [--otra-rama]
+                              fija la versión que instalará «actualizar» (/etc/aulasegura/versiones.conf)
+  versiones restablecer [moodle|o365] [--si]
+                              vuelve a las versiones de esta versión de Aula Segura
   mantenimiento on|off        modo mantenimiento
   cron                        ejecuta las tareas programadas ahora
   prueba                      prueba de aceptación (usuarios temporales que completan los cursos)
@@ -77,20 +94,40 @@ orden_estado() {
     fi
     titulo "Última copia"
     local dir
+    copias_activas || info "Copias de Aula Segura desactivadas (COPIAS=no): herramienta externa."
     dir="$(conf_valor COPIAS_DIR)"
     ls -1dt "${dir:-/var/backups/aulasegura}"/20* 2>/dev/null | head -n1 | sed 's/^/  /' || info "ninguna"
 }
 
 orden_configurar() {
+    conf_migrar
     conf_cargar
     fqdn_local_asegurar "$FQDN"
     plantillas_aplicar
+    copias_firma_asegurar || aviso "No se pudo generar la clave de firma de las copias."
+    copias_temporizador_aplicar || aviso "No se pudo activar aulasegura-copia.timer."
+    if [[ "$COPIAS" == "no" ]]; then info "Copias de Aula Segura desactivadas (COPIAS=no): aulasegura-copia.timer parado."; fi
+    ssh_aplicar
+    cortafuegos_ssh
     servicio reload nginx || true
     servicio reload "php$AS_PHPV-fpm" || servicio restart "php$AS_PHPV-fpm" || true
     servicio restart rsyslog || true
     [[ "${ANTIVIRUS,,}" =~ ^(si|sí|yes)$ ]] && { servicio restart clamav-daemon || true; }
     aplicar_configuracion
     registrar "configurar"
+}
+
+cortafuegos_ssh() {
+    local puerto
+    [[ "${CORTAFUEGOS:-si}" != "no" ]] || return 0
+    con_systemd && command -v ufw >/dev/null 2>&1 && ufw_activo || return 0
+    puerto="$(ssh_puerto)"
+    ufw_ssh_aplicar "$puerto" || { aviso "No se pudieron actualizar las reglas de ufw para SSH."; return 0; }
+    if [[ -n "${SSH_ORIGEN:-}" ]]; then
+        ok "ufw: SSH ($puerto) sólo desde $SSH_ORIGEN"
+    else
+        aviso "ufw: SSH ($puerto) abierto a cualquier origen (SSH_ORIGEN vacío)."
+    fi
 }
 
 moodle_cfg() {
@@ -341,12 +378,14 @@ orden_exportar_plantilla() {
 
 orden_copia() {
     local dir dias gpg marca destino
+    copias_activas || aviso "COPIAS=no: las copias diarias de Aula Segura están desactivadas; se hace sólo esta copia manual."
     dir="$(conf_valor COPIAS_DIR)"; dir="${dir:-/var/backups/aulasegura}"
     dias="$(conf_valor COPIAS_DIAS)"; dias="${dias:-30}"
     gpg="$(conf_valor COPIAS_GPG)"
     [[ -n "$gpg" ]] || error "Las copias deben cifrarse y no hay clave GPG: sudo aulasegura copia-clave RUTA.asc"
     printf 'prueba' | gpg --batch --trust-model always -r "$gpg" -e >/dev/null 2>&1 \
         || error "La clave GPG $gpg no permite cifrar: sudo aulasegura copia-clave RUTA.asc"
+    copias_firma_asegurar || error "No se pudo preparar la clave de firma de las copias ($AS_COPIAS_FIRMA_CLAVE)."
     marca="$(date +%Y%m%d-%H%M%S)"
     destino="$dir/$marca"
     install -d -m 0700 "$destino"
@@ -358,7 +397,8 @@ orden_copia() {
             --exclude='moodledata/lock' --exclude='moodledata/microsoft_certs' -czf - "$(basename "$AS_DATOS")" | "${cifrar[@]}" "$destino/moodledata.tar.gz.gpg" \
         && tar -C / -czf - etc/aulasegura "${AS_MOODLE#/}/config.php" | "${cifrar[@]}" "$destino/configuracion.tar.gz.gpg"
     } || { rm -rf "$destino"; error "Copia: falló la copia o el cifrado con la clave $gpg; se descarta."; }
-    (cd "$destino" && sha256sum ./* > SHA256SUMS)
+    (cd "$destino" && sha256sum ./* > SHA256SUMS) && copias_firmar "$destino" \
+        || { rm -rf "$destino"; error "Copia: no se pudo calcular o firmar SHA256SUMS; se descarta."; }
     chmod 0600 "$destino"/*
     find "$dir" -maxdepth 1 -mindepth 1 -type d -name '20*' -mtime +"$dias" -exec rm -rf {} + 2>/dev/null || true
     registro_preparar "$AS_LOG/copias.log"
@@ -373,7 +413,12 @@ copia_remota() {
     local destino="$1" remoto
     remoto="$(conf_valor COPIAS_REMOTO)"
     [[ -n "$remoto" ]] || return 0
+    if ! copias_activas; then
+        aviso "COPIAS=no: se ignora COPIAS_REMOTO ($remoto); la copia queda sólo en $destino."
+        return 0
+    fi
     [[ "$remoto" =~ ^([A-Za-z0-9._-]+@)?[A-Za-z0-9.-]+:/[A-Za-z0-9._/-]*$ ]] || error "COPIAS_REMOTO no válido: $remoto (usuario@servidor:/ruta)."
+    [[ -f "$destino/SHA256SUMS.sig" ]] || error "La copia $destino no está firmada: no se envía."
     command -v rsync >/dev/null || error "Falta rsync para enviar la copia a $remoto (apt-get install rsync)."
     if rsync -a --partial-dir=.parcial --timeout=300 \
             -e "ssh -o BatchMode=yes -o StrictHostKeyChecking=yes -o ConnectTimeout=30" \
@@ -420,7 +465,41 @@ comprobar_si() {
 }
 
 copia_reciente() {
-    [[ -n "$(find "$1" -maxdepth 2 -mindepth 2 -name SHA256SUMS -mtime -2 2>/dev/null | head -n1)" ]]
+    local s
+    while IFS= read -r s; do
+        copias_firma_verificar "${s%/SHA256SUMS}" "$AS_COPIAS_FIRMA_PUB" && return 0
+    done < <(find "$1" -maxdepth 2 -mindepth 2 -name SHA256SUMS -mtime -2 2>/dev/null)
+    return 1
+}
+
+ssh_efectiva_ok() {
+    sshd -T 2>/dev/null | ssh_efectiva_revisar
+}
+
+comprobar_ssh() {
+    local endurecer origen puerto problemas
+    command -v sshd >/dev/null 2>&1 || return 0
+    endurecer="$(conf_valor SSH_ENDURECER)"; origen="$(conf_valor SSH_ORIGEN)"
+    if [[ "${endurecer:-si}" == "no" ]]; then
+        comprobar_linea op.acc.6 "SSH sin endurecer (SSH_ENDURECER=no)" aviso
+    elif ! con_systemd; then
+        comprobar_linea op.acc.6 "Endurecimiento de SSH (sin systemd: no se aplica)" aviso
+    else
+        comprobar_si op.acc.6 "Configuración SSH de Aula Segura ($AS_SSHD_DROPIN)" test -f "$AS_SSHD_DROPIN"
+        problemas="$(sshd -T 2>/dev/null | ssh_efectiva_revisar | paste -sd';' -)"
+        comprobar_si op.acc.6 "sshd aplica la configuración endurecida${problemas:+ ($problemas)}" ssh_efectiva_ok
+        if sshd -T 2>/dev/null | grep -qx 'passwordauthentication yes'; then
+            comprobar_linea op.acc.6 "SSH admite contraseñas: añade claves a las cuentas de administración y «aulasegura configurar»" aviso
+        fi
+    fi
+    if [[ -z "$origen" ]]; then
+        comprobar_linea mp.com.1 "SSH abierto a cualquier origen: fija SSH_ORIGEN con la red de administración" aviso
+    elif [[ "$(conf_valor CORTAFUEGOS)" == "no" ]]; then
+        comprobar_linea mp.com.1 "SSH_ORIGEN=$origen sin aplicar: instalado con --sin-cortafuegos" aviso
+    else
+        puerto="$(ssh_puerto)"
+        comprobar_si mp.com.1 "SSH sólo desde $origen en ufw" ufw_ssh_limitado "$puerto"
+    fi
 }
 
 remoto_reciente() {
@@ -443,15 +522,45 @@ fail2ban_activo() {
 }
 
 temporizadores_activos() {
-    con_systemd && systemctl is-active --quiet aulasegura-cron.timer && systemctl is-active --quiet aulasegura-copia.timer
+    con_systemd && systemctl is-active --quiet aulasegura-cron.timer || return 1
+    copias_activas || return 0
+    systemctl is-active --quiet aulasegura-copia.timer
 }
 
 fqdn_resuelve() {
     [[ -n "$(getent ahosts "$1" 2>/dev/null)" ]]
 }
 
+comprobar_copias() {
+    local gpg permisos dir remoto
+    if ! copias_activas; then
+        comprobar_linea mp.info.6 "Copias de Aula Segura desactivadas: herramienta externa (COPIAS=no; debe copiar la base de datos, $AS_DATOS y $AS_ETC)" aviso
+        [[ -z "$(conf_valor COPIAS_REMOTO)" ]] || comprobar_linea mp.info.6 "COPIAS_REMOTO se ignora con COPIAS=no" aviso
+        return 0
+    fi
+    gpg="$(conf_valor COPIAS_GPG)"
+    if [[ -n "$gpg" ]] && printf 'prueba' | gpg --batch --trust-model always -r "$gpg" -e >/dev/null 2>&1; then
+        comprobar_linea mp.info.6 "Copias cifradas con GPG ($gpg)" 0
+    else
+        comprobar_linea mp.info.6 "Copias cifradas con GPG (sin clave válida: aulasegura copia-clave)" 1
+    fi
+    if [[ -n "$gpg" ]] && gpg --batch --list-secret-keys "$gpg" >/dev/null 2>&1; then
+        comprobar_linea mp.info.6 "La clave privada de las copias no debe estar en el servidor" 1
+    fi
+    dir="$(conf_valor COPIAS_DIR)"; dir="${dir:-/var/backups/aulasegura}"
+    comprobar_si mp.info.6 "Copia completa y firmada en las últimas 48 horas ($dir)" copia_reciente "$dir"
+    permisos="$(stat -c '%U:%G %a' "$AS_COPIAS_FIRMA_CLAVE" 2>/dev/null || echo ausente)"
+    comprobar_si mp.info.6 "Clave de firma de las copias protegida ($permisos)" test "$permisos" == "root:root 600"
+    remoto="$(conf_valor COPIAS_REMOTO)"
+    if [[ -n "$remoto" ]]; then
+        comprobar_si mp.info.6 "Copia enviada fuera del servidor en las últimas 48 horas ($remoto)" remoto_reciente
+    else
+        comprobar_linea mp.info.6 "Copias fuera del servidor: COPIAS_REMOTO sin configurar" aviso
+    fi
+}
+
 orden_comprobar() {
-    local gpg permisos dir escribible remoto fqdn sin=""
+    local permisos escribible fqdn sin=""
     COMPROBAR_R=0
     COMPROBAR_FALLOS=0
     COMPROBAR_AVISOS=0
@@ -463,23 +572,7 @@ orden_comprobar() {
     as_cli comprobar.php "$@" || COMPROBAR_R=$?
     titulo "Servidor"
     con_systemd || sin=" (sin systemd: no verificable)"
-    gpg="$(conf_valor COPIAS_GPG)"
-    if [[ -n "$gpg" ]] && printf 'prueba' | gpg --batch --trust-model always -r "$gpg" -e >/dev/null 2>&1; then
-        comprobar_linea mp.info.6 "Copias cifradas con GPG ($gpg)" 0
-    else
-        comprobar_linea mp.info.6 "Copias cifradas con GPG (sin clave válida: aulasegura copia-clave)" 1
-    fi
-    if [[ -n "$gpg" ]] && gpg --batch --list-secret-keys "$gpg" >/dev/null 2>&1; then
-        comprobar_linea mp.info.6 "La clave privada de las copias no debe estar en el servidor" 1
-    fi
-    dir="$(conf_valor COPIAS_DIR)"; dir="${dir:-/var/backups/aulasegura}"
-    comprobar_si mp.info.6 "Copia completa en las últimas 48 horas ($dir)" copia_reciente "$dir"
-    remoto="$(conf_valor COPIAS_REMOTO)"
-    if [[ -n "$remoto" ]]; then
-        comprobar_si mp.info.6 "Copia enviada fuera del servidor en las últimas 48 horas ($remoto)" remoto_reciente
-    else
-        comprobar_linea mp.info.6 "Copias fuera del servidor: COPIAS_REMOTO sin configurar" aviso
-    fi
+    comprobar_copias
     permisos="$(stat -c '%U:%G %a' "$AS_ETC/sello.key" 2>/dev/null || echo ausente)"
     comprobar_si mp.com.3 "Clave de sellado protegida ($permisos)" test "$permisos" == "root:$AS_USUARIO_WEB 440"
     escribible="$(sudo -u "$AS_USUARIO_WEB" find "$AS_MOODLE" "$AS_REPO" "$AS_ETC" -writable -print -quit 2>/dev/null || true)"
@@ -498,9 +591,10 @@ orden_comprobar() {
         comprobar_linea op.acc.5 "Credenciales iniciales en $AS_CREDENCIALES: guárdalas y ejecuta «aulasegura credenciales-borrar»" 1
     fi
     comprobar_si mp.com.1 "Cortafuegos activo$sin" ufw_activo
+    comprobar_ssh
     comprobar_si op.exp.8 "auditd activo con las reglas de Aula Segura, inmutables (-e 2)$sin" auditd_reglas
     comprobar_si op.acc.5 "fail2ban activo con las jaulas de Aula Segura$sin" fail2ban_activo
-    comprobar_si op.exp.3 "Tareas programadas y copias diarias activas$sin" temporizadores_activos
+    comprobar_si op.exp.3 "Tareas programadas$(copias_activas && printf ' y copias diarias') activas$sin" temporizadores_activos
     if [[ "$(conf_valor ANTIVIRUS)" =~ ^([Ss][IiÍí]|[Yy][Ee][Ss])$ ]]; then
         comprobar_si op.exp.6 "Antivirus activo" servicio_activo clamav-daemon
     else
@@ -516,20 +610,20 @@ orden_comprobar() {
 }
 
 orden_restaurar() {
-    local origen="${1:?Indica el directorio de la copia}"
-    local copia="$origen" f nombre claro
-    [[ -f "$origen/SHA256SUMS" ]] || error "No parece una copia de Aula Segura."
-    for nombre in basedatos.dump.gpg moodledata.tar.gz.gpg; do
-        [[ -f "$origen/$nombre" ]] || error "La copia no contiene $nombre: sólo se restauran copias cifradas con GPG."
+    local origen="" si=0 sin_firma=0 pub="$AS_COPIAS_FIRMA_PUB" copia f claro
+    while (( $# )); do
+        case "$1" in
+            --si) si=1 ;;
+            --sin-firma) sin_firma=1 ;;
+            --clave-publica) pub="${2:?Indica la ruta de la clave pública (copias-firma.pub)}"; shift ;;
+            -*) error "Uso: aulasegura restaurar DIR [--si] [--clave-publica RUTA] [--sin-firma]" ;;
+            *) [[ -z "$origen" ]] || error "Indica un solo directorio de copia."; origen="$1" ;;
+        esac
+        shift
     done
-    for f in "$origen"/*; do
-        nombre="$(basename "$f")"
-        [[ "$nombre" == SHA256SUMS ]] && continue
-        [[ "$nombre" =~ ^(basedatos\.dump|moodledata\.tar\.gz|configuracion\.tar\.gz)\.gpg$ && -f "$f" && ! -L "$f" ]] \
-            || error "La copia contiene un fichero inesperado: $nombre. No se restaura."
-        grep -qE "^[0-9a-f]{64}  (\./)?$nombre\$" "$origen/SHA256SUMS" || error "$nombre no figura en SHA256SUMS. No se restaura."
-    done
-    (cd "$origen" && sha256sum -c --quiet --strict SHA256SUMS) || error "La copia no supera la verificación de integridad."
+    [[ -n "$origen" ]] || error "Indica el directorio de la copia."
+    copia="$origen"
+    copia_verificar "$origen" "$pub" "$sin_firma"
     claro="$(umask 077; mktemp -d -p /var/tmp aulasegura-restaurar.XXXXXX)"
     chmod 0700 "$claro"
     # shellcheck disable=SC2064
@@ -547,7 +641,7 @@ orden_restaurar() {
         tar -tvzf "$origen/configuracion.tar.gz" | awk '$1 !~ /^[-d]/ {m=1} END {exit m}' \
             || error "La copia de configuración contiene enlaces o ficheros especiales; no se restaura."
     fi
-    if [[ "${2:-}" != "--si" ]]; then
+    if (( ! si )); then
         preguntar_si "Se sustituirán la base de datos y los ficheros actuales. ¿Continuar?" n || exit 1
     fi
     COPIA_REMOTA_AVISO=1
@@ -585,56 +679,782 @@ orden_restaurar() {
     moodle_cli admin/cli/purge_caches.php
     moodle_cli admin/cli/maintenance.php --disable >/dev/null
     con_systemd && systemctl start aulasegura-cron.timer || true
-    registrar "restaurar $copia"
+    registrar "restaurar $copia$( (( sin_firma )) && printf ' sin-firma')"
     ok "Restaurado desde $copia. Los ficheros anteriores quedan en $AS_DATOS.anterior"
     if gpg --batch --list-secret-keys >/dev/null 2>&1 && [[ -n "$(gpg --batch --list-secret-keys --with-colons 2>/dev/null)" ]]; then
         aviso "Hay claves privadas GPG en este servidor: si importaste la de las copias para restaurar, bórrala (gpg --delete-secret-keys HUELLA)."
     fi
 }
 
+version_texto() {
+    if [[ -n "$2" ]]; then printf '%s%s' "${1:+$1 }" "${2:0:12}"; else printf 'desconocida'; fi
+}
+
+version_dir() {
+    if [[ "$1" == moodle ]]; then printf '%s' "$AS_MOODLE"; else printf '%s' "$AS_RAIZ/o365"; fi
+}
+
+moodle_bd_release() {
+    moodle_cli admin/cli/cfg.php --name=release 2>/dev/null || true
+}
+
+orden_versiones() {
+    local accion="${1:-}"
+    (( $# )) && shift
+    case "$accion" in
+        "") versiones_mostrar ;;
+        disponibles) versiones_disponibles ;;
+        fijar) versiones_fijar "$@" ;;
+        restablecer) versiones_restablecer "$@" ;;
+        *) error "Uso: aulasegura versiones [disponibles | fijar moodle|o365 ETIQUETA [--si] [--otra-rama] | restablecer [moodle|o365] [--si]]" ;;
+    esac
+}
+
+versiones_mostrar() {
+    local t T commit ref v r1 r2
+    versiones_cargar
+    for t in moodle o365; do
+        T="${t^^}"
+        commit="$(git_commit "$(version_dir "$t")")"
+        ref="$(version_ref_de "$t" "$commit")"
+        titulo "$(version_nombre "$t")"
+        if [[ -n "$commit" ]]; then
+            ui_fila info "Instalada" "$(version_texto "$ref" "$commit")$( [[ -n "$ref" ]] || printf ' (sin etiqueta conocida)')"
+        else
+            ui_fila aviso "Instalada" "desconocida: $(version_dir "$t") no es un clon de git"
+        fi
+        if [[ "$t" == moodle ]]; then
+            ui_fila info "Código (version.php)" "$(moodle_release)"
+            ui_fila info "Base de datos" "$(moodle_bd_release)"
+        fi
+        v="AS_V_${T}_FIJADA"
+        if (( ${!v} )); then
+            v="AS_V_${T}_REF"; ref="${!v}"; v="AS_V_${T}_COMMIT"
+            ui_fila info "Fijada" "$(version_texto "$ref" "${!v}") ($AS_VERSIONES)"
+        else
+            ui_fila info "Fijada" "ninguna: se usa la de Aula Segura"
+        fi
+        v="AS_REF_$T"; ref="${!v}"; v="AS_COMMIT_$T"
+        ui_fila info "Aula Segura ${AS_VERSION:-}" "$(version_texto "$ref" "${!v}")"
+        v="AS_V_${T}_COMMIT"
+        [[ -z "$commit" || "$commit" == "${!v}" ]] || nota "«aulasegura actualizar» instalará ${!v:0:12}."
+    done
+    r1="$(version_rama "$AS_V_MOODLE_REF" 2>/dev/null || true)"; r2="$(version_rama "$AS_V_O365_REF" 2>/dev/null || true)"
+    if [[ -n "$r1" && -n "$r2" && "$r1" != "$r2" ]]; then
+        echo
+        aviso "Moodle es de la rama $r1 y los plugins de Microsoft, de la $r2: fija los dos de la misma rama."
+    fi
+}
+
+versiones_disponibles() {
+    local t commit ref rama desde lista nuevas misma=0 ref2 commit2 tipo rel
+    versiones_cargar
+    for t in moodle o365; do
+        commit="$(git_commit "$(version_dir "$t")")"
+        ref="$(version_ref_de "$t" "$commit")"
+        if [[ "$t" == moodle ]]; then
+            rel="$(moodle_release)"; desde="${rel%% *}"
+            [[ "$desde" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || error "No se puede leer la versión de Moodle instalada (version.php)."
+            rama="${desde%.*}"
+        else
+            rama="$(version_rama "$ref" 2>/dev/null || version_rama "$AS_V_MOODLE_REF" 2>/dev/null || version_rama "$AS_REF_MOODLE")"
+            if [[ "$ref" =~ ^v([0-9]{8})_m ]]; then desde="${BASH_REMATCH[1]}"; else desde="$(git_fecha "$(version_dir "$t")")"; fi
+            [[ -n "$desde" ]] || desde="00000000"
+        fi
+        titulo "$(version_nombre "$t"): instalada $( [[ $t == moodle ]] && printf '%s' "$desde" || version_texto "$ref" "$commit"), rama $rama"
+        lista="$(versiones_remotas "$t")" || error "No se pudo consultar $(version_url "$t") (git ls-remote)."
+        nuevas="$(versiones_nuevas "$t" "$rama" "$desde" <<<"$lista")"
+        misma=0
+        while read -r ref2 commit2 tipo; do
+            [[ -n "$ref2" ]] || continue
+            if [[ "$tipo" == misma ]]; then
+                misma=1
+                printf '  %-22s %s\n' "$ref2" "$commit2"
+            fi
+        done <<<"$nuevas"
+        (( misma )) || info "No hay versiones de la rama $rama más nuevas que la instalada."
+        # De las ramas posteriores, sólo la última versión de cada una.
+        while read -r ref2 commit2 tipo; do
+            [[ -n "$ref2" ]] || continue
+            printf '  %-22s %s  (otra rama: requiere --otra-rama)\n' "$ref2" "$commit2"
+        done < <(awk '$3 == "otra" {r = $1; sub(/^v/, "", r); if ($1 ~ /_m/) {sub(/.*_m/, "", r)} else {sub(/\.[0-9]+$/, "", r)}; u[r] = $0; if (!(r in v)) {v[r] = ++n; k[n] = r}} END {for (i = 1; i <= n; i++) print u[k[i]]}' <<<"$nuevas")
+    done
+    echo
+    nota "Para fijar una: sudo aulasegura versiones fijar moodle|o365 ETIQUETA; después: sudo aulasegura actualizar --simular"
+}
+
+versiones_fijar() {
+    local t="" ref="" otra=0 T rama rama_as commit url instalada otro rama_otro
+    while (( $# )); do
+        case "$1" in
+            --si) AS_SI=1 ;;
+            --otra-rama) otra=1 ;;
+            -*) error "Opción desconocida: $1" ;;
+            *) if [[ -z "$t" ]]; then t="$1"; elif [[ -z "$ref" ]]; then ref="$1"; else error "Sobra «$1»."; fi ;;
+        esac
+        shift
+    done
+    [[ "$t" == moodle || "$t" == o365 ]] && [[ -n "$ref" ]] || error "Uso: aulasegura versiones fijar moodle|o365 ETIQUETA [--si] [--otra-rama]"
+    version_ref_valida "$t" "$ref" \
+        || error "Etiqueta no válida para $t: «$ref» (Moodle: vX.Y.Z o MOODLE_XYZ_STABLE; Microsoft: vAAAAMMDD_mXYZ o MOODLE_XYZ_STABLE)."
+    T="${t^^}"
+    versiones_cargar
+    rama="$(version_rama "$ref")"
+    rama_as="$(version_rama "$( [[ $t == moodle ]] && printf '%s' "$AS_REF_MOODLE" || printf '%s' "$AS_REF_O365")")"
+    if [[ "$rama" != "$rama_as" ]]; then
+        (( otra )) || error "$ref es de la rama $rama y Aula Segura ${AS_VERSION:-} usa la $rama_as. Los plugins de Aula Segura sólo se han probado con la rama $rama_as; si aun así quieres cambiar de rama, repite con --otra-rama."
+        aviso "CAMBIO DE RAMA ($rama_as → $rama): los plugins de Aula Segura (local_aulasegura, quizaccess_aulasegura, tema) sólo se han probado con la rama $rama_as de esta versión. Pruébalo antes en preproducción."
+    fi
+    if [[ "$t" == moodle ]]; then
+        instalada="$(moodle_release)"; instalada="${instalada%% *}"
+        if [[ "$ref" == v* && -n "$instalada" && "$ref" != "v$instalada" \
+              && "$(printf '%s\n%s\n' "${ref#v}" "$instalada" | sort -V | tail -n1)" == "$instalada" ]]; then
+            error "$ref es anterior a la versión instalada ($instalada): Moodle no admite volver a una versión anterior."
+        fi
+    fi
+    url="$(version_url "$t")"
+    commit="$(version_resolver "$t" "$ref")" || error "No se encuentra $ref en $url (o no se pudo consultar con git ls-remote)."
+    titulo "Fijar $(version_nombre "$t")"
+    ui_fila info "Etiqueta" "$ref (rama $rama)"
+    ui_fila info "Commit" "$commit"
+    ui_fila info "Origen" "$url"
+    otro="$( [[ $t == moodle ]] && printf o365 || printf moodle)"
+    rama_otro="$(version_rama "$( [[ $otro == moodle ]] && printf '%s' "$AS_V_MOODLE_REF" || printf '%s' "$AS_V_O365_REF")" 2>/dev/null || true)"
+    [[ -z "$rama_otro" || "$rama_otro" == "$rama" ]] \
+        || aviso "$(version_nombre "$otro") queda en la rama $rama_otro: fíjalo también de la rama $rama."
+    echo
+    confirmar "¿Fijar $ref ($commit) en $AS_VERSIONES? Se instalará con «aulasegura actualizar»" \
+        || { info "No se ha cambiado nada."; return 0; }
+    versiones_guardar "$t" "$ref" "$commit"
+    registrar "versiones fijar $t $ref $commit$( (( otra )) && printf ' otra-rama')"
+    ok "$(version_nombre "$t"): fijada $ref ($commit)."
+    info "Revisa el plan con «sudo aulasegura actualizar --simular» y aplícalo con «sudo aulasegura actualizar»."
+}
+
+versiones_restablecer() {
+    local -a tipos=()
+    while (( $# )); do
+        case "$1" in
+            --si) AS_SI=1 ;;
+            moodle|o365) tipos+=("$1") ;;
+            *) error "Uso: aulasegura versiones restablecer [moodle|o365] [--si]" ;;
+        esac
+        shift
+    done
+    (( ${#tipos[@]} )) || tipos=(moodle o365)
+    versiones_cargar
+    if [[ ! -e "$AS_VERSIONES" ]]; then
+        info "No hay versiones fijadas: ya se usan las de Aula Segura ${AS_VERSION:-}."
+        return 0
+    fi
+    info "Se usarán las versiones de Aula Segura ${AS_VERSION:-} para: ${tipos[*]}"
+    info "  Moodle $(version_texto "$AS_REF_MOODLE" "$AS_COMMIT_MOODLE"); Microsoft $(version_texto "$AS_REF_O365" "$AS_COMMIT_O365")"
+    confirmar "¿Quitar las versiones fijadas?" || { info "No se ha cambiado nada."; return 0; }
+    versiones_quitar "${tipos[@]}"
+    registrar "versiones restablecer ${tipos[*]}"
+    ok "Versiones restablecidas. Se aplican con «sudo aulasegura actualizar»."
+}
+
+# --- actualizar: instantánea de vuelta atrás, actualización, comprobación y vuelta atrás automática ---
+
+ACT_SNAP=""
+ACT_COPIA=""
+ACT_REPO_CAMBIADO=0
+ACT_CAMBIOS=0
+ACT_MANTENIMIENTO=0
+ACT_SIN_PRUEBA=0
+ACT_FASE="inicio"
+ACT_BD="aulasegura"
+ACT_ORDEN="/usr/local/sbin/aulasegura"
 ACTUALIZAR_LIMPIO=0
-REPO_CAMBIADO=0
-actualizar_interrumpida() {
+
+act_paso() {
+    ACT_FASE="$1"
+    registrar "actualizar paso=\"$1\""
+    ui_registro_preparar
+    printf '\n[%s] actualizar: %s\n' "$(date '+%F %T')" "$1" >> "$UI_REGISTRO" 2>/dev/null || true
+}
+
+act_mb() {
+    printf '%s MB' $(( (${1:-0} + 1048575) / 1048576 ))
+}
+
+act_tamano() {
+    du -sb "$@" 2>/dev/null | awk '{s += $1} END {print s + 0}'
+}
+
+act_libre() {
+    df -B1 --output=avail "$1" 2>/dev/null | tail -n1 | tr -d ' '
+}
+
+bd_puerto() {
+    local p
+    p="$(conf_valor BD_PUERTO)"
+    printf '%s' "${p:-5432}"
+}
+
+bd_psql() {
+    sudo -u postgres psql -p "$(bd_puerto)" -X -q -v ON_ERROR_STOP=1 -d postgres "$@"
+}
+
+bd_tamano() {
+    local t
+    t="$(bd_psql -tAc "select pg_database_size('$ACT_BD')" 2>/dev/null || true)"
+    printf '%s' "${t:-0}"
+}
+
+bd_volcar() {
+    # shellcheck disable=SC2024
+    sudo -u postgres pg_dump -p "$(bd_puerto)" -Fc "$ACT_BD" > "$1"
+}
+
+# Restaura el volcado en una base nueva y la cambia de nombre por la actual, que se conserva como
+# ${ACT_BD}_fallida_FECHA hasta comprobar la vuelta atrás. Propietario y permisos, los del volcado.
+bd_restaurar() {
+    local dump="$1" nueva="${ACT_BD}_vuelta" fallida i hecho=0
+    fallida="${ACT_BD}_fallida_$(date +%Y%m%d%H%M%S)"
+    [[ -s "$dump" ]] || { echo "Falta el volcado $dump"; return 1; }
+    bd_psql -c "drop database if exists $nueva" || return 1
+    sudo -u postgres createdb -p "$(bd_puerto)" -E UTF8 -T template0 -O aulasegura "$nueva" || return 1
+    bd_psql -c "revoke all on database $nueva from public" || return 1
+    sudo -u postgres pg_restore -p "$(bd_puerto)" --exit-on-error -d "$nueva" < "$dump" || return 1
+    bd_psql -c "alter database $ACT_BD with allow_connections false" || return 1
+    for i in 1 2 3 4 5 6 7 8 9 10; do
+        bd_psql -tAc "select pg_terminate_backend(pid) from pg_stat_activity where datname = '$ACT_BD' and pid <> pg_backend_pid()" >/dev/null
+        sleep 1
+        if bd_psql -c "alter database $ACT_BD rename to $fallida"; then hecho=1; break; fi
+        echo "La base $ACT_BD sigue en uso (intento $i)."
+    done
+    if (( ! hecho )); then
+        bd_psql -c "alter database $ACT_BD with allow_connections true"
+        return 1
+    fi
+    if ! bd_psql -c "alter database $nueva rename to $ACT_BD"; then
+        bd_psql -c "alter database $fallida rename to $ACT_BD"
+        bd_psql -c "alter database $ACT_BD with allow_connections true"
+        return 1
+    fi
+    echo "Base de datos restaurada; la anterior queda como $fallida hasta comprobar la vuelta atrás."
+}
+
+bd_borrar_fallidas() {
+    local b
+    while IFS= read -r b; do
+        [[ "$b" =~ ^${ACT_BD}_fallida_[0-9]{14}$ ]] && bd_psql -c "drop database if exists $b"
+    done < <(bd_psql -tAc "select datname from pg_database where datname like '${ACT_BD}_fallida_%'" 2>/dev/null)
+    return 0
+}
+
+act_climantenimiento() {
+    local f="$AS_DATOS/climaintenance.html"
+    if [[ "$1" == on ]]; then
+        printf '<!DOCTYPE html>\n<html lang="es"><head><meta charset="utf-8"><title>Mantenimiento</title></head>\n<body><p>La plataforma está en mantenimiento. Vuelve a intentarlo en unos minutos.</p></body></html>\n' > "$f" \
+            && chgrp "$AS_USUARIO_WEB" "$f" 2>/dev/null; chmod 0640 "$f" 2>/dev/null
+        return 0
+    fi
+    rm -f -- "$f"
+}
+
+act_mantenimiento() {
+    moodle_cli admin/cli/maintenance.php "--$1" >/dev/null 2>&1
+}
+
+act_cron() {
+    con_systemd || return 0
+    systemctl "$1" aulasegura-cron.timer >/dev/null 2>&1 || true
+}
+
+act_prueba() {
+    local salida rc=0
+    salida="$(sudo -u "$AS_USUARIO_WEB" -H AS_MOODLE="$AS_MOODLE" "$AS_PHP" "$AS_REPO/pruebas/aceptacion.php" --confirmar 2>&1)" || rc=$?
+    printf '%s\n' "$salida"
+    (( rc == 0 )) && grep -qx 'Fallos: 0' <<<"$salida"
+}
+
+# HTTPS local contra el propio nginx: primero con el almacén de certificados del sistema y, si el certificado
+# no está en él (CA interna o autofirmado), verificándolo contra el instalado en $AS_TLS.
+act_http() {
+    local fqdn codigo
+    fqdn="$(conf_valor FQDN)"
+    local -a c=(curl -s --noproxy '*' --max-time 30 --resolve "$fqdn:443:127.0.0.1" -o /dev/null -w '%{http_code}')
+    codigo="$("${c[@]}" "https://$fqdn/login/index.php" 2>/dev/null || true)"
+    if [[ "$codigo" == 000 || -z "$codigo" ]] && [[ -r "$AS_TLS/fullchain.pem" ]]; then
+        codigo="$("${c[@]}" --cacert "$AS_TLS/fullchain.pem" "https://$fqdn/login/index.php" 2>/dev/null || true)"
+    fi
+    echo "https://$fqdn/login/index.php: HTTP ${codigo:-sin respuesta}"
+    [[ "$codigo" == 200 ]]
+}
+
+act_snap_nombre() {
+    [[ "$(basename "$1")" =~ ^[0-9]{8}-[0-9]{6}$ ]]
+}
+
+act_snap_completa() {
+    act_snap_nombre "$1" && [[ "$(conf_valor COMPLETA "$1/estado.conf")" == si && -s "$1/basedatos.dump" && -d "$1/moodle" ]]
+}
+
+# Conserva las N instantáneas completas más recientes y borra las demás (también las incompletas).
+act_retener() {
+    local n="$1" d i=0
+    [[ -d "$AS_VUELTA_ATRAS" ]] || return 0
+    while IFS= read -r d; do
+        act_snap_nombre "$d" || continue
+        if act_snap_completa "$d" && (( i < n )); then
+            i=$(( i + 1 ))
+            continue
+        fi
+        rm -rf -- "$d"
+    done < <(find "$AS_VUELTA_ATRAS" -mindepth 1 -maxdepth 1 -type d | sort -r)
+}
+
+act_ultima() {
+    local d
+    while IFS= read -r d; do
+        act_snap_completa "$d" && { printf '%s' "$d"; return 0; }
+    done < <(find "$AS_VUELTA_ATRAS" -mindepth 1 -maxdepth 1 -type d 2>/dev/null | sort -r)
+    return 1
+}
+
+act_snap_nuevo() {
+    install -d -m 0700 -o root -g root "$AS_VUELTA_ATRAS" 2>/dev/null || install -d -m 0700 "$AS_VUELTA_ATRAS"
+    act_retener 1
+    ACT_SNAP="$AS_VUELTA_ATRAS/$(date +%Y%m%d-%H%M%S)"
+    while [[ -e "$ACT_SNAP" ]]; do sleep 1; ACT_SNAP="$AS_VUELTA_ATRAS/$(date +%Y%m%d-%H%M%S)"; done
+}
+
+act_instantanea_codigo() {
+    local dir="$1" repo="${2:-}"
+    install -d -m 0700 "$dir" || return 1
+    cp -a --reflink=auto "$AS_MOODLE" "$dir/moodle" || return 1
+    if [[ -d "$AS_RAIZ/o365" ]]; then cp -a --reflink=auto "$AS_RAIZ/o365" "$dir/o365" || return 1; fi
+    if [[ -n "$repo" ]]; then cp -a --reflink=auto "$repo" "$dir/repo" || return 1; fi
+    echo "Código copiado en $dir ($(du -sh "$dir" | cut -f1))"
+}
+
+act_instantanea_bd() {
+    local dir="$1" e="$1/estado.conf"
+    (umask 077; bd_volcar "$dir/basedatos.dump") || return 1
+    [[ -s "$dir/basedatos.dump" ]] || return 1
+    (umask 077; : > "$e")
+    conf_poner FECHA "$(date -Is)" "$e"
+    conf_poner AULASEGURA "$(cat "$AS_REPO/VERSION" 2>/dev/null || true)" "$e"
+    conf_poner AULASEGURA_INCLUIDA "$([[ -d "$dir/repo" ]] && echo si || echo no)" "$e"
+    conf_poner MOODLE_COMMIT "$(git_commit "$dir/moodle")" "$e"
+    conf_poner MOODLE_CODIGO "$(moodle_release "$dir/moodle")" "$e"
+    conf_poner MOODLE_BD "$(moodle_bd_release) ($(moodle_cli admin/cli/cfg.php --name=version 2>/dev/null || true))" "$e"
+    conf_poner O365_COMMIT "$(git_commit "$dir/o365")" "$e"
+    conf_poner COMPLETA si "$e"
+    chmod 0600 "$dir/basedatos.dump" "$e"
+    echo "Base de datos volcada ($(du -sh "$dir/basedatos.dump" | cut -f1)); $(conf_valor MOODLE_BD "$e")"
+}
+
+# Copia el origen junto al destino y los intercambia con mv: si la copia falla, el destino no se toca.
+act_restaurar_dir() {
+    local o="$1" d="$2"
+    [[ -d "$o" ]] || { echo "Falta $o"; return 1; }
+    rm -rf -- "$d.vuelta"
+    cp -a "$o" "$d.vuelta" || { rm -rf -- "$d.vuelta"; return 1; }
+    rm -rf -- "$d.fallido"
+    if [[ -e "$d" ]]; then mv -- "$d" "$d.fallido" || return 1; fi
+    mv -- "$d.vuelta" "$d" || { mv -- "$d.fallido" "$d"; return 1; }
+    rm -rf -- "$d.fallido"
+}
+
+act_binarios_instalar() {
+    install -m 0750 "$AS_REPO/sistema/aulasegura" "$ACT_ORDEN" \
+        && install -d -m 0755 "$AS_RAIZ/lib" && install -m 0644 "$AS_REPO/sistema/comun.sh" "$AS_RAIZ/lib/comun.sh"
+}
+
+act_restaurar_codigo() {
+    local snap="$1"
+    if [[ -d "$snap/repo" ]]; then
+        act_restaurar_dir "$snap/repo" "$AS_REPO" || return 1
+        act_binarios_instalar || return 1
+        echo "Aula Segura $(cat "$AS_REPO/VERSION" 2>/dev/null) restaurada en $AS_REPO y $ACT_ORDEN"
+    fi
+    act_restaurar_dir "$snap/moodle" "$AS_MOODLE" || return 1
+    if [[ -d "$snap/o365" ]]; then act_restaurar_dir "$snap/o365" "$AS_RAIZ/o365" || return 1; fi
+    echo "Moodle $(moodle_release) restaurado en $AS_MOODLE"
+}
+
+# Plantillas y configuración: con la orden restaurada si la instantánea incluye Aula Segura.
+act_reaplicar() {
+    if [[ -d "$1/repo" ]]; then
+        "$ACT_ORDEN" configurar
+    else
+        conf_cargar
+        plantillas_aplicar
+        aplicar_configuracion
+        servicio reload nginx || true
+        servicio reload "php$AS_PHPV-fpm" || servicio restart "php$AS_PHPV-fpm" || true
+    fi
+}
+
+act_va_paso() {
+    local texto="$1"
+    shift
+    registrar "actualizar vuelta-atras paso=\"$texto\""
+    if ui_ejecutar "$texto" "$@"; then
+        return 0
+    fi
+    registrar "actualizar vuelta-atras fallo paso=\"$texto\""
+    return 1
+}
+
+act_vuelta_atras() {
+    local snap="$1" modo="$2" bien=1 orden
+    orden="$snap/orden"
+    set +e
+    titulo "Vuelta atrás ($modo) a la instantánea $snap"
+    registrar "actualizar vuelta-atras inicio modo=$modo instantanea=$snap"
+    install -d -m 0700 "$orden" && cp -f "$DIR_ORDEN/aulasegura" "$orden/aulasegura" 2>/dev/null \
+        && cp -f "$AS_COMUN_CARGADO" "$orden/comun.sh" 2>/dev/null
+    act_climantenimiento on
+    act_mantenimiento enable
+    act_cron stop
+    act_snap_completa "$snap" || { fallo "La instantánea $snap no está completa."; bien=0; }
+    (( bien )) && { act_va_paso "Código de Moodle, plugins$([[ -d "$snap/repo" ]] && printf ' y Aula Segura')" act_restaurar_codigo "$snap" || bien=0; }
+    (( bien )) && { act_va_paso "Base de datos (volcado de la instantánea)" bd_restaurar "$snap/basedatos.dump" || bien=0; }
+    if (( bien )); then
+        act_climantenimiento off
+        act_mantenimiento enable
+        act_va_paso "Cachés de Moodle" moodle_cli admin/cli/purge_caches.php || bien=0
+    fi
+    (( bien )) && { act_va_paso "Plantillas del sistema y configuración" act_reaplicar "$snap" || bien=0; }
+    (( bien && ! ACT_SIN_PRUEBA )) && { act_va_paso "Prueba de aceptación tras la vuelta atrás" act_prueba || bien=0; }
+    if (( bien )); then
+        act_mantenimiento disable
+        if ! act_va_paso "HTTPS local tras la vuelta atrás" act_http; then
+            bien=0
+            act_mantenimiento enable
+        fi
+    fi
+    if (( bien )); then
+        act_cron start
+        bd_borrar_fallidas
+        registrar "actualizar vuelta-atras correcta instantanea=$snap"
+        ok "Vuelta atrás completada: la plataforma vuelve a estar como antes de la actualización ($(conf_valor FECHA "$snap/estado.conf"))."
+        return 0
+    fi
+    act_climantenimiento on
+    registrar "actualizar vuelta-atras fallida instantanea=$snap"
+    fallo "La vuelta atrás no se ha completado: el sitio queda en mantenimiento y las tareas programadas, paradas."
+    info "Instantánea: $snap (código, basedatos.dump y estado.conf)." >&2
+    info "Registro detallado: $UI_REGISTRO; auditoría: $REGISTRO_OP" >&2
+    info "1. Revisa el error y reintenta: sudo bash $orden/aulasegura actualizar --deshacer" >&2
+    [[ -n "$ACT_COPIA" ]] && info "2. O restaura la copia previa (hace falta la clave privada GPG): sudo aulasegura restaurar $ACT_COPIA --si" >&2
+    info "3. Cuando el sitio funcione: sudo rm -f $AS_DATOS/climaintenance.html; sudo aulasegura mantenimiento off; sudo systemctl start aulasegura-cron.timer" >&2
+    return 1
+}
+
+act_fallo() {
     local rc=$?
+    # Sólo en el proceso principal (no en sustituciones de órdenes, que heredan la trampa ERR).
+    [[ "$BASHPID" == "$$" ]] || exit "$(( rc == 0 ? 1 : rc ))"
     (( ACTUALIZAR_LIMPIO )) && return 0
     ACTUALIZAR_LIMPIO=1
     trap - ERR EXIT
-    moodle_cli admin/cli/maintenance.php --enable >/dev/null 2>&1 || true
-    registrar "actualizar fallo codigo=$rc"
+    set +e
     printf '\n' >&2
-    fallo "Actualización interrumpida (código $rc). El sitio queda en modo mantenimiento y las tareas programadas, paradas."
-    info "Revisa el error anterior y $UI_REGISTRO." >&2
-    info "Si corriges la causa, vuelve a ejecutar «aulasegura actualizar»." >&2
-    if [[ -n "${COPIA_ULTIMA:-}" ]]; then
-        info "Para volver al estado anterior (hace falta la clave privada GPG de las copias):" >&2
-        info "  1. sudo aulasegura restaurar $COPIA_ULTIMA --si" >&2
-        if (( REPO_CAMBIADO )) && [[ -d "$AS_REPO.anterior" ]]; then
-            info "  2. sudo aulasegura actualizar --repo $AS_REPO.anterior" >&2
+    registrar "actualizar fallo paso=\"$ACT_FASE\" codigo=$rc"
+    fallo "La actualización ha fallado (paso: $ACT_FASE, código $rc)."
+    if (( ! ACT_CAMBIOS )); then
+        if (( ACT_REPO_CAMBIADO )); then
+            fallo "No se pudo hacer la instantánea de vuelta atrás. El sitio queda en modo mantenimiento."
+            [[ -n "$ACT_COPIA" ]] && info "Para volver al estado anterior: sudo aulasegura restaurar $ACT_COPIA --si; sudo aulasegura actualizar --repo $AS_REPO.anterior" >&2
+            exit "$(( rc == 0 ? 1 : rc ))"
         fi
-        info "  Comprueba el sitio y después: sudo aulasegura mantenimiento off" >&2
-    else
-        info "No se hizo copia previa: corrige la causa y vuelve a ejecutar «aulasegura actualizar»." >&2
+        [[ -n "$ACT_SNAP" ]] && rm -rf -- "$ACT_SNAP"
+        if (( ACT_MANTENIMIENTO )); then
+            act_mantenimiento disable
+            act_cron start
+        fi
+        registrar "actualizar cancelada sin cambios"
+        info "No se ha cambiado nada: la plataforma sigue con la versión anterior." >&2
+        exit "$(( rc == 0 ? 1 : rc ))"
+    fi
+    if act_vuelta_atras "$ACT_SNAP" automática; then
+        fallo "La actualización ha fallado y se ha vuelto atrás. Revisa $UI_REGISTRO antes de reintentarla."
     fi
     exit "$(( rc == 0 ? 1 : rc ))"
 }
 
+act_constante() {
+    sed -n "s/^ *readonly $2=\"\\([^\"]*\\)\"\$/\\1/p" "$1" 2>/dev/null | head -n1
+}
+
+act_repo_valido() {
+    local repo="$1"
+    [[ -d "$repo" && -f "$repo/VERSION" && -f "$repo/sistema/aulasegura" && -f "$repo/sistema/comun.sh" ]] \
+        || error "$repo no parece un repositorio de Aula Segura (VERSION, sistema/aulasegura, sistema/comun.sh)."
+    [[ "$(readlink -f "$repo")" != "$(readlink -f "$AS_REPO")" ]] || error "Indica una copia del repositorio distinta de $AS_REPO."
+}
+
+# Versiones de destino: las fijadas o las de la versión de Aula Segura que quedará instalada.
+act_destino() {
+    local repo="$1" t T v
+    for t in moodle o365; do
+        T="${t^^}"
+        v="AS_V_${T}_REF"; printf -v "ACT_D_${T}_REF" '%s' "${!v}"
+        v="AS_V_${T}_COMMIT"; printf -v "ACT_D_${T}_COMMIT" '%s' "${!v}"
+        v="AS_V_${T}_FIJADA"
+        if [[ -n "$repo" ]] && (( ! ${!v} )); then
+            printf -v "ACT_D_${T}_REF" '%s' "$(act_constante "$repo/sistema/comun.sh" "AS_REF_$T")"
+            printf -v "ACT_D_${T}_COMMIT" '%s' "$(act_constante "$repo/sistema/comun.sh" "AS_COMMIT_$T")"
+            v="ACT_D_${T}_COMMIT"
+            version_commit_valido "${!v}" || error "No se encuentra AS_COMMIT_$T en $repo/sistema/comun.sh."
+        fi
+    done
+}
+
+act_plan() {
+    local repo="$1" t T dir actual ref v destino vrepo codigo bd libre
+    act_destino "$repo"
+    titulo "Plan de actualización"
+    if [[ -n "$repo" ]]; then
+        vrepo="$(cat "$repo/VERSION")"
+        ui_fila info "Aula Segura" "${AS_VERSION:-?} → $vrepo (desde $repo)"
+    else
+        ui_fila info "Aula Segura" "${AS_VERSION:-?} (sin cambios)"
+    fi
+    for t in moodle o365; do
+        T="${t^^}"
+        dir="$(version_dir "$t")"
+        actual="$(git_commit "$dir")"
+        ref="$(version_ref_de "$t" "$actual")"
+        v="ACT_D_${T}_COMMIT"; destino="${!v}"; v="ACT_D_${T}_REF"
+        if [[ ! -d "$dir/.git" ]]; then
+            ui_fila aviso "$( [[ $t == moodle ]] && printf Moodle || printf 'Microsoft 365')" "$dir no es un clon de git: no se cambia la versión"
+        elif [[ "$actual" == "$destino" ]]; then
+            ui_fila info "$( [[ $t == moodle ]] && printf Moodle || printf 'Microsoft 365')" "$(version_texto "$ref" "$actual") (sin cambios)"
+        else
+            ui_fila info "$( [[ $t == moodle ]] && printf Moodle || printf 'Microsoft 365')" "$(version_texto "$ref" "$actual") → $(version_texto "${!v}" "$destino")"
+        fi
+    done
+    v="$(version_rama "$ACT_D_MOODLE_REF" 2>/dev/null || true)"; ref="$(version_rama "$ACT_D_O365_REF" 2>/dev/null || true)"
+    [[ -z "$v" || -z "$ref" || "$v" == "$ref" ]] || ui_fila aviso "Ramas" "Moodle $v y plugins de Microsoft $ref: deberían ser de la misma rama"
+    (( AS_V_MOODLE_FIJADA || AS_V_O365_FIJADA )) && ui_fila info "Versiones fijadas" "$AS_VERSIONES («aulasegura versiones»)"
+    if copias_activas; then
+        ui_fila info "Copia previa" "completa, cifrada y firmada en $(conf_valor COPIAS_DIR || true)"
+    else
+        ui_fila aviso "Copia previa" "ninguna de Aula Segura (COPIAS=no): se pedirá confirmar que hay una copia externa reciente"
+    fi
+    codigo="$(act_tamano "$AS_MOODLE" "$AS_RAIZ/o365" ${repo:+"$AS_REPO"})"
+    bd="$(bd_tamano)"
+    libre="$(act_libre "$(dirname "$AS_VUELTA_ATRAS")")"
+    ui_fila info "Vuelta atrás" "instantánea en $AS_VUELTA_ATRAS (código $(act_mb "$codigo"), base de datos hasta $(act_mb "$bd"); libres $(act_mb "${libre:-0}"); se conservan las 2 últimas)"
+    titulo "Pasos"
+    info "1. Comprobaciones previas: espacio libre, HTTPS local$( (( ACT_SIN_PRUEBA )) || printf ' y prueba de aceptación')"
+    if copias_activas; then info "2. Copia completa firmada (aulasegura copia)"; else info "2. Confirmación de copia externa (COPIAS=no)"; fi
+    info "3. Instantánea del código; modo mantenimiento y tareas paradas; volcado de la base de datos"
+    [[ -n "$repo" ]] && info "   Aula Segura $vrepo en $AS_REPO (la actual queda en $AS_REPO.anterior)"
+    info "4. Descarga verificada de Moodle y plugins de Microsoft, plugins de Aula Segura y composer"
+    info "5. Plantillas del sistema, upgrade.php y configuración"
+    info "6. Comprobación: upgrade sin errores,$( (( ACT_SIN_PRUEBA )) || printf ' prueba de aceptación con 0 fallos,') HTTPS local 200; fin del mantenimiento"
+    info "   Si algo falla: vuelta atrás automática a la instantánea (código y base de datos)"
+}
+
+act_espacio() {
+    local repo="$1" codigo bd snap libre_snap libre_raiz margen=$(( 512 * 1048576 ))
+    install -d -m 0700 "$AS_VUELTA_ATRAS"
+    act_retener 1
+    codigo="$(act_tamano "$AS_MOODLE" "$AS_RAIZ/o365")"
+    snap=$(( codigo + $(bd_tamano) ))
+    [[ -z "$repo" ]] || snap=$(( snap + $(act_tamano "$AS_REPO") ))
+    libre_snap="$(act_libre "$AS_VUELTA_ATRAS")"; libre_raiz="$(act_libre "$AS_RAIZ")"
+    if [[ "$(stat -c %d "$AS_VUELTA_ATRAS")" == "$(stat -c %d "$AS_RAIZ")" ]]; then
+        (( libre_snap >= snap + codigo + margen )) && return 0
+        aviso "Espacio insuficiente en $AS_VUELTA_ATRAS y $AS_RAIZ: hacen falta $(act_mb $(( snap + codigo + margen ))) (instantánea, código nuevo y margen) y hay $(act_mb "$libre_snap")."
+        return 1
+    fi
+    (( libre_snap >= snap + margen )) \
+        || { aviso "Espacio insuficiente en $AS_VUELTA_ATRAS: hacen falta $(act_mb $(( snap + margen ))) y hay $(act_mb "$libre_snap")."; return 1; }
+    (( libre_raiz >= codigo + margen )) \
+        || { aviso "Espacio insuficiente en $AS_RAIZ: hacen falta $(act_mb $(( codigo + margen ))) y hay $(act_mb "$libre_raiz")."; return 1; }
+}
+
+act_aplicar() {
+    local -a excluir=(-e config.php)
+    local ruta
+    titulo "Actualización"
+    versiones_cargar
+    if [[ -d "$AS_MOODLE/.git" ]]; then
+        act_paso "Moodle ${AS_V_MOODLE_REF:-} $AS_V_MOODLE_COMMIT"
+        ui_ejecutar "Moodle ${AS_V_MOODLE_REF:-} (commit ${AS_V_MOODLE_COMMIT:0:12}, verificado)" \
+            git_fijado "$AS_URL_MOODLE" "$AS_V_MOODLE_REF" "$AS_V_MOODLE_COMMIT" "$AS_MOODLE" || error "No se pudo descargar o verificar Moodle."
+        while IFS= read -r ruta; do
+            excluir+=(-e "$ruta")
+        done < <(plugins_rutas)
+        git -C "$AS_MOODLE" clean -qfdx "${excluir[@]}"
+    fi
+    if [[ -d "$AS_RAIZ/o365/.git" ]]; then
+        act_paso "plugins de Microsoft ${AS_V_O365_REF:-} $AS_V_O365_COMMIT"
+        ui_ejecutar "Plugins de Microsoft ${AS_V_O365_REF:-} (commit ${AS_V_O365_COMMIT:0:12}, verificado)" \
+            git_fijado "$AS_URL_O365" "$AS_V_O365_REF" "$AS_V_O365_COMMIT" "$AS_RAIZ/o365" || error "No se pudieron descargar o verificar los plugins de Microsoft."
+    fi
+    act_paso "plugins"
+    plugins_copiar
+    ok "Plugins copiados"
+    act_paso "composer"
+    ui_ejecutar "Dependencias PHP de Moodle (composer)" composer_instalar || error "composer install falló."
+    ui_ejecutar --opcional "Auditoría de dependencias (composer audit)" composer_auditar \
+        || aviso "composer audit: hay avisos de seguridad en las dependencias de Moodle o no se pudo consultar (detalles en $UI_REGISTRO)."
+    permisos_codigo
+    act_paso "plantillas y configuración"
+    conf_migrar
+    conf_cargar
+    plantillas_aplicar
+    act_paso "upgrade.php"
+    ui_ejecutar "Base de datos de Moodle (upgrade.php)" moodle_cli admin/cli/upgrade.php --non-interactive || error "upgrade.php terminó con errores."
+    aplicar_configuracion
+    servicio reload nginx || true
+    servicio reload "php$AS_PHPV-fpm" || true
+    servicio restart rsyslog || true
+    copias_temporizador_aplicar || aviso "No se pudo activar aulasegura-copia.timer."
+    if (( ! ACT_SIN_PRUEBA )); then
+        act_paso "prueba de aceptación"
+        ui_ejecutar "Prueba de aceptación" act_prueba || error "La prueba de aceptación falla tras actualizar."
+    fi
+    act_paso "HTTPS local"
+    act_mantenimiento disable || error "No se pudo desactivar el modo mantenimiento."
+    ui_ejecutar "HTTPS local: /login/index.php responde 200" act_http || error "El sitio no responde con HTTP 200 tras actualizar."
+    act_cron start
+    ACTUALIZAR_LIMPIO=1
+    trap - ERR EXIT
+    registrar "actualizar correcta aulasegura=$(cat "$AS_REPO/VERSION" 2>/dev/null) moodle=$(git_commit "$AS_MOODLE") o365=$(git_commit "$AS_RAIZ/o365") instantanea=$ACT_SNAP"
+    ok "Actualización completada: Moodle $(moodle_release)."
+    info "Si detectas un problema: sudo aulasegura actualizar --deshacer (vuelve a la instantánea $ACT_SNAP)."
+    titulo "Controles (informativo)"
+    orden_comprobar || true
+}
+
+act_deshacer() {
+    local snap e
+    snap="$(act_ultima)" || error "No hay ninguna instantánea de vuelta atrás completa en $AS_VUELTA_ATRAS."
+    e="$snap/estado.conf"
+    titulo "Deshacer: volver a la instantánea $snap"
+    ui_fila info "Fecha" "$(conf_valor FECHA "$e")"
+    ui_fila info "Aula Segura" "$(conf_valor AULASEGURA "$e")$( [[ "$(conf_valor AULASEGURA_INCLUIDA "$e")" == si ]] && printf ' (se restaura)' || printf ' (no incluida: se mantiene la actual, %s)' "${AS_VERSION:-}")"
+    ui_fila info "Moodle" "$(conf_valor MOODLE_CODIGO "$e") ($(conf_valor MOODLE_COMMIT "$e" | cut -c1-12)); ahora $(moodle_release)"
+    ui_fila info "Microsoft 365" "$(conf_valor O365_COMMIT "$e" | cut -c1-12); ahora $(git_commit "$AS_RAIZ/o365" | cut -c1-12)"
+    echo
+    aviso "Se sustituyen el código y la BASE DE DATOS por los de la instantánea: se pierde lo hecho en la plataforma desde $(conf_valor FECHA "$e") (usuarios, avances, certificados). Los ficheros de moodledata no se tocan."
+    confirmar "¿Volver al estado de la instantánea?" || { info "No se ha cambiado nada."; return 0; }
+    conf_cargar
+    if copias_activas; then
+        titulo "Copia del estado actual"
+        COPIA_REMOTA_AVISO=1
+        orden_copia
+        ACT_COPIA="$COPIA_ULTIMA"
+    fi
+    registrar "actualizar deshacer instantanea=$snap"
+    ACT_SNAP="$snap"
+    ACT_CAMBIOS=1
+    act_vuelta_atras "$snap" manual || exit 1
+}
+
+act_continuar() {
+    trap act_fallo ERR EXIT
+    ACT_MANTENIMIENTO=1
+    if [[ -n "$ACT_SNAP" ]]; then
+        [[ "$(dirname "$ACT_SNAP")" == "$AS_VUELTA_ATRAS" ]] && act_snap_completa "$ACT_SNAP" \
+            || error "La instantánea $ACT_SNAP no está completa o no está en $AS_VUELTA_ATRAS."
+        ACT_CAMBIOS=1
+    else
+        # Continuación lanzada por una versión anterior de Aula Segura, sin instantánea: se hace ahora.
+        act_paso "instantánea (continuación)"
+        act_mantenimiento enable
+        act_cron stop
+        act_snap_nuevo
+        ui_ejecutar "Instantánea del código (Moodle, plugins y Aula Segura anterior)" act_instantanea_codigo "$ACT_SNAP" \
+            "$( (( ACT_REPO_CAMBIADO )) && [[ -d "$AS_REPO.anterior" ]] && printf '%s' "$AS_REPO.anterior")" || error "No se pudo copiar el código."
+        ui_ejecutar "Instantánea de la base de datos (pg_dump)" act_instantanea_bd "$ACT_SNAP" || error "No se pudo volcar la base de datos."
+        ACT_CAMBIOS=1
+        act_retener 2
+        registrar "actualizar instantanea $ACT_SNAP"
+    fi
+    act_aplicar
+}
+
 orden_actualizar() {
-    local repo="" continuar=0
-    case "${1:-}" in
-        --repo) repo="${2:?Indica el directorio del repositorio}" ;;
-        --continuar) continuar=1; COPIA_ULTIMA="${2:-}"; if [[ "${3:-}" == "1" ]]; then REPO_CAMBIADO=1; fi ;;
-    esac
-    if (( ! continuar )); then
+    local repo="" simular=0 deshacer=0 continuar=0
+    while (( $# )); do
+        case "$1" in
+            --repo) repo="${2:?Indica el directorio del repositorio}"; shift ;;
+            --simular) simular=1 ;;
+            --si) AS_SI=1 ;;
+            --sin-prueba) ACT_SIN_PRUEBA=1 ;;
+            --deshacer) deshacer=1 ;;
+            --continuar)
+                continuar=1
+                # Formato de versiones anteriores: --continuar COPIA [1]
+                if (( $# >= 2 )) && [[ "$2" != --* ]]; then
+                    ACT_COPIA="$2"; shift
+                    if (( $# >= 2 )) && [[ "$2" == 1 ]]; then ACT_REPO_CAMBIADO=1; shift; fi
+                fi ;;
+            --instantanea) ACT_SNAP="${2:?}"; shift ;;
+            --copia) ACT_COPIA="${2-}"; shift ;;
+            --repo-cambiado) ACT_REPO_CAMBIADO=1 ;;
+            *) error "Uso: aulasegura actualizar [--repo DIR] [--simular] [--si] [--sin-prueba] | --deshacer [--si]" ;;
+        esac
+        shift
+    done
+    if (( ! simular )); then
+        ui_registro_preparar
+        printf '\n===== Aula Segura %s: actualizar %s =====\n' "${AS_VERSION:-}" "$(date -Is)" >> "$UI_REGISTRO" 2>/dev/null || true
+    fi
+    if (( deshacer )); then act_deshacer; return; fi
+    if (( continuar )); then act_continuar; return; fi
+    conf_cargar
+    versiones_cargar
+    [[ -z "$repo" ]] || act_repo_valido "$repo"
+    act_plan "$repo"
+    if (( simular )); then
+        echo
+        ok "Simulación: no se ha cambiado nada."
+        return 0
+    fi
+    registrar "actualizar inicio${repo:+ repo=$repo} moodle=$ACT_D_MOODLE_COMMIT o365=$ACT_D_O365_COMMIT"
+    titulo "Comprobaciones previas"
+    act_paso "comprobaciones previas"
+    act_espacio "$repo" || error "No hay espacio para la instantánea de vuelta atrás. No se ha cambiado nada."
+    ok "Espacio libre suficiente para la instantánea"
+    ui_ejecutar "HTTPS local antes de actualizar" act_http \
+        || error "El sitio no responde con HTTP 200 antes de actualizar: corrígelo primero. No se ha cambiado nada."
+    if (( ! ACT_SIN_PRUEBA )); then
+        ui_ejecutar "Prueba de aceptación antes de actualizar" act_prueba \
+            || error "La prueba de aceptación ya falla antes de actualizar (p. ej. instalación con --sin-cursos): corrígelo o usa --sin-prueba. No se ha cambiado nada."
+    fi
+    if copias_activas; then
+        act_paso "copia previa"
         titulo "Copia previa"
         COPIA_REMOTA_AVISO=1
         orden_copia
+        ACT_COPIA="$COPIA_ULTIMA"
+    else
+        echo
+        aviso "COPIAS=no: Aula Segura no hace copia antes de actualizar. La instantánea de vuelta atrás no incluye moodledata y se borra en las siguientes actualizaciones: no sustituye a una copia."
+        confirmar "¿Hay una copia reciente de la base de datos, $AS_DATOS y $AS_ETC hecha con vuestra herramienta?" \
+            || { info "No se ha cambiado nada."; return 0; }
+        registrar "actualizar sin copia de Aula Segura (COPIAS=no): copia externa confirmada"
     fi
-    titulo "Actualización"
-    trap actualizar_interrumpida ERR EXIT
-    moodle_cli admin/cli/maintenance.php --enable >/dev/null
-    if con_systemd; then systemctl stop aulasegura-cron.timer || true; fi
+    titulo "Instantánea de vuelta atrás"
+    act_paso "instantánea"
+    act_snap_nuevo
+    trap act_fallo ERR EXIT
+    ui_ejecutar "Instantánea del código (Moodle, plugins${repo:+ y Aula Segura})" act_instantanea_codigo "$ACT_SNAP" "${repo:+$AS_REPO}" \
+        || error "No se pudo copiar el código."
+    act_paso "mantenimiento"
+    ACT_MANTENIMIENTO=1
+    act_mantenimiento enable || error "No se pudo activar el modo mantenimiento."
+    act_cron stop
+    ui_ejecutar "Instantánea de la base de datos (pg_dump)" act_instantanea_bd "$ACT_SNAP" || error "No se pudo volcar la base de datos."
+    ACT_CAMBIOS=1
+    act_retener 2
+    registrar "actualizar instantanea $ACT_SNAP"
+    ok "Instantánea de vuelta atrás: $ACT_SNAP"
     if [[ -n "$repo" ]]; then
-        [[ "$(readlink -f "$repo")" != "$(readlink -f "$AS_REPO")" ]] || error "Indica una copia del repositorio distinta de $AS_REPO."
+        act_paso "Aula Segura $(cat "$repo/VERSION")"
         rm -rf "$AS_REPO.nuevo"
         cp -a "$repo" "$AS_REPO.nuevo"
         rm -rf "$AS_REPO.nuevo/.git"
@@ -642,48 +1462,17 @@ orden_actualizar() {
         chmod -R go-w "$AS_REPO.nuevo"
         rm -rf "$AS_REPO.anterior"
         mv "$AS_REPO" "$AS_REPO.anterior"
+        ACT_REPO_CAMBIADO=1
         mv "$AS_REPO.nuevo" "$AS_REPO"
-        REPO_CAMBIADO=1
-        install -m 0750 "$AS_REPO/sistema/aulasegura" /usr/local/sbin/aulasegura
-        install -m 0644 "$AS_REPO/sistema/comun.sh" "$AS_RAIZ/lib/comun.sh"
+        act_binarios_instalar || error "No se pudo instalar la orden aulasegura nueva."
         ok "Aula Segura $(cat "$AS_REPO/VERSION") (la versión anterior queda en $AS_REPO.anterior)"
         ACTUALIZAR_LIMPIO=1
         trap - ERR EXIT
-        exec /usr/local/sbin/aulasegura actualizar --continuar "$COPIA_ULTIMA" 1
+        local -a mas=()
+        (( ACT_SIN_PRUEBA )) && mas+=(--sin-prueba)
+        exec "$ACT_ORDEN" actualizar --continuar --instantanea "$ACT_SNAP" --copia "$ACT_COPIA" --repo-cambiado "${mas[@]}"
     fi
-    if [[ -d "$AS_MOODLE/.git" ]]; then
-        git_fijado "$AS_URL_MOODLE" "$AS_REF_MOODLE" "$AS_COMMIT_MOODLE" "$AS_MOODLE"
-        local -a excluir=(-e config.php)
-        local ruta
-        while IFS= read -r ruta; do
-            excluir+=(-e "$ruta")
-        done < <(plugins_rutas)
-        git -C "$AS_MOODLE" clean -qfdx "${excluir[@]}"
-        ok "Moodle $(git -C "$AS_MOODLE" log -1 --format='%h %cs')"
-    fi
-    if [[ -d "$AS_RAIZ/o365/.git" ]]; then
-        git_fijado "$AS_URL_O365" "" "$AS_COMMIT_O365" "$AS_RAIZ/o365"
-        ok "Plugins Microsoft $(git -C "$AS_RAIZ/o365" log -1 --format='%h %cs')"
-    fi
-    plugins_copiar
-    ok "Plugins copiados"
-    ui_ejecutar "Dependencias PHP de Moodle (composer)" composer_instalar || error "composer install falló."
-    ui_ejecutar --opcional "Auditoría de dependencias (composer audit)" composer_auditar \
-        || aviso "composer audit: hay avisos de seguridad en las dependencias de Moodle o no se pudo consultar (detalles en $UI_REGISTRO)."
-    permisos_codigo
-    conf_cargar
-    plantillas_aplicar
-    moodle_cli admin/cli/upgrade.php --non-interactive
-    aplicar_configuracion
-    servicio reload nginx || true
-    servicio reload "php$AS_PHPV-fpm" || true
-    servicio restart rsyslog || true
-    moodle_cli admin/cli/maintenance.php --disable >/dev/null
-    if con_systemd; then systemctl start aulasegura-cron.timer || true; fi
-    ACTUALIZAR_LIMPIO=1
-    trap - ERR EXIT
-    registrar "actualizar"
-    ok "Actualización completada."
+    act_aplicar
 }
 
 orden_mantenimiento() {
@@ -723,6 +1512,7 @@ main() {
         copia-clave) es_root; orden_copia_clave "$@" ;;
         restaurar) es_root; orden_restaurar "$@" ;;
         actualizar) es_root; orden_actualizar "$@" ;;
+        versiones) es_root; orden_versiones "$@" ;;
         mantenimiento) es_root; orden_mantenimiento "$@" ;;
         cron) es_root; moodle_cli admin/cli/cron.php --keep-alive=0 ;;
         prueba) es_root; sudo -u "$AS_USUARIO_WEB" -H AS_MOODLE="$AS_MOODLE" "$AS_PHP" "$AS_REPO/pruebas/aceptacion.php" --confirmar "$@"; registrar "prueba" ;;
@@ -730,4 +1520,6 @@ main() {
     esac
 }
 
-main "$@"
+if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then
+    main "$@"
+fi

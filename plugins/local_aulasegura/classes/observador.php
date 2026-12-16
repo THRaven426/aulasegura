@@ -99,4 +99,36 @@ class observador {
             cohort_delete_cohort($cohorte);
         }
     }
+
+    /**
+     * Guarda el acceso para «Mis dispositivos». Nunca impide el inicio de sesión.
+     *
+     * @param \core\event\user_loggedin $evento
+     */
+    public static function acceso_iniciado(\core\event\user_loggedin $evento): void {
+        try {
+            $userid = (int) $evento->objectid;
+            if ($userid <= 0 || isguestuser($userid)) {
+                return;
+            }
+            dispositivo::registrar(
+                $userid,
+                (string) session_id(),
+                (string) getremoteaddr(''),
+                (string) \core_useragent::get_user_agent_string()
+            );
+        } catch (\Throwable $e) {
+            debugging('local_aulasegura: no se pudo registrar el acceso: ' . $e->getMessage(), DEBUG_DEVELOPER);
+        }
+    }
+
+    /**
+     * Borra los accesos de un usuario eliminado.
+     *
+     * @param \core\event\user_deleted $evento
+     */
+    public static function usuario_eliminado(\core\event\user_deleted $evento): void {
+        global $DB;
+        $DB->delete_records(dispositivo::TABLA, ['userid' => (int) $evento->objectid]);
+    }
 }

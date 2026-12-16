@@ -7,9 +7,9 @@ Todas las órdenes se ejecutan como root (`sudo aulasegura ...`) y quedan regist
 | Orden | Para qué |
 |---|---|
 | `estado` | Versión, usuarios, cursos, certificados, servicios, certificado HTTPS y última copia |
-| `comprobar` | Revisión de controles de seguridad (ver [seguridad.md](seguridad.md)): configuración de Moodle, sello de todos los certificados, copias recientes y cifradas, permisos del código, certificado HTTPS, cortafuegos, auditd, fail2ban, tareas y antivirus. Incluye el informe de seguridad de Moodle y un apartado «Servidor» con recuento final. Devuelve código 1 si alguno falla, apto para monitorización |
+| `comprobar` | Revisión de controles de seguridad (ver [seguridad.md](seguridad.md)): configuración de Moodle, sello de todos los certificados, copias recientes, cifradas y firmadas, permisos de la clave de firma, permisos del código, certificado HTTPS, cortafuegos, SSH (fichero de endurecimiento, valores efectivos con `sshd -T` y origen limitado o aviso), auditd, fail2ban, tareas y antivirus. Incluye el informe de seguridad de Moodle y un apartado «Servidor» con recuento final. Devuelve código 1 si alguno falla, apto para monitorización |
 | `registros [n]` | Últimas líneas de la auditoría |
-| `configurar` | Reaplica `/etc/aulasegura/aulasegura.conf` tras editarlo: Moodle, nginx, PHP, rsyslog y logrotate |
+| `configurar` | Reaplica `/etc/aulasegura/aulasegura.conf` tras editarlo: Moodle, nginx, PHP, rsyslog, logrotate, endurecimiento de SSH y reglas de ufw para SSH (`SSH_ORIGEN`). Completa los ficheros de versiones anteriores (`SESION_HORAS` → `SESION_MINUTOS`) |
 | `entra` | Cambia los datos de Entra ID: inquilino, aplicación y método (certificado o secreto) |
 | `entra-certificado [--dias N] [--importar CERT CLAVE]` | Prepara un certificado para que la aplicación se autentique ante Entra ID (ver [entra-id.md](entra-id.md)). La clave privada queda en `/etc/aulasegura/entra/` |
 | `credenciales-borrar [--si]` | Sobrescribe y borra `/root/aulasegura-credenciales.txt` cuando ya has guardado las credenciales en vuestro gestor de contraseñas. Mientras exista, `comprobar` lo marca como fallo |
@@ -21,10 +21,15 @@ Todas las órdenes se ejecutan como root (`sudo aulasegura ...`) y quedan regist
 | `mfa-restablecer USUARIO` | Borra el TOTP de una cuenta local para que lo registre de nuevo |
 | `importar-curso RUTA` | Importa un paquete (`--validar`, `--modo=nueva_version`, `--modo=reemplazar`) |
 | `exportar-plantilla DIR` | Copia la plantilla de curso y su documentación |
-| `copia` | Copia de seguridad inmediata |
-| `restaurar DIR` | Restaura una copia (antes hace otra del estado actual). Sólo acepta copias cifradas; rechaza las que tengan ficheros de más, no superen la suma de comprobación o contengan enlaces o ficheros especiales; descifra en un directorio privado que borra al terminar; la base de datos se restaura con el usuario de la aplicación, no como superusuario |
+| `copia` | Copia de seguridad inmediata, cifrada y firmada. Con `COPIAS=no` sigue funcionando a mano (avisa de que las diarias están desactivadas) |
+| `restaurar DIR [--si] [--clave-publica RUTA] [--sin-firma]` | Restaura una copia (antes hace otra del estado actual). Verifica la firma de la copia con la clave pública de este servidor o con la indicada en `--clave-publica` (copia de otro servidor); sin firma o con firma no válida no restaura salvo `--sin-firma`, que avisa. Sólo acepta copias cifradas; rechaza las que tengan ficheros de más, no superen la suma de comprobación o contengan enlaces o ficheros especiales; descifra en un directorio privado que borra al terminar; la base de datos se restaura con el usuario de la aplicación, no como superusuario |
 | `copia-clave FICHERO.asc` | Cambia la clave pública GPG con la que se cifran las copias |
-| `actualizar [--repo DIR]` | Copia previa, mantenimiento, actualización de Moodle, plugins (incluido el tema `theme_aulasegura`) y Aula Segura, y salida de mantenimiento. Si falla, **deja el sitio en mantenimiento** y muestra cómo restaurar la copia previa (hace falta la clave privada GPG) |
+| `actualizar [--repo DIR] [--simular] [--si] [--sin-prueba]` | Actualiza Moodle, los plugins de Microsoft y de Aula Segura (incluido el tema) y, con `--repo`, Aula Segura. Antes hace una instantánea de vuelta atrás y, con `COPIAS=si`, una copia completa; después comprueba `upgrade.php`, la prueba de aceptación y HTTPS. **Si algo falla, vuelve atrás sola**. `--simular` sólo muestra el plan. Ver [Actualizaciones](#actualizaciones) |
+| `actualizar --deshacer [--si]` | Vuelve a la última instantánea de vuelta atrás (código y base de datos), con confirmación |
+| `versiones` | Versiones de Moodle y de los plugins de Microsoft: instalada, fijada por el administrador y la de esta versión de Aula Segura |
+| `versiones disponibles` | Versiones publicadas más nuevas que la instalada (consulta los repositorios oficiales con `git ls-remote`) |
+| `versiones fijar moodle\|o365 ETIQUETA [--si] [--otra-rama]` | Fija la versión que instalará `actualizar` en `/etc/aulasegura/versiones.conf` |
+| `versiones restablecer [moodle\|o365] [--si]` | Vuelve a las versiones de esta versión de Aula Segura |
 | `mantenimiento on/off` | Modo mantenimiento |
 | `cron` | Ejecuta las tareas programadas ahora |
 | `prueba` | Prueba de aceptación: crea dos usuarios temporales, simula aprobar, suspender, notificar, caducar, repetir y revocar, y los borra |
@@ -51,19 +56,88 @@ Todas las órdenes se ejecutan como root (`sudo aulasegura ...`) y quedan regist
 
 ## Copias de seguridad
 
+- `COPIAS=si` (por defecto): Aula Segura hace las copias como se describe aquí. `COPIAS=no`: la organización usa su propia herramienta (ver [Copias con una herramienta externa](#copias-con-una-herramienta-externa)).
 - Diarias a las 02:40 (timer `aulasegura-copia.timer`) en `COPIAS_DIR` (por defecto `/var/backups/aulasegura`), con retención `COPIAS_DIAS`.
 - Contenido: volcado de PostgreSQL, ficheros de `moodledata` (sin cachés) y configuración (`/etc/aulasegura`, que incluye la clave de sellado de certificados, y `config.php`), con `SHA256SUMS`.
 - **Siempre cifradas** con la clave pública GPG de `COPIAS_GPG`. Se cifran al vuelo: nunca se escribe en disco una copia sin cifrar. Si no hay clave válida, la copia falla y `aulasegura comprobar` lo marca. La clave privada se guarda **fuera del servidor** (custodia del responsable de seguridad); sólo se importa temporalmente para restaurar.
 - Cambiar la clave: `sudo aulasegura copia-clave /ruta/clave-publica.asc` (o la huella de una clave ya importada).
+- **Firmadas**: cada copia firma su `SHA256SUMS` con una clave Ed25519 propia del servidor (`SHA256SUMS.sig`). La clave privada (`/etc/aulasegura/copias-firma.key`, 0600 root) se genera una vez y no sale del servidor salvo dentro de las copias cifradas; la pública (`/etc/aulasegura/copias-firma.pub`) **guárdala también fuera del servidor**, junto a la clave privada GPG, para poder verificar las copias en otro equipo. `COPIAS_REMOTO` envía el directorio completo, firma incluida.
+- **Restaurar** verifica, en este orden, que sólo están los ficheros esperados, la firma con la clave pública, las sumas de `SHA256SUMS` y el contenido de los `.gpg` al descifrar:
+  - en el mismo servidor: `sudo aulasegura restaurar /var/backups/aulasegura/AAAAMMDD-HHMMSS`;
+  - en un servidor nuevo o distinto: `sudo aulasegura restaurar DIR --clave-publica /ruta/copias-firma.pub` con la pública del servidor que hizo la copia;
+  - copias anteriores a la firma, o si se ha perdido la clave pública: `--sin-firma`. Úsalo sólo con copias de origen conocido: la restauración avisa y no puede asegurar que la copia no se haya sustituido.
+- `aulasegura comprobar` sólo da por buena una copia reciente si su firma es válida.
 - La restauración repone también la clave de sellado de la copia, para que los certificados sigan verificándose en un servidor nuevo.
 - **Saca las copias del servidor** con `COPIAS_REMOTO` (ver [instalacion.md](instalacion.md#copias-fuera-del-servidor)) o con vuestro sistema de copias, y **prueba la restauración** periódicamente en un servidor de preproducción: `aulasegura restaurar DIR`.
+
+### Copias con una herramienta externa
+
+Con `COPIAS=no` (instalador o `aulasegura.conf` y `sudo aulasegura configurar`):
+
+- `aulasegura-copia.timer` queda parado y desactivado; `COPIAS_REMOTO` se ignora con un aviso.
+- `aulasegura comprobar` muestra las copias como aviso informativo («desactivadas: herramienta externa»), no como fallo.
+- `aulasegura copia` sigue funcionando a mano si hay clave GPG (`COPIAS_GPG`).
+- `actualizar` no hace copia previa: pide confirmar que hay una copia externa reciente (o `--si`) y sigue haciendo la instantánea de vuelta atrás, que **no sustituye a una copia** (no incluye `moodledata` y sólo se guardan las dos últimas).
+
+La herramienta externa debe copiar, de forma coherente y con la frecuencia que necesitéis:
+
+| Qué | Dónde | Cómo |
+|---|---|---|
+| Base de datos | PostgreSQL, base `aulasegura` (puerto `BD_PUERTO` de `aulasegura.conf`) | `sudo -u postgres pg_dump -p PUERTO -Fc aulasegura`, o copia del clúster con su herramienta |
+| Ficheros de Moodle | `/var/lib/aulasegura/moodledata` | Se pueden excluir `cache`, `localcache`, `sessions`, `temp`, `trashdir` y `lock` |
+| Configuración y secretos | `/etc/aulasegura` (incluye `secretos.conf`, `sello.key` de los certificados y, si se usa, la clave de Entra ID) y `/opt/aulasegura/moodle/config.php` | Contiene secretos: la copia debe ir cifrada y con acceso restringido |
+
+El código (`/opt/aulasegura`) se puede volver a instalar con el instalador y no hace falta copiarlo. Prueba la restauración en preproducción.
 
 ## Actualizaciones
 
 - **Sistema operativo**: actualizaciones de seguridad automáticas (`unattended-upgrades`).
-- **Moodle y plugins**: las versiones están fijadas por commit en `sistema/comun.sh` (`AS_COMMIT_MOODLE`, `AS_COMMIT_O365`) y se comprueban al descargar: si el código recibido no es exactamente ese commit, no se instala. Para pasar a una versión nueva de Moodle 5.3 LTS (correcciones de seguridad hasta octubre de 2029) se actualizan esos valores en el repositorio, se prueba en preproducción y se aplica con `sudo aulasegura actualizar --repo ...`. Los paquetes de idioma se comprueban con las sumas que publica Moodle.
-- **Aula Segura**: `sudo aulasegura actualizar --repo /ruta/al/repositorio/nuevo`. Las claves nuevas de `aulasegura.conf` (apariencia e idiomas) toman su valor por defecto mientras no se fijen con `aulasegura apariencia`, `aulasegura idioma` o desde la web.
-- Tras actualizar: `sudo aulasegura comprobar` y `sudo aulasegura prueba`.
+- **Moodle y plugins de Microsoft**: cada versión de Aula Segura trae fijadas por commit las versiones con las que se ha probado (`AS_REF_MOODLE`/`AS_COMMIT_MOODLE` y `AS_REF_O365`/`AS_COMMIT_O365` en `sistema/comun.sh`). El administrador puede fijar otras sin esperar a una versión nueva de Aula Segura con `aulasegura versiones` (ver abajo). Se descargan siempre de los repositorios oficiales (`github.com/moodle/moodle` y `github.com/microsoft/o365-moodle`, no configurables) y, si el código recibido no es exactamente el commit fijado o `git fsck` encuentra objetos dañados, no se instala. Los paquetes de idioma se comprueban con las sumas que publica Moodle.
+- **Aula Segura**: `sudo aulasegura actualizar --repo /ruta/al/repositorio/nuevo`. Las claves nuevas de `aulasegura.conf` toman su valor por defecto (`COPIAS=si`, por ejemplo) y se guardan en el fichero.
+- Tras actualizar: `sudo aulasegura configurar` (aplica el endurecimiento de SSH y las reglas de `SSH_ORIGEN`, que `actualizar` no toca). `actualizar` ya comprueba la prueba de aceptación y HTTPS, y muestra `aulasegura comprobar` al final (informativo).
+
+### Versiones de Moodle y de los plugins de Microsoft
+
+```bash
+sudo aulasegura versiones                       # instalada, fijada y la de Aula Segura
+sudo aulasegura versiones disponibles           # publicadas más nuevas que la instalada
+sudo aulasegura versiones fijar moodle v5.3.3   # resuelve la etiqueta a su commit y pide confirmación
+sudo aulasegura versiones fijar o365 v20261214_m503
+sudo aulasegura actualizar --simular            # qué cambiaría
+sudo aulasegura actualizar                      # aplicarlo
+sudo aulasegura versiones restablecer           # volver a las de Aula Segura
+```
+
+- `fijar` consulta la etiqueta en el repositorio oficial con `git ls-remote` (las anotadas se desreferencian), muestra etiqueta y commit y, tras confirmar (o `--si`), escribe `MOODLE_REF`/`MOODLE_COMMIT` u `O365_REF`/`O365_COMMIT` en `/etc/aulasegura/versiones.conf` (root, 0600). Etiquetas admitidas: Moodle `vX.Y.Z` o `MOODLE_XYZ_STABLE`; Microsoft `vAAAAMMDD_mXYZ` (`m503` = Moodle 5.3) o `MOODLE_XYZ_STABLE`. Una rama `MOODLE_XYZ_STABLE` se fija en el commit que tenga en ese momento.
+- Variable vacía o fichero ausente: se usa la versión de Aula Segura. Una referencia sin commit se ignora con un aviso. Un valor con formato no válido, o un fichero que no sea de root o que otros puedan modificar, detiene `actualizar`.
+- **Cambiar de rama mayor** (por ejemplo, de 5.3 a 5.4) exige `--otra-rama`: los plugins de Aula Segura sólo se han probado con la rama de la versión instalada de Aula Segura. Pruébalo antes en preproducción y fija Moodle y Microsoft de la misma rama (`versiones` y `actualizar --simular` avisan si no coinciden). Moodle no admite volver a una versión anterior: `fijar` lo rechaza.
+- `versiones disponibles` marca las de una rama mayor posterior como «requiere --otra-rama» (sólo la última de cada rama).
+
+### Cómo funciona `actualizar`
+
+1. **Comprobaciones previas** (no cambian nada): espacio libre para la instantánea, HTTPS local y prueba de aceptación. Si la prueba de aceptación ya falla antes (por ejemplo, una instalación con `--sin-cursos`), `actualizar` se detiene; `--sin-prueba` la omite antes y después.
+2. **Copia**: con `COPIAS=si`, copia completa, cifrada y firmada (`aulasegura copia`). Con `COPIAS=no`, confirmación de que hay copia externa reciente.
+3. **Instantánea de vuelta atrás** en `/var/lib/aulasegura/vuelta-atras/AAAAMMDD-HHMMSS` (root, 0700): copia del código de Moodle completo (incluidos `config.php`, `vendor` y los plugins), del clon de los plugins de Microsoft y, con `--repo`, de `/opt/aulasegura/repo`; después, con el sitio ya en mantenimiento y las tareas programadas paradas, `pg_dump -Fc` de la base de datos y `estado.conf` con las versiones (incluida la de Moodle registrada en la base de datos). `moodledata` no se copia: la actualización no lo cambia. Se conservan las **dos últimas** instantáneas.
+4. **Actualización**: Aula Segura (con `--repo`; la anterior queda en `/opt/aulasegura/repo.anterior`), descarga verificada de Moodle y Microsoft, plugins, composer, plantillas del sistema, `upgrade.php` y configuración.
+5. **Comprobación**: `upgrade.php` sin errores, prueba de aceptación con «Fallos: 0» y `https://FQDN/login/index.php` con HTTP 200 desde el propio servidor (contra 127.0.0.1, con el almacén de certificados del sistema o, si el certificado no está en él, verificándolo contra el instalado). Al final muestra `aulasegura comprobar` como información; no lo usa como condición porque algunos controles dependen del entorno.
+6. Si todo va bien, sale del mantenimiento y reanuda las tareas.
+
+`sudo aulasegura actualizar --simular` muestra el plan (Aula Segura, Moodle y Microsoft: actual → destino; copia; instantánea y espacio; pasos) sin tocar nada ni activar el mantenimiento.
+
+### Vuelta atrás
+
+Si falla cualquier paso desde la instantánea (descarga, composer, `upgrade.php`, prueba de aceptación o HTTPS), `actualizar` vuelve atrás sola:
+
+1. Bloquea la web (`climaintenance.html` en `moodledata`), activa el mantenimiento y para las tareas.
+2. Restaura el código: copia la instantánea junto al destino y la intercambia, de modo que si la copia falla no se toca lo que hay; con `--repo`, también `/opt/aulasegura/repo` y las órdenes instaladas (`/usr/local/sbin/aulasegura`, `/opt/aulasegura/lib/comun.sh`).
+3. Restaura la base de datos en una base nueva con `pg_restore` (propietario y permisos del volcado), la cambia de nombre por la actual y conserva la fallida como `aulasegura_fallida_FECHA` hasta comprobar la vuelta atrás. Así no quedan tablas creadas por la versión nueva.
+4. Purga las cachés, reaplica plantillas y configuración, repite la prueba de aceptación y HTTPS y, sólo si todo va bien, sale del mantenimiento y borra la base fallida.
+
+Si la vuelta atrás también falla, el sitio **queda en mantenimiento** con las tareas paradas, y la orden indica la instantánea, el registro y los pasos: reintentar con `sudo bash /var/lib/aulasegura/vuelta-atras/FECHA/orden/aulasegura actualizar --deshacer` (copia de la orden que se estaba usando), restaurar la copia previa con `aulasegura restaurar` y, cuando funcione, `rm -f /var/lib/aulasegura/moodledata/climaintenance.html`, `aulasegura mantenimiento off` y arrancar `aulasegura-cron.timer`.
+
+`sudo aulasegura actualizar --deshacer` aplica a mano la última instantánea (por ejemplo, si se detecta un problema días después). Muestra su fecha y versiones y pide confirmación: **se pierde lo hecho en la plataforma desde esa fecha** (la base de datos vuelve a la de la instantánea). Con `COPIAS=si` hace antes una copia del estado actual.
+
+Cada paso queda en `operaciones.log` (y en la auditoría por syslog) y la salida detallada, en `ordenes.log`.
 
 ## Actualizar desde la 1.0.0
 
@@ -117,6 +191,22 @@ Para enviarlo todo a un SIEM: pon `SYSLOG_REMOTO="siem.empresa.local:514"` en `/
 - nginx limita el tamaño de las peticiones a 8 MB salvo en los puntos de subida de ficheros de Moodle (`repository_ajax.php` y `course/dndupload.php`), que admiten `SUBIDA_MB`. Los límites de peticiones se aplican sólo a los envíos (POST) de inicio de sesión y de verificación. Envía una cabecera CSP (`frame-ancestors 'self'; object-src 'none'; base-uri 'self'`) y deniega los `.php` internos (`classes`, `lang`, `db`, `tests`, `amd`, `lib/phpunit`).
 - PHP-FPM funciona con `open_basedir` (código, `moodledata`, `/etc/aulasegura` y temporales), sin funciones de ejecución de procesos y con `allow_url_fopen` desactivado. Lo que necesita ejecutar programas (por ejemplo Ghostscript) sólo funciona en las tareas programadas, que van por línea de órdenes.
 
+- La compresión gzip está desactivada en las respuestas de la aplicación (evita ataques de tipo BREACH contra páginas con datos de la sesión) y sólo se usa en recursos sin datos de usuario: CSS, JavaScript, SVG y fuentes estáticos, y los PHP de Moodle que los sirven (`theme/styles.php`, `theme/yui_combo.php`, `theme/font.php`, `theme/image.php`, `lib/javascript.php` y `lib/requirejs.php`, incluida su caché en `localcache`).
+
+## Sesiones
+
+- La sesión se cierra tras `SESION_MINUTOS` de inactividad: 30 min, 1 h (por defecto), 2 h, 3 h o 4 h. El administrador lo cambia en *Administración del sitio > Plugins > Aula Segura > Ajustes* o en `aulasegura.conf` (después, `sudo aulasegura configurar`).
+- Cada usuario puede tener `SESIONES_SIMULTANEAS` sesiones abiertas a la vez (1, 2 o 3; por defecto 2). Se ajusta en el mismo sitio.
+- Cada persona ve en **Mis dispositivos** sus accesos de los últimos 90 días y sus sesiones abiertas, y puede cerrar las que no reconozca.
+- En el primer acceso se muestra el aviso de privacidad, que hay que aceptar para continuar. Incluye el contacto del DPO (`DPO_EMAIL`, o el correo de soporte si está vacío) y la política propia si se aportó (`POLITICA_PRIVACIDAD`).
+
+## SSH
+
+- `/etc/ssh/sshd_config.d/00-aulasegura.conf` lo genera `aulasegura configurar`; no lo edites a mano. Qué contiene y cómo decide si se admiten contraseñas o el acceso de root: [instalacion.md](instalacion.md#ssh).
+- Para desactivar las contraseñas cuando ya tengas clave: `ssh-copy-id usuario@servidor`, comprueba que entras con la clave en otra sesión y ejecuta `sudo aulasegura configurar`.
+- Para limitar SSH a la red de administración: `SSH_ORIGEN="10.0.0.0/24"` en `aulasegura.conf` y `sudo aulasegura configurar`. Mantén abierta la sesión actual hasta comprobar que puedes entrar desde una nueva.
+- Si una configuración no supera `sshd -t`, no se aplica y se conserva la anterior.
+
 ## Certificado HTTPS
 
 `aulasegura estado` muestra su caducidad. Para renovarlo: `sudo aulasegura certificado`, con el PEM o PFX nuevo. Si nginx rechazara el nuevo, el anterior queda en `/etc/aulasegura/tls/*.pem.<fecha>`.
@@ -130,3 +220,7 @@ Para enviarlo todo a un SIEM: pon `SYSLOG_REMOTO="siem.empresa.local:514"` en `/
 | No se matriculan en los cursos | Audiencia | Revisa la audiencia del curso y que el departamento de Entra ID coincida (no distingue mayúsculas) |
 | Subida de vídeo falla | Tamaño | Sube `SUBIDA_MB` en la configuración y `aulasegura configurar`, o publícalo en Stream y enlázalo |
 | La cuenta local no puede entrar | Redirección a Microsoft | Usa `/login/index.php?noredirect=1` |
+| `restaurar` dice que la firma no es válida | Copia de otro servidor o manipulada | Con la pública del servidor de origen: `--clave-publica RUTA`. Si la copia es anterior a la firma: `--sin-firma` |
+| `actualizar` se detiene en las comprobaciones previas | Prueba de aceptación que ya fallaba, sitio que no responde o falta de espacio | Corrige la causa (no se ha cambiado nada) o usa `--sin-prueba` si la instalación no tiene los cursos incluidos |
+| El sitio sigue en mantenimiento tras una actualización fallida | Falló también la vuelta atrás | Sigue las instrucciones que mostró la orden ([Vuelta atrás](#vuelta-atrás)) |
+| No puedo entrar por SSH desde una IP nueva | `SSH_ORIGEN` | Desde la consola del servidor, añade la red a `SSH_ORIGEN` y `sudo aulasegura configurar` |

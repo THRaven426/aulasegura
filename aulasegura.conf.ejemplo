@@ -46,6 +46,13 @@ ADMIN_USUARIO="seguridad"
 ADMIN_EMAIL="seguridad@ejemplo.local"
 EMAIL_SOPORTE="soporte@ejemplo.local"
 
+# Privacidad. Correo del delegado de protección de datos que figura en el aviso de privacidad
+# (vacío: se muestra EMAIL_SOPORTE).
+DPO_EMAIL="dpo@ejemplo.local"
+# Opcional: política de privacidad propia, fichero .html o .md de hasta 200 KB. Se copia a
+# /etc/aulasegura/politica-privacidad.<ext>. Vacío: el texto incluido.
+POLITICA_PRIVACIDAD=""
+
 SMTP_HOST="smtp.ejemplo.local"
 SMTP_PUERTO="587"
 SMTP_SEGURIDAD="tls"
@@ -70,16 +77,37 @@ AS_TLS_CADENA="/root/tls/cadena.crt"
 AS_TLS_PFX=""
 AS_TLS_PFX_CLAVE=""
 
-SESION_HORAS="8"
+# Minutos de inactividad hasta cerrar la sesión: 30, 60, 120, 180 o 240 (por defecto 60). El
+# administrador puede cambiarlo en la web (Administración del sitio > Plugins > Aula Segura > Ajustes).
+# Los ficheros antiguos con SESION_HORAS siguen valiendo: se traduce a minutos con un máximo de 4 h.
+SESION_MINUTOS="60"
+# Sesiones abiertas a la vez por usuario: 1, 2 o 3 (por defecto 2).
+SESIONES_SIMULTANEAS="2"
+
+# SSH. Endurecimiento de sshd (si/no; por defecto si). Sólo desactiva las contraseñas si hay una cuenta
+# de administración con clave SSH (ver docs/instalacion.md#ssh).
+SSH_ENDURECER="si"
+# IP o redes CIDR (IPv4/IPv6) separadas por comas desde las que se admite SSH en ufw, p. ej.
+# "10.0.0.0/24,2001:db8::/48". Incluye la red desde la que administras. Vacío: cualquier origen
+# (no recomendado; el instalador y «aulasegura comprobar» lo avisan).
+SSH_ORIGEN=""
+
 REGISTROS_DIAS="730"
 SYSLOG_REMOTO=""
 SYSLOG_CA=""
+# Copias de Aula Segura: si (por defecto) o no. «no» es para quien ya tiene su propia herramienta de
+# copias; debe incluir la base de datos PostgreSQL «aulasegura», /var/lib/aulasegura/moodledata y
+# /etc/aulasegura. Con «no» no se programa la copia diaria y se ignoran COPIAS_DIR, COPIAS_DIAS,
+# COPIAS_REMOTO y COPIAS_GPG («aulasegura copia» sigue funcionando a mano si hay clave GPG).
+COPIAS="si"
 COPIAS_DIR="/var/backups/aulasegura"
 COPIAS_DIAS="30"
 # Opcional: copia diaria también fuera del servidor por SSH (rsync) en usuario@servidor:/ruta.
 # Antes: clave SSH de root autorizada en el destino y su huella en /root/.ssh/known_hosts.
 COPIAS_REMOTO=""
-# Obligatorio: clave pública GPG (fichero .asc o huella). La clave privada se guarda fuera del servidor.
+# Obligatorio con COPIAS="si": clave pública GPG (fichero .asc o huella). La clave privada se guarda fuera del servidor.
+# Además, cada copia se firma con una clave Ed25519 propia del servidor (se genera sola); guarda
+# /etc/aulasegura/copias-firma.pub fuera del servidor para verificar las copias al restaurar.
 COPIAS_GPG="/root/copias-publica.asc"
 SUBIDA_MB="1024"
 ANTIVIRUS="si"

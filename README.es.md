@@ -58,8 +58,10 @@ Está construida sobre **Moodle 5.3 LTS** (soporte de seguridad hasta octubre de
 
 **Para operación y seguridad**
 - Instalador visual para Ubuntu Server 24.04 LTS. Comprueba todas las dependencias antes de cambiar nada, muestra una barra de progreso de 16 pasos, resume lo que va a instalar y pide confirmación.
-- **Cuenta local de seguridad** con contraseña aleatoria de 32 caracteres y **TOTP obligatorio**, certificado HTTPS de la organización (PEM o PFX, validado), bastionado, auditoría, copias cifradas y cortafuegos.
-- Comando `aulasegura` para estado, comprobación de controles de seguridad (incluido el informe de seguridad de Moodle), copias y restauración, actualización con copia previa, gestores, apariencia, idiomas, renovación del certificado HTTPS y pruebas de aceptación.
+- **Cuenta local de seguridad** con contraseña aleatoria de 32 caracteres y **TOTP obligatorio**, certificado HTTPS de la organización (PEM o PFX, validado), bastionado, auditoría, copias cifradas y firmadas, y cortafuegos.
+- Sesión cerrada tras 1 h de inactividad por defecto (de 30 min a 4 h, configurable por el administrador), límite de sesiones simultáneas, página **Mis dispositivos** con los accesos de los últimos 90 días y cierre de sesiones, y aviso de privacidad obligatorio con el contacto del DPO.
+- SSH endurecido sin dejar a nadie fuera (las contraseñas sólo se desactivan si una cuenta de administración tiene clave) y, si se indica, limitado a la red de administración (`SSH_ORIGEN`).
+- Comando `aulasegura` para estado, comprobación de controles de seguridad (incluido el informe de seguridad de Moodle), copias (propias u opcionales con una herramienta externa) y restauración, actualización con instantánea, comprobación y vuelta atrás automática, versiones de Moodle fijadas por el administrador, gestores, apariencia, idiomas, renovación del certificado HTTPS y pruebas de aceptación.
 - Cada medida de seguridad, cómo se comprueba y qué evidencia deja: [docs/seguridad.md](docs/seguridad.md).
 
 ## Capturas
@@ -129,7 +131,7 @@ sudo ./instalar.sh
 El instalador trabaja en 16 pasos:
 
 1. **Comprobación previa**: sistema, memoria, disco, paquetes y versiones, puertos, DNS y acceso a la red. Lo que impide instalar aparece en rojo y no se cambia nada.
-2. **Preguntas**: organización, apariencia (color, modo, logotipo e imágenes, textos de acceso), idiomas, cuenta local de seguridad, SMTP, Entra ID, operación y certificado HTTPS. Lo que se deje en blanco se puede configurar después.
+2. **Preguntas**: organización, apariencia (color, modo, logotipo e imágenes, textos de acceso), idiomas, cuenta local de seguridad, privacidad (contacto del DPO y política propia), sesiones, acceso SSH, SMTP, Entra ID, operación y certificado HTTPS. Lo que se deje en blanco se puede configurar después.
 3. **Resumen y confirmación**: qué va a instalar y qué servicios y ficheros va a tocar; pregunta antes de seguir.
 4. a 15. Paquetes, configuración, HTTPS, base de datos, Moodle y plugins, idiomas, servidor web, tareas programadas, copias, auditoría, cortafuegos y cursos incluidos. Una barra de progreso y un indicador muestran qué se está haciendo; el registro completo queda en `/var/log/aulasegura/instalacion.log`.
 16. **Verificación final**: extensiones de PHP, servicios, `nginx -t`, una petición HTTPS al sitio y la comprobación de controles de seguridad.
@@ -213,8 +215,12 @@ Ambos son obligatorios para todo el personal, repetibles al caducar y requieren 
 ```bash
 sudo aulasegura estado          # resumen de la plataforma y los servicios
 sudo aulasegura comprobar       # comprobación de controles de seguridad
-sudo aulasegura copia           # copia cifrada con GPG
-sudo aulasegura actualizar      # actualiza Moodle, plugins y Aula Segura (con copia previa)
+sudo aulasegura copia           # copia cifrada con GPG y firmada
+sudo aulasegura actualizar --simular  # qué cambiaría al actualizar, sin tocar nada
+sudo aulasegura actualizar      # actualiza Moodle y plugins (instantánea, comprobación y vuelta atrás automática)
+sudo aulasegura actualizar --deshacer  # vuelve a la última instantánea
+sudo aulasegura versiones disponibles  # versiones nuevas de Moodle y de los plugins de Microsoft
+sudo aulasegura versiones fijar moodle v5.3.3  # fija la versión que instalará «actualizar»
 sudo aulasegura apariencia      # colores, modo, logotipo, imágenes y textos
 sudo aulasegura idioma en ca    # instala o actualiza paquetes de idioma
 sudo aulasegura prueba          # prueba de aceptación automatizada
@@ -240,6 +246,7 @@ Entra ID hace falta en producción, pero no para evaluar la plataforma. En una m
 | [docs/seguridad.md](docs/seguridad.md) | Medidas de seguridad, comprobación automática, evidencias y desarrollo seguro |
 | [docs/arquitectura.md](docs/arquitectura.md) | Componentes, datos que se tratan, flujos |
 | [CHANGELOG.md](CHANGELOG.md) | Cambios de cada versión y cómo actualizar |
+| [SECURITY.md](SECURITY.md) | Cómo informar de una vulnerabilidad en privado |
 
 ## Estructura del repositorio
 

@@ -74,6 +74,24 @@ if ($hassiteconfig) {
         30,
         PARAM_INT
     ));
+    $ajuste = new admin_setting_configselect(
+        'local_aulasegura/sesion_minutos',
+        get_string('sesion_minutos', 'local_aulasegura'),
+        get_string('sesion_minutos_desc', 'local_aulasegura'),
+        \local_aulasegura\sesion::DEFECTO,
+        \local_aulasegura\sesion::opciones()
+    );
+    $ajuste->set_updatedcallback('\\local_aulasegura\\sesion::aplicar');
+    $settings->add($ajuste);
+    $ajuste = new admin_setting_configselect(
+        'local_aulasegura/sesiones_simultaneas',
+        get_string('sesiones_simultaneas', 'local_aulasegura'),
+        get_string('sesiones_simultaneas_desc', 'local_aulasegura'),
+        \local_aulasegura\sesion::SIMULTANEAS_DEFECTO,
+        \local_aulasegura\sesion::opciones_simultaneas()
+    );
+    $ajuste->set_updatedcallback('\\local_aulasegura\\sesion::aplicar');
+    $settings->add($ajuste);
     $settings->add(new admin_setting_configcheckbox(
         'local_aulasegura/verificacion_publica',
         get_string('verificacion_publica', 'local_aulasegura'),
