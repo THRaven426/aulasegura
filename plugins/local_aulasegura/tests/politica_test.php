@@ -50,7 +50,7 @@ final class politica_test extends \advanced_testcase {
         $this->assertSame(politica::CREADA, politica::asegurar($this->datos()));
         $actual = politica::actual();
         $this->assertSame(policy_version::TYPE_PRIVACY, (int) $actual->type);
-        $this->assertSame(policy_version::AUDIENCE_ALL, (int) $actual->audience);
+        $this->assertSame(policy_version::AUDIENCE_LOGGEDIN, (int) $actual->audience);
         $this->assertSame(policy_version::AGREEMENT_COMPULSORY, (int) $actual->optional);
         $this->assertSame(policy_version::AGREEMENTSTYLE_OWNPAGE, (int) $actual->agreementstyle);
         $this->assertStringContainsString('dpo@example.invalid', $actual->content);
@@ -106,5 +106,19 @@ final class politica_test extends \advanced_testcase {
         file_put_contents($raiz . '/en_local/tool_policy.php', "<?php\n\$string['iagree'] = 'Propio {\$a}';\n");
         $this->assertSame(0, politica::textos_aceptacion($raiz));
         $this->assertStringContainsString('Propio', file_get_contents($raiz . '/en_local/tool_policy.php'));
+    }
+
+    public function test_solo_identificados(): void {
+        global $DB;
+        $this->resetAfterTest();
+        $this->setAdminUser();
+        politica::asegurar($this->datos());
+        $actual = politica::actual();
+        $DB->set_field('tool_policy_versions', 'audience', policy_version::AUDIENCE_ALL, ['id' => $actual->id]);
+        $this->assertTrue(politica::solo_identificados());
+        $this->assertSame(policy_version::AUDIENCE_LOGGEDIN, (int) politica::actual()->audience);
+        $this->assertFalse(politica::solo_identificados());
+        set_config('sitepolicyhandler', 'tool_policy');
+        $this->assertTrue(politica::activa());
     }
 }
