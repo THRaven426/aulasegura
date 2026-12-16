@@ -30,7 +30,7 @@ Estado
   registros [n]               últimas n líneas de la auditoría (por defecto 50)
 
 Configuración
-  configurar                  vuelve a aplicar /etc/aulasegura/aulasegura.conf
+  configurar                  vuelve a aplicar /etc/aulasegura/aulasegura.conf (incluidos SSH y ufw)
   entra                       configura o cambia los datos de Microsoft Entra ID (secreto o certificado)
   entra-certificado [--dias N] [--importar CERT CLAVE]
                               prepara un certificado nuevo para Entra ID (se activa con «entra»)
@@ -51,9 +51,11 @@ Cursos
   exportar-plantilla DIR      copia la plantilla de curso a DIR
 
 Mantenimiento
-  copia                       copia cifrada con GPG (base de datos, ficheros y configuración)
+  copia                       copia cifrada con GPG y firmada (base de datos, ficheros y configuración)
   copia-clave FICHERO|HUELLA  fija la clave pública GPG con la que se cifran las copias
-  restaurar DIR [--si]        restaura una copia (hace antes una copia del estado actual)
+  restaurar DIR [--si] [--clave-publica RUTA] [--sin-firma]
+                              restaura una copia (hace antes una copia del estado actual);
+                              verifica su firma con la clave pública de este servidor o la indicada
   actualizar [--repo DIR]     actualiza Moodle, plugins y Aula Segura (con copia previa)
   mantenimiento on|off        modo mantenimiento
   cron                        ejecuta las tareas programadas ahora
@@ -82,15 +84,32 @@ orden_estado() {
 }
 
 orden_configurar() {
+    conf_migrar
     conf_cargar
     fqdn_local_asegurar "$FQDN"
     plantillas_aplicar
+    copias_firma_asegurar || aviso "No se pudo generar la clave de firma de las copias."
+    ssh_aplicar
+    cortafuegos_ssh
     servicio reload nginx || true
     servicio reload "php$AS_PHPV-fpm" || servicio restart "php$AS_PHPV-fpm" || true
     servicio restart rsyslog || true
     [[ "${ANTIVIRUS,,}" =~ ^(si|sí|yes)$ ]] && { servicio restart clamav-daemon || true; }
     aplicar_configuracion
     registrar "configurar"
+}
+
+cortafuegos_ssh() {
+    local puerto
+    [[ "${CORTAFUEGOS:-si}" != "no" ]] || return 0
+    con_systemd && command -v ufw >/dev/null 2>&1 && ufw_activo || return 0
+    puerto="$(ssh_puerto)"
+    ufw_ssh_aplicar "$puerto" || { aviso "No se pudieron actualizar las reglas de ufw para SSH."; return 0; }
+    if [[ -n "${SSH_ORIGEN:-}" ]]; then
+        ok "ufw: SSH ($puerto) sólo desde $SSH_ORIGEN"
+    else
+        aviso "ufw: SSH ($puerto) abierto a cualquier origen (SSH_ORIGEN vacío)."
+    fi
 }
 
 moodle_cfg() {
@@ -347,6 +366,7 @@ orden_copia() {
     [[ -n "$gpg" ]] || error "Las copias deben cifrarse y no hay clave GPG: sudo aulasegura copia-clave RUTA.asc"
     printf 'prueba' | gpg --batch --trust-model always -r "$gpg" -e >/dev/null 2>&1 \
         || error "La clave GPG $gpg no permite cifrar: sudo aulasegura copia-clave RUTA.asc"
+    copias_firma_asegurar || error "No se pudo preparar la clave de firma de las copias ($AS_COPIAS_FIRMA_CLAVE)."
     marca="$(date +%Y%m%d-%H%M%S)"
     destino="$dir/$marca"
     install -d -m 0700 "$destino"
@@ -358,7 +378,8 @@ orden_copia() {
             --exclude='moodledata/lock' --exclude='moodledata/microsoft_certs' -czf - "$(basename "$AS_DATOS")" | "${cifrar[@]}" "$destino/moodledata.tar.gz.gpg" \
         && tar -C / -czf - etc/aulasegura "${AS_MOODLE#/}/config.php" | "${cifrar[@]}" "$destino/configuracion.tar.gz.gpg"
     } || { rm -rf "$destino"; error "Copia: falló la copia o el cifrado con la clave $gpg; se descarta."; }
-    (cd "$destino" && sha256sum ./* > SHA256SUMS)
+    (cd "$destino" && sha256sum ./* > SHA256SUMS) && copias_firmar "$destino" \
+        || { rm -rf "$destino"; error "Copia: no se pudo calcular o firmar SHA256SUMS; se descarta."; }
     chmod 0600 "$destino"/*
     find "$dir" -maxdepth 1 -mindepth 1 -type d -name '20*' -mtime +"$dias" -exec rm -rf {} + 2>/dev/null || true
     registro_preparar "$AS_LOG/copias.log"
@@ -374,6 +395,7 @@ copia_remota() {
     remoto="$(conf_valor COPIAS_REMOTO)"
     [[ -n "$remoto" ]] || return 0
     [[ "$remoto" =~ ^([A-Za-z0-9._-]+@)?[A-Za-z0-9.-]+:/[A-Za-z0-9._/-]*$ ]] || error "COPIAS_REMOTO no válido: $remoto (usuario@servidor:/ruta)."
+    [[ -f "$destino/SHA256SUMS.sig" ]] || error "La copia $destino no está firmada: no se envía."
     command -v rsync >/dev/null || error "Falta rsync para enviar la copia a $remoto (apt-get install rsync)."
     if rsync -a --partial-dir=.parcial --timeout=300 \
             -e "ssh -o BatchMode=yes -o StrictHostKeyChecking=yes -o ConnectTimeout=30" \
@@ -420,7 +442,41 @@ comprobar_si() {
 }
 
 copia_reciente() {
-    [[ -n "$(find "$1" -maxdepth 2 -mindepth 2 -name SHA256SUMS -mtime -2 2>/dev/null | head -n1)" ]]
+    local s
+    while IFS= read -r s; do
+        copias_firma_verificar "${s%/SHA256SUMS}" "$AS_COPIAS_FIRMA_PUB" && return 0
+    done < <(find "$1" -maxdepth 2 -mindepth 2 -name SHA256SUMS -mtime -2 2>/dev/null)
+    return 1
+}
+
+ssh_efectiva_ok() {
+    sshd -T 2>/dev/null | ssh_efectiva_revisar
+}
+
+comprobar_ssh() {
+    local endurecer origen puerto problemas
+    command -v sshd >/dev/null 2>&1 || return 0
+    endurecer="$(conf_valor SSH_ENDURECER)"; origen="$(conf_valor SSH_ORIGEN)"
+    if [[ "${endurecer:-si}" == "no" ]]; then
+        comprobar_linea op.acc.6 "SSH sin endurecer (SSH_ENDURECER=no)" aviso
+    elif ! con_systemd; then
+        comprobar_linea op.acc.6 "Endurecimiento de SSH (sin systemd: no se aplica)" aviso
+    else
+        comprobar_si op.acc.6 "Configuración SSH de Aula Segura ($AS_SSHD_DROPIN)" test -f "$AS_SSHD_DROPIN"
+        problemas="$(sshd -T 2>/dev/null | ssh_efectiva_revisar | paste -sd';' -)"
+        comprobar_si op.acc.6 "sshd aplica la configuración endurecida${problemas:+ ($problemas)}" ssh_efectiva_ok
+        if sshd -T 2>/dev/null | grep -qx 'passwordauthentication yes'; then
+            comprobar_linea op.acc.6 "SSH admite contraseñas: añade claves a las cuentas de administración y «aulasegura configurar»" aviso
+        fi
+    fi
+    if [[ -z "$origen" ]]; then
+        comprobar_linea mp.com.1 "SSH abierto a cualquier origen: fija SSH_ORIGEN con la red de administración" aviso
+    elif [[ "$(conf_valor CORTAFUEGOS)" == "no" ]]; then
+        comprobar_linea mp.com.1 "SSH_ORIGEN=$origen sin aplicar: instalado con --sin-cortafuegos" aviso
+    else
+        puerto="$(ssh_puerto)"
+        comprobar_si mp.com.1 "SSH sólo desde $origen en ufw" ufw_ssh_limitado "$puerto"
+    fi
 }
 
 remoto_reciente() {
@@ -473,7 +529,9 @@ orden_comprobar() {
         comprobar_linea mp.info.6 "La clave privada de las copias no debe estar en el servidor" 1
     fi
     dir="$(conf_valor COPIAS_DIR)"; dir="${dir:-/var/backups/aulasegura}"
-    comprobar_si mp.info.6 "Copia completa en las últimas 48 horas ($dir)" copia_reciente "$dir"
+    comprobar_si mp.info.6 "Copia completa y firmada en las últimas 48 horas ($dir)" copia_reciente "$dir"
+    permisos="$(stat -c '%U:%G %a' "$AS_COPIAS_FIRMA_CLAVE" 2>/dev/null || echo ausente)"
+    comprobar_si mp.info.6 "Clave de firma de las copias protegida ($permisos)" test "$permisos" == "root:root 600"
     remoto="$(conf_valor COPIAS_REMOTO)"
     if [[ -n "$remoto" ]]; then
         comprobar_si mp.info.6 "Copia enviada fuera del servidor en las últimas 48 horas ($remoto)" remoto_reciente
@@ -498,6 +556,7 @@ orden_comprobar() {
         comprobar_linea op.acc.5 "Credenciales iniciales en $AS_CREDENCIALES: guárdalas y ejecuta «aulasegura credenciales-borrar»" 1
     fi
     comprobar_si mp.com.1 "Cortafuegos activo$sin" ufw_activo
+    comprobar_ssh
     comprobar_si op.exp.8 "auditd activo con las reglas de Aula Segura, inmutables (-e 2)$sin" auditd_reglas
     comprobar_si op.acc.5 "fail2ban activo con las jaulas de Aula Segura$sin" fail2ban_activo
     comprobar_si op.exp.3 "Tareas programadas y copias diarias activas$sin" temporizadores_activos
@@ -516,20 +575,20 @@ orden_comprobar() {
 }
 
 orden_restaurar() {
-    local origen="${1:?Indica el directorio de la copia}"
-    local copia="$origen" f nombre claro
-    [[ -f "$origen/SHA256SUMS" ]] || error "No parece una copia de Aula Segura."
-    for nombre in basedatos.dump.gpg moodledata.tar.gz.gpg; do
-        [[ -f "$origen/$nombre" ]] || error "La copia no contiene $nombre: sólo se restauran copias cifradas con GPG."
+    local origen="" si=0 sin_firma=0 pub="$AS_COPIAS_FIRMA_PUB" copia f claro
+    while (( $# )); do
+        case "$1" in
+            --si) si=1 ;;
+            --sin-firma) sin_firma=1 ;;
+            --clave-publica) pub="${2:?Indica la ruta de la clave pública (copias-firma.pub)}"; shift ;;
+            -*) error "Uso: aulasegura restaurar DIR [--si] [--clave-publica RUTA] [--sin-firma]" ;;
+            *) [[ -z "$origen" ]] || error "Indica un solo directorio de copia."; origen="$1" ;;
+        esac
+        shift
     done
-    for f in "$origen"/*; do
-        nombre="$(basename "$f")"
-        [[ "$nombre" == SHA256SUMS ]] && continue
-        [[ "$nombre" =~ ^(basedatos\.dump|moodledata\.tar\.gz|configuracion\.tar\.gz)\.gpg$ && -f "$f" && ! -L "$f" ]] \
-            || error "La copia contiene un fichero inesperado: $nombre. No se restaura."
-        grep -qE "^[0-9a-f]{64}  (\./)?$nombre\$" "$origen/SHA256SUMS" || error "$nombre no figura en SHA256SUMS. No se restaura."
-    done
-    (cd "$origen" && sha256sum -c --quiet --strict SHA256SUMS) || error "La copia no supera la verificación de integridad."
+    [[ -n "$origen" ]] || error "Indica el directorio de la copia."
+    copia="$origen"
+    copia_verificar "$origen" "$pub" "$sin_firma"
     claro="$(umask 077; mktemp -d -p /var/tmp aulasegura-restaurar.XXXXXX)"
     chmod 0700 "$claro"
     # shellcheck disable=SC2064
@@ -547,7 +606,7 @@ orden_restaurar() {
         tar -tvzf "$origen/configuracion.tar.gz" | awk '$1 !~ /^[-d]/ {m=1} END {exit m}' \
             || error "La copia de configuración contiene enlaces o ficheros especiales; no se restaura."
     fi
-    if [[ "${2:-}" != "--si" ]]; then
+    if (( ! si )); then
         preguntar_si "Se sustituirán la base de datos y los ficheros actuales. ¿Continuar?" n || exit 1
     fi
     COPIA_REMOTA_AVISO=1
@@ -585,7 +644,7 @@ orden_restaurar() {
     moodle_cli admin/cli/purge_caches.php
     moodle_cli admin/cli/maintenance.php --disable >/dev/null
     con_systemd && systemctl start aulasegura-cron.timer || true
-    registrar "restaurar $copia"
+    registrar "restaurar $copia$( (( sin_firma )) && printf ' sin-firma')"
     ok "Restaurado desde $copia. Los ficheros anteriores quedan en $AS_DATOS.anterior"
     if gpg --batch --list-secret-keys >/dev/null 2>&1 && [[ -n "$(gpg --batch --list-secret-keys --with-colons 2>/dev/null)" ]]; then
         aviso "Hay claves privadas GPG en este servidor: si importaste la de las copias para restaurar, bórrala (gpg --delete-secret-keys HUELLA)."
@@ -671,6 +730,7 @@ orden_actualizar() {
     ui_ejecutar --opcional "Auditoría de dependencias (composer audit)" composer_auditar \
         || aviso "composer audit: hay avisos de seguridad en las dependencias de Moodle o no se pudo consultar (detalles en $UI_REGISTRO)."
     permisos_codigo
+    conf_migrar
     conf_cargar
     plantillas_aplicar
     moodle_cli admin/cli/upgrade.php --non-interactive

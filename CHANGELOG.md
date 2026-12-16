@@ -1,5 +1,28 @@
 # Registro de cambios
 
+## Sin publicar — Sesiones, privacidad, SSH y copias firmadas
+
+### Sesiones y privacidad
+
+- `SESION_MINUTOS` sustituye a `SESION_HORAS`: sesión cerrada tras 30 min, **1 h (por defecto)**, 2 h, 3 h o 4 h de inactividad. El instalador lo pregunta con un menú y el administrador lo cambia en *Administración del sitio > Plugins > Aula Segura > Ajustes*. Los ficheros con `SESION_HORAS` siguen valiendo: se traduce con un máximo de 4 h y se avisa; `aulasegura configurar` y `actualizar` migran `aulasegura.conf`.
+- `SESIONES_SIMULTANEAS` (1, 2 o 3; por defecto 2): límite de sesiones abiertas a la vez por usuario.
+- Página **Mis dispositivos**: accesos de los últimos 90 días y cierre de sesiones por el propio usuario.
+- Aviso de privacidad obligatorio con el contacto del DPO (`DPO_EMAIL`; vacío: el correo de soporte) y política propia opcional (`POLITICA_PRIVACIDAD`, HTML o Markdown de hasta 200 KB, copiada a `/etc/aulasegura`).
+
+### Servidor
+
+- **SSH endurecido** con `/etc/ssh/sshd_config.d/00-aulasegura.conf` (`SSH_ENDURECER`, por defecto `si`): sin reenvíos, `MaxAuthTries 4`, cierre de conexiones inactivas, `LogLevel VERBOSE` y algoritmos sin CBC ni SHA-1. Contraseñas y acceso de root según las claves SSH presentes, para no dejar a nadie fuera; validado con `sshd -t` antes de recargar.
+- `SSH_ORIGEN`: ufw sólo admite SSH desde las IP o redes indicadas (IPv4/IPv6). Vacío: cualquier origen, con aviso en el instalador y en `aulasegura comprobar`. `aulasegura configurar` reaplica SSH y las reglas.
+- **Copias firmadas**: `SHA256SUMS.sig` con una clave Ed25519 del servidor. `restaurar` verifica la firma (`--clave-publica` para copias de otro servidor; `--sin-firma` explícito para copias sin firma) y `comprobar` sólo da por buena una copia reciente si su firma es válida.
+- **gzip** desactivado en las respuestas de la aplicación (BREACH); sólo se comprimen CSS, JavaScript, SVG y fuentes, estáticos o servidos por Moodle.
+- `aulasegura comprobar` añade: copia firmada, permisos de la clave de firma, fichero SSH, valores efectivos de `sshd -T` y SSH limitado por origen.
+
+### Repositorio
+
+- `SECURITY.md` (inglés y español) con el procedimiento para informar de vulnerabilidades en privado.
+- Dependabot semanal para las acciones de GitHub; acciones del flujo de calidad fijadas por hash de commit y sin credenciales persistentes.
+- Pruebas nuevas en `pruebas/sistema/probar.sh`: validación de las variables nuevas, traducción de `SESION_HORAS`, decisiones de SSH sobre una raíz simulada, `sshd -t` real con el fichero de endurecimiento, reglas de ufw simuladas, firma y verificación de copias y plantilla de nginx con gzip (`nginx -t`).
+
 ## Sin publicar — Interfaz, idiomas, cursos e instalador
 
 ### Interfaz
