@@ -1,5 +1,11 @@
 # Registro de cambios
 
+## Sin publicar — Correcciones
+
+- Las cuentas locales nuevas entraban en un bucle de redirecciones entre el aviso de privacidad y el registro obligatorio del TOTP, y no podían iniciar sesión. Ahora se acepta primero el aviso y después se registra el TOTP.
+- El aviso de privacidad se dirige sólo a usuarios identificados: ya no aparece a los visitantes la franja «debe aceptar nuestras políticas» en la pantalla de acceso ni en la verificación pública de certificados. Las instalaciones existentes se corrigen al actualizar, sin pedir de nuevo la aceptación.
+- Capturas del README rehechas sobre una instalación limpia: la ficha de usuario y la verificación de certificados mostraban un error.
+
 ## Sin publicar — Actualizaciones con vuelta atrás, versiones fijadas y copias opcionales
 
 ### Actualizaciones

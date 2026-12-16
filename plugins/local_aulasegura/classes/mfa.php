@@ -35,10 +35,13 @@ class mfa {
     /**
      * Redirige a registrar el TOTP a las cuentas locales que no lo tienen.
      *
+     * Antes se deja aceptar el aviso de privacidad: tool_policy y esta redirección se
+     * reenviarían la una a la otra sin fin.
+     *
      * @param \core\hook\output\before_http_headers $hook
      */
     public static function obligar_registro(\core\hook\output\before_http_headers $hook): void {
-        global $USER, $DB, $PAGE, $SESSION;
+        global $USER, $DB, $PAGE, $SESSION, $CFG;
         if (!isloggedin() || isguestuser() || \core\session\manager::is_loggedinas() || during_initial_install()) {
             return;
         }
@@ -52,6 +55,9 @@ class mfa {
         if (in_array($USER->auth, $buenas, true)) {
             return;
         }
+        if (!empty($CFG->sitepolicyhandler) && empty($USER->policyagreed)) {
+            return;
+        }
         if (!empty($SESSION->local_aulasegura_totp_ok)) {
             return;
         }
@@ -60,7 +66,7 @@ class mfa {
             return;
         }
         $ruta = $PAGE->has_set_url() ? $PAGE->url->get_path(false) : '';
-        foreach (['/admin/tool/mfa/', '/login/logout.php', '/user/preferences.php'] as $permitida) {
+        foreach (['/admin/tool/mfa/', '/admin/tool/policy/', '/login/logout.php', '/user/preferences.php'] as $permitida) {
             if (str_contains($ruta, $permitida)) {
                 return;
             }

@@ -119,5 +119,10 @@ function xmldb_local_aulasegura_upgrade($oldversion) {
         upgrade_plugin_savepoint(true, 2026121700, 'local', 'aulasegura');
     }
 
+    if ($oldversion < 2026121701) {
+        \local_aulasegura\politica::solo_identificados();
+        upgrade_plugin_savepoint(true, 2026121701, 'local', 'aulasegura');
+    }
+
     return true;
 }

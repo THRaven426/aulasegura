@@ -136,6 +136,7 @@ class politica {
         $propio = $fichero !== '' ? self::leer_fichero($fichero) : '';
         $huella = $fichero !== '' ? 'fichero:' . hash_file('sha256', $fichero) : 'plantilla';
         $actual = self::actual();
+        self::solo_identificados();
         if ($actual && ($fichero === '' || get_config('local_aulasegura', 'conf_politica') === $huella)) {
             return self::SIN_CAMBIOS;
         }
@@ -152,7 +153,7 @@ class politica {
         $formulario = (object) [
             'name' => i18n::titulo(i18n::cadena('politica_nombre', $idiomas)),
             'type' => policy_version::TYPE_PRIVACY,
-            'audience' => policy_version::AUDIENCE_ALL,
+            'audience' => policy_version::AUDIENCE_LOGGEDIN,
             'optional' => policy_version::AGREEMENT_COMPULSORY,
             'agreementstyle' => policy_version::AGREEMENTSTYLE_OWNPAGE,
             'revision' => userdate(time(), '%Y-%m-%d', 99, false, false),
@@ -168,6 +169,25 @@ class politica {
         api::make_current($version->get('id'));
         set_config('conf_politica', $huella, 'local_aulasegura');
         return $actual ? self::ACTUALIZADA : self::CREADA;
+    }
+
+    /**
+     * Deja la política vigente sólo para usuarios identificados.
+     *
+     * Con la audiencia «todos», tool_policy pone a los visitantes anónimos (pantalla de acceso y
+     * verificación pública de certificados) un aviso fijo pidiendo aceptar las políticas.
+     * Cambiar la audiencia no cambia el texto, así que no obliga a aceptarla de nuevo.
+     *
+     * @return bool si se ha cambiado
+     */
+    public static function solo_identificados(): bool {
+        global $DB;
+        $actual = self::actual();
+        if (!$actual || (int) $actual->audience !== policy_version::AUDIENCE_ALL) {
+            return false;
+        }
+        $DB->set_field('tool_policy_versions', 'audience', policy_version::AUDIENCE_LOGGEDIN, ['id' => $actual->id]);
+        return true;
     }
 
     /** Marca de los ficheros de idioma locales que escribe Aula Segura. */
