@@ -760,6 +760,42 @@ else
     saltar "nginx -t con la plantilla" "no hay nginx"
 fi
 
+seccion "Servicio de cron, composer audit y syslog"
+if grep -q 'directorypermissions = 02' "$RAIZ/sistema/plantillas/config.php"; then
+    grep -q '^RestrictSUIDSGID=true' "$RAIZ/sistema/plantillas/aulasegura-cron.service" \
+        && mal "el cron no usa RestrictSUIDSGID (Moodle crea directorios setgid)" \
+        || bien "el cron no usa RestrictSUIDSGID (Moodle crea directorios setgid)"
+fi
+auditar_args() {
+    (
+        AS_MOODLE="$TMP"
+        composer() {
+            if [[ "$1 $2" == "audit --help" ]]; then
+                [[ "$SIMULAR_ABANDONED" == 1 ]] && printf '  --abandoned=ABANDONED  Behavior on abandoned packages\n'
+                printf '  --locked  Audit based on the lock file\n'
+                return 0
+            fi
+            printf '%s\n' "$*"
+        }
+        SIMULAR_ABANDONED="$1" composer_auditar
+    ) 2>/dev/null
+}
+case "$(auditar_args 1)" in *--abandoned=report*) bien "composer audit con --abandoned si composer lo admite" ;;
+    *) mal "composer audit con --abandoned si composer lo admite" "$(auditar_args 1)" ;; esac
+case "$(auditar_args 0)" in *--abandoned*) mal "composer audit sin --abandoned en composer 2.7 (Ubuntu 24.04)" "$(auditar_args 0)" ;;
+    *) bien "composer audit sin --abandoned en composer 2.7 (Ubuntu 24.04)" ;; esac
+if command -v php >/dev/null 2>&1; then
+    disponible="$(php -r 'define("MOODLE_INTERNAL", 1); require $argv[1];
+        echo \local_aulasegura\auditoria::syslog_disponible() ? "si" : "no";' "$RAIZ/plugins/local_aulasegura/classes/auditoria.php" 2>/dev/null)"
+    if [[ -S /dev/log ]]; then
+        igual "syslog disponible si /dev/log es un socket (o enlace a uno, como con systemd)" "$disponible" "si"
+    else
+        igual "syslog no disponible sin /dev/log" "$disponible" "no"
+    fi
+else
+    saltar "detección de /dev/log" "no hay php"
+fi
+
 seccion "Instalador y orden aulasegura"
 salida="$(bash "$RAIZ/instalar.sh" --ayuda 2>&1)"; rc=$?
 igual "instalar.sh --ayuda termina bien" "$rc" "0"

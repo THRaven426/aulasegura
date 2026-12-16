@@ -52,6 +52,19 @@ class auditoria {
     protected static $socket = null;
 
     /**
+     * Si /dev/log es un socket de syslog.
+     *
+     * En los sistemas con systemd /dev/log es un enlace a /run/systemd/journal/dev-log, así que hay que
+     * seguir el enlace (stat) en lugar de mirar el propio enlace (filetype devuelve «link»).
+     *
+     * @return bool
+     */
+    public static function syslog_disponible(): bool {
+        $datos = @stat('/dev/log');
+        return $datos !== false && ($datos['mode'] & 0170000) === 0140000;
+    }
+
+    /**
      * Registra un evento en syslog.
      *
      * @param \core\event\base $evento
@@ -90,7 +103,7 @@ class auditoria {
             }
             $linea = json_encode($registro, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
             if (self::$socket === null) {
-                self::$socket = @filetype('/dev/log') === 'socket';
+                self::$socket = self::syslog_disponible();
             }
             if (!self::$socket) {
                 // phpcs:ignore moodle.PHP.ForbiddenFunctions.FoundWithAlternative -- Debe quedar en el registro del servidor.

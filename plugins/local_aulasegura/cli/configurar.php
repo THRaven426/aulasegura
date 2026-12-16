@@ -33,13 +33,15 @@ require_once($CFG->dirroot . '/user/profile/definelib.php');
 [$opciones, $sobrantes] = cli_get_params([
     'fichero' => '/etc/aulasegura/aulasegura.conf',
     'secretos' => '/etc/aulasegura/secretos.conf',
+    'antivirus-pendiente' => false,
     'help' => false,
 ], ['h' => 'help']);
 
 if ($opciones['help']) {
     cli_writeln("Aplica la configuración de Aula Segura sobre Moodle.\n\n"
         . "  --fichero=RUTA   configuración (por defecto /etc/aulasegura/aulasegura.conf)\n"
-        . "  --secretos=RUTA  secretos (por defecto /etc/aulasegura/secretos.conf)");
+        . "  --secretos=RUTA  secretos (por defecto /etc/aulasegura/secretos.conf)\n"
+        . "  --antivirus-pendiente  clamd aún no está en marcha (instalación): se avisa sin dar error");
     exit(0);
 }
 
@@ -400,6 +402,8 @@ if ($si('ANTIVIRUS') && file_exists('/var/run/clamav/clamd.ctl')) {
     set_config('runningmethod', 'unixsocket', 'antivirus_clamav');
     set_config('pathtounixsocket', '/var/run/clamav/clamd.ctl', 'antivirus_clamav');
     set_config('clamfailureonupload', $v('ANTIVIRUS_FALLO', 'actlikevirus'), 'antivirus_clamav');
+} else if ($si('ANTIVIRUS') && $opciones['antivirus-pendiente']) {
+    cli_writeln('    clamd aún no está en marcha: el antivirus se activa al terminar la instalación.');
 } else if ($si('ANTIVIRUS')) {
     cli_problem('    ERROR: ANTIVIRUS=si pero no existe el socket de clamd (/var/run/clamav/clamd.ctl): las subidas de ficheros '
         . 'no se analizan. Arranca clamav-daemon y vuelve a ejecutar «aulasegura configurar».');
