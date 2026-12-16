@@ -422,6 +422,13 @@ preguntas() {
     preguntar ADMIN_EMAIL "Correo de la cuenta de seguridad" "seguridad@${FQDN#*.}"
     preguntar EMAIL_SOPORTE "Correo de soporte que verán los usuarios" "$ADMIN_EMAIL"
 
+    titulo "Privacidad"
+    explicar "Los usuarios aceptan un aviso de privacidad en su primer acceso; en él figura el contacto del delegado"
+    explicar "de protección de datos (DPO). Si lo dejas vacío, se muestra el correo de soporte."
+    preguntar_valido DPO_EMAIL "Correo del DPO" "${DPO_EMAIL:-}" correo_valido opcional
+    explicar "Puedes aportar vuestra política de privacidad (HTML o Markdown, hasta $AS_POLITICA_MAX_KB KB); se copia a $AS_ETC."
+    preguntar_politica
+
     titulo "Correo saliente (SMTP)"
     explicar "Necesario para los avisos y para que los usuarios notifiquen la finalización."
     preguntar SMTP_HOST "Servidor SMTP (vacío para configurarlo después)" ""
@@ -444,8 +451,27 @@ preguntas() {
         preguntar_secreto ENTRA_SECRETO "Secreto de la aplicación"
     fi
 
+    titulo "Sesiones"
+    explicar "Tiempo máximo de inactividad antes de cerrar la sesión. El administrador puede cambiarlo después en la web"
+    explicar "(Administración del sitio > Plugins > Aula Segura > Ajustes) dentro de estos mismos valores."
+    sesion_minutos_resolver
+    info "  1) 30 min   2) 1 h (recomendado)   3) 2 h   4) 3 h   5) 4 h"
+    preguntar_valido SESION_MINUTOS "Duración máxima de la sesión inactiva (1-5)" "$(sesion_opcion_de "${SESION_MINUTOS:-60}")" sesion_minutos_valido
+    SESION_MINUTOS="$(sesion_minutos_de "$SESION_MINUTOS")"
+    explicar "Sesiones abiertas a la vez por usuario; al superar el límite se cierra la más antigua."
+    preguntar_valido SESIONES_SIMULTANEAS "Sesiones simultáneas por usuario (1-3)" "${SESIONES_SIMULTANEAS:-2}" sesiones_simultaneas_valido
+
+    titulo "Acceso SSH"
+    explicar "Endurece sshd (cifrados modernos, sin reenvíos, 4 intentos) sin dejar fuera a quien administra:"
+    explicar "sólo desactiva las contraseñas si hay una cuenta de administración con clave SSH."
+    SSH_ENDURECER="${SSH_ENDURECER,,}"; SSH_ENDURECER="${SSH_ENDURECER/sí/si}"
+    preguntar_valido SSH_ENDURECER "Endurecer SSH (si/no)" "${SSH_ENDURECER:-si}" si_no_valido
+    explicar "IP o redes de administración desde las que se admite SSH, separadas por comas (p. ej. 10.0.0.0/24)."
+    explicar "Vacío: desde cualquier origen (no recomendado). Comprueba que incluye la IP desde la que te conectas."
+    preguntar_valido SSH_ORIGEN "Orígenes SSH permitidos" "${SSH_ORIGEN:-}" ssh_origen_valido opcional
+    SSH_ORIGEN="$(ssh_origen_normalizar "${SSH_ORIGEN:-}")"
+
     titulo "Operación"
-    preguntar SESION_HORAS "Horas máximas de sesión inactiva" "8"
     preguntar REGISTROS_DIAS "Días de retención de registros" "730"
     preguntar SYSLOG_REMOTO "Servidor syslog/SIEM remoto host:puerto (vacío para ninguno)" ""
     if [[ -n "$SYSLOG_REMOTO" ]]; then
@@ -497,6 +523,18 @@ plan_mostrar() {
     ui_fila info "Certificado HTTPS" "$tls"
     ui_fila info "Copias" "$COPIAS_DIR, $COPIAS_DIAS días, cifradas con ${COPIAS_GPG:0:16}…${COPIAS_REMOTO:+; también en $COPIAS_REMOTO}"
     ui_fila info "Antivirus" "$ANTIVIRUS"
+    ui_fila info "Sesiones" "cierre tras $(sesion_texto "$SESION_MINUTOS") de inactividad; hasta $SESIONES_SIMULTANEAS simultáneas por usuario"
+    ui_fila info "Privacidad" "DPO: ${DPO_EMAIL:-$EMAIL_SOPORTE (correo de soporte)}; política: $(si_no "$POLITICA_PRIVACIDAD" "${POLITICA_PRIVACIDAD##*/}" "la incluida")"
+    if [[ "$SSH_ENDURECER" == "si" ]]; then
+        ui_fila info "SSH" "endurecido (PermitRootLogin y contraseñas según las claves SSH presentes)"
+    else
+        ui_fila aviso "SSH" "sin endurecer (SSH_ENDURECER=no)"
+    fi
+    if [[ -n "$SSH_ORIGEN" ]]; then
+        ui_fila info "Origen SSH" "$SSH_ORIGEN"
+    else
+        ui_fila aviso "Origen SSH" "CUALQUIERA: SSH queda abierto a todo Internet o a toda la red. Indica SSH_ORIGEN con la red de administración."
+    fi
     comprobar_fqdn "$FQDN"
 
     paquetes_pendientes
@@ -508,6 +546,8 @@ plan_mostrar() {
         "/etc/rsyslog.d/30-aulasegura.conf" "/etc/logrotate.d/aulasegura" "/etc/apt/apt.conf.d/20auto-upgrades")
     (( PG_REPO_NECESARIO )) && ficheros+=("/etc/apt/sources.list.d/pgdg.list" "/etc/apt/apt.conf.d/51aulasegura-pgdg")
     ficheros+=("/etc/nginx/nginx.conf (server_tokens, ssl_protocols)" "postgresql.auto.conf (log_connections, log_disconnections)")
+    con_systemd && [[ "$SSH_ENDURECER" == "si" ]] && command -v sshd >/dev/null 2>&1 \
+        && ficheros+=("$AS_SSHD_DROPIN (endurecimiento de SSH, validado con sshd -t)")
     con_systemd && ficheros+=("/etc/systemd/system/aulasegura-*" "/etc/audit/rules.d/aulasegura.rules y 99-aulasegura-final.rules (-e 2)"
         "/etc/audit/auditd.conf (keep_logs, space_left_action)" "/etc/fail2ban/jail.d/aulasegura.conf, filter.d/aulasegura-acceso.conf")
     [[ -z "$(getent ahosts "$FQDN" 2>/dev/null)" ]] && ficheros+=("/etc/hosts (127.0.1.1 $FQDN: no resuelve)")
@@ -527,7 +567,7 @@ plan_mostrar() {
     if (( SIN_CORTAFUEGOS )); then
         ui_fila info "Cortafuegos" "no se toca (--sin-cortafuegos)"
     elif con_systemd; then
-        ui_fila info "Cortafuegos" "ufw: entrada denegada salvo SSH, 80 y 443"
+        ui_fila info "Cortafuegos" "ufw: entrada denegada salvo SSH (${SSH_ORIGEN:-cualquier origen}), 80 y 443"
     else
         ui_fila info "Cortafuegos" "no se configura (sin systemd)"
     fi
@@ -556,7 +596,7 @@ preparar_registro() {
 
 CLAVES_CONF=(FQDN ORGANIZACION NOMBRE_CORTO FIRMANTE_NOMBRE FIRMANTE_CARGO ADMIN_USUARIO ADMIN_EMAIL
     EMAIL_SOPORTE NOREPLY SMTP_HOST SMTP_PUERTO SMTP_SEGURIDAD SMTP_USUARIO ENTRA_TENANT ENTRA_CLIENTE
-    SESION_HORAS REGISTROS_DIAS SYSLOG_REMOTO SYSLOG_CA COPIAS_DIR COPIAS_DIAS COPIAS_REMOTO COPIAS_GPG SUBIDA_MB ANTIVIRUS
+    SESION_MINUTOS SESIONES_SIMULTANEAS DPO_EMAIL POLITICA_PRIVACIDAD SSH_ORIGEN SSH_ENDURECER REGISTROS_DIAS SYSLOG_REMOTO SYSLOG_CA COPIAS_DIR COPIAS_DIAS COPIAS_REMOTO COPIAS_GPG SUBIDA_MB ANTIVIRUS
     IDIOMA IDIOMAS ZONA_HORARIA)
 CLAVES_SECRETOS=(SMTP_CLAVE ENTRA_SECRETO)
 
@@ -576,11 +616,13 @@ guardar_configuracion() {
     chgrp "$AS_USUARIO_WEB" "$AS_CONF" "$AS_SECRETOS"
     copias_gpg_preparar "${COPIAS_GPG_ORIGEN:-$COPIAS_GPG}" || error "No se pudo importar la clave GPG de las copias."
     apariencia_guardar
+    politica_guardar
     local k
     for k in "${CLAVES_CONF[@]}"; do
         conf_poner "$k" "${!k:-}" "$AS_CONF"
     done
     conf_poner AUDIENCIA_AUTH "${AUDIENCIA_AUTH:-oidc}" "$AS_CONF"
+    conf_poner CORTAFUEGOS "$( (( SIN_CORTAFUEGOS )) && echo no || echo si)" "$AS_CONF"
     conf_poner AUDITORIA_SYSLOG "si" "$AS_CONF"
     conf_poner VERIFICACION_PUBLICA "${VERIFICACION_PUBLICA:-si}" "$AS_CONF"
     conf_poner AVISO_DIAS "${AVISO_DIAS:-30}" "$AS_CONF"
@@ -591,6 +633,7 @@ guardar_configuracion() {
     ok "Configuración en $AS_CONF (secretos en $AS_SECRETOS)"
     fqdn_local_asegurar "$FQDN"
     [[ -n "$LOGO$IMAGEN_ACCESO$FAVICON" ]] && ok "Imágenes copiadas en $AS_ETC (root:$AS_USUARIO_WEB 0640)"
+    [[ -n "$POLITICA_PRIVACIDAD" ]] && ok "Política de privacidad copiada en $POLITICA_PRIVACIDAD (root:$AS_USUARIO_WEB 0640)"
     return 0
 }
 
@@ -849,6 +892,8 @@ tareas() {
     install -m 0644 "$AS_REPO/sistema/comun.sh" "$AS_RAIZ/lib/comun.sh"
     install -d -m 0750 "${COPIAS_DIR:-/var/backups/aulasegura}"
     ok "Orden de gestión instalada: aulasegura"
+    copias_firma_asegurar || error "No se pudo generar la clave de firma de las copias."
+    ok "Clave de firma de las copias (Ed25519): $AS_COPIAS_FIRMA_PUB, huella $(copias_firma_huella "$AS_COPIAS_FIRMA_PUB")"
     servicio restart rsyslog || aviso "No se pudo reiniciar rsyslog."
     if con_systemd; then
         systemctl enable --now aulasegura-cron.timer aulasegura-copia.timer >/dev/null 2>&1
@@ -877,24 +922,29 @@ tareas() {
 }
 
 cortafuegos() {
+    ssh_aplicar
     if (( SIN_CORTAFUEGOS )); then
-        nota "Omitido (--sin-cortafuegos)."
+        nota "Cortafuegos omitido (--sin-cortafuegos)."
         return 0
     fi
     if ! con_systemd || ! command -v ufw >/dev/null; then
-        nota "Omitido (sin systemd o sin ufw)."
+        nota "Cortafuegos omitido (sin systemd o sin ufw)."
         return 0
     fi
     local ssh_puerto
-    ssh_puerto="$(sshd -T 2>/dev/null | awk '/^port / {print $2; exit}')"
-    ssh_puerto="${ssh_puerto:-22}"
+    ssh_puerto="$(ssh_puerto)"
     ufw default deny incoming >/dev/null
     ufw default allow outgoing >/dev/null
-    ufw limit "$ssh_puerto/tcp" comment 'SSH' >/dev/null
+    ufw_ssh_aplicar "$ssh_puerto" || error "No se pudieron crear las reglas de ufw para SSH."
     ufw allow 80/tcp comment 'HTTP (redirige a HTTPS)' >/dev/null
     ufw allow 443/tcp comment 'HTTPS' >/dev/null
     ufw --force enable >/dev/null
-    ok "ufw: entrada denegada salvo SSH ($ssh_puerto), 80 y 443"
+    if [[ -n "$SSH_ORIGEN" ]]; then
+        ok "ufw: entrada denegada salvo SSH ($ssh_puerto, sólo desde $SSH_ORIGEN), 80 y 443"
+    else
+        ok "ufw: entrada denegada salvo SSH ($ssh_puerto), 80 y 443"
+        aviso "SSH admite conexiones desde cualquier origen: limita SSH_ORIGEN a la red de administración y ejecuta «aulasegura configurar»."
+    fi
 }
 
 cursos() {
@@ -1012,8 +1062,12 @@ resumen() {
     info "3. Crea la directiva de acceso condicional con MFA para la aplicación (docs/entra-id.md)."
     info "4. Nombra gestores de formación: aulasegura gestor --anadir correo@dominio"
     info "5. Ajusta colores, logotipo e imágenes: Panel de formación > Apariencia, o «aulasegura apariencia»."
+    info "6. Guarda fuera del servidor la clave pública de las copias ($AS_COPIAS_FIRMA_PUB): permite verificarlas al restaurar en otro equipo."
     if [[ "${AS_TLS_TIPO:-}" == "autofirmado" ]]; then
-        info "6. Sustituye el certificado autofirmado: aulasegura certificado"
+        info "7. Sustituye el certificado autofirmado: aulasegura certificado"
+    fi
+    if [[ -z "${SSH_ORIGEN:-}" ]]; then
+        aviso "SSH admite conexiones desde cualquier origen: fija SSH_ORIGEN en $AS_CONF y ejecuta «aulasegura configurar»."
     fi
     echo
     nota "Comprobación de los controles de seguridad en cualquier momento: aulasegura comprobar"
@@ -1069,7 +1123,7 @@ main() {
     web
     paso "Tareas programadas, copias y auditoría"
     tareas
-    paso "Cortafuegos"
+    paso "SSH y cortafuegos"
     cortafuegos
     paso "Cursos incluidos"
     cursos
