@@ -495,6 +495,7 @@ comprobar_ssh() {
         comprobar_linea op.acc.6 "Endurecimiento de SSH (sin systemd: no se aplica)" aviso
     else
         comprobar_si op.acc.6 "Configuración SSH de Aula Segura ($AS_SSHD_DROPIN)" test -f "$AS_SSHD_DROPIN"
+        sshd_dir_asegurar
         problemas="$(sshd -T 2>/dev/null | ssh_efectiva_revisar | paste -sd';' -)"
         comprobar_si op.acc.6 "sshd aplica la configuración endurecida${problemas:+ ($problemas)}" ssh_efectiva_ok
         if sshd -T 2>/dev/null | grep -qx 'passwordauthentication yes'; then

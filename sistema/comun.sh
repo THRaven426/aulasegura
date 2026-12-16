@@ -1776,8 +1776,16 @@ ssh_recargar() {
     # Con activación por socket (ssh.socket) sin conexiones, sshd leerá la configuración al arrancar.
 }
 
+# «sshd -t» y «sshd -T» fallan si no existe /run/sshd («Missing privilege separation directory»). Lo crea
+# ssh.service al arrancar, pero con activación por socket (Ubuntu 24.04) no existe hasta la primera conexión:
+# instalando desde la consola, el endurecimiento se descartaba y «comprobar» daba fallo.
+sshd_dir_asegurar() {
+    [[ -d /run/sshd ]] || install -d -m 0755 -o root -g root /run/sshd 2>/dev/null || true
+}
+
 # Escribe el drop-in, lo valida con «sshd -t» y, si no es válido, deja la configuración como estaba.
 ssh_dropin_instalar() {
+    sshd_dir_asegurar
     local f="$AS_SSHD_DROPIN" tmp anterior=""
     [[ -d "${f%/*}" ]] || { aviso "No existe ${f%/*}: no se endurece SSH."; return 1; }
     tmp="${f%/*}/.aulasegura.tmp"
@@ -1807,6 +1815,7 @@ ssh_aplicar() {
     if [[ "${SSH_ENDURECER:-si}" == "no" ]]; then
         if [[ -f "$AS_SSHD_DROPIN" ]]; then
             rm -f -- "$AS_SSHD_DROPIN"
+            sshd_dir_asegurar
             if sshd -t >/dev/null 2>&1; then ssh_recargar || true; fi
             aviso "SSH_ENDURECER=no: se ha quitado $AS_SSHD_DROPIN."
         else
@@ -1907,6 +1916,7 @@ ufw_ssh_limitado() {
 
 ssh_puerto() {
     local p
+    sshd_dir_asegurar
     p="$(sshd -T 2>/dev/null | awk '$1 == "port" {print $2; exit}')"
     printf '%s' "${p:-22}"
 }
