@@ -94,4 +94,17 @@ final class politica_test extends \advanced_testcase {
         $this->expectException(\moodle_exception::class);
         politica::leer_fichero($dir . '/politica.php');
     }
+
+    public function test_textos_aceptacion(): void {
+        $this->resetAfterTest();
+        $raiz = make_request_directory();
+        $this->assertSame(2, politica::textos_aceptacion($raiz));
+        $string = [];
+        include($raiz . '/es_local/tool_policy.php');
+        $this->assertSame('He leído el {$a}.', $string['iagree']);
+        $this->assertSame(0, politica::textos_aceptacion($raiz));
+        file_put_contents($raiz . '/en_local/tool_policy.php', "<?php\n\$string['iagree'] = 'Propio {\$a}';\n");
+        $this->assertSame(0, politica::textos_aceptacion($raiz));
+        $this->assertStringContainsString('Propio', file_get_contents($raiz . '/en_local/tool_policy.php'));
+    }
 }

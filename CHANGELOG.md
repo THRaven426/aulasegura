@@ -12,7 +12,7 @@
   - `--deshacer` vuelve a mano a la última instantánea, con confirmación.
   - Cada paso queda en `operaciones.log` y en la auditoría.
 - La descarga de Moodle y de los plugins de Microsoft se hace por commit (y si no, por la etiqueta), comprueba que el HEAD es el commit fijado y pasa `git fsck --full --strict`. `AS_REF_MOODLE` pasa a `v5.3.2` y se añade `AS_REF_O365`.
-- `sistema/aulasegura` usa el `comun.sh` que tiene al lado si existe (repositorio), lo que permite ejecutar la orden de una versión nueva sin instalarla.
+- `sistema/aulasegura` usa el `comun.sh` que tiene al lado si existe y es de root (o del propio usuario) y nadie más puede modificarlo, lo que permite ejecutar la orden de una versión nueva sin instalarla.
 
 ### Copias
 
@@ -26,6 +26,7 @@
 
 ### Sesiones y privacidad
 
+- El botón del aviso de privacidad dice «He leído el Aviso de privacidad» («I have read the…») en lugar de «Doy mi consentimiento a…», porque el tratamiento no se basa en el consentimiento. Se hace con un paquete de idioma local que no sustituye una personalización del administrador.
 - `SESION_MINUTOS` sustituye a `SESION_HORAS`: sesión cerrada tras 30 min, **1 h (por defecto)**, 2 h, 3 h o 4 h de inactividad. El instalador lo pregunta con un menú y el administrador lo cambia en *Administración del sitio > Plugins > Aula Segura > Ajustes*. Los ficheros con `SESION_HORAS` siguen valiendo: se traduce con un máximo de 4 h y se avisa; `aulasegura configurar` y `actualizar` migran `aulasegura.conf`.
 - `SESIONES_SIMULTANEAS` (1, 2 o 3; por defecto 2): límite de sesiones abiertas a la vez por usuario.
 - Página **Mis dispositivos**: accesos de los últimos 90 días y cierre de sesiones por el propio usuario.

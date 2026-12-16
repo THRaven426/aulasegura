@@ -169,4 +169,49 @@ class politica {
         set_config('conf_politica', $huella, 'local_aulasegura');
         return $actual ? self::ACTUALIZADA : self::CREADA;
     }
+
+    /** Marca de los ficheros de idioma locales que escribe Aula Segura. */
+    const MARCA_IDIOMA = '// Aula Segura: texto de aceptación del aviso de privacidad.';
+
+    /** Texto del botón de aceptación por idioma: el tratamiento no se basa en el consentimiento. */
+    const TEXTO_ACEPTAR = [
+        'es' => 'He leído el {$a}.',
+        'en' => 'I have read the {$a}.',
+    ];
+
+    /**
+     * Sustituye «Doy mi consentimiento a…» por «He leído el…» en tool_policy con un paquete de idioma local.
+     *
+     * No toca un fichero que haya personalizado el administrador (sin la marca de Aula Segura).
+     *
+     * @param string|null $raiz directorio de paquetes locales (por defecto $CFG->langlocalroot)
+     * @return int ficheros escritos
+     */
+    public static function textos_aceptacion(?string $raiz = null): int {
+        global $CFG;
+        $raiz = $raiz ?? ($CFG->langlocalroot ?? $CFG->dataroot . '/lang');
+        $escritos = 0;
+        foreach (self::TEXTO_ACEPTAR as $idioma => $texto) {
+            $dir = $raiz . '/' . $idioma . '_local';
+            $fichero = $dir . '/tool_policy.php';
+            if (file_exists($fichero) && strpos((string) file_get_contents($fichero), self::MARCA_IDIOMA) === false) {
+                continue;
+            }
+            $contenido = "<?php\n" . self::MARCA_IDIOMA . "\ndefined('MOODLE_INTERNAL') || die();\n"
+                . '$string[\'iagree\'] = ' . var_export($texto, true) . ";\n";
+            if (file_exists($fichero) && file_get_contents($fichero) === $contenido) {
+                continue;
+            }
+            if (!is_dir($dir) && !mkdir($dir, $CFG->directorypermissions ?? 02777, true)) {
+                continue;
+            }
+            if (file_put_contents($fichero, $contenido, LOCK_EX) !== false) {
+                $escritos++;
+            }
+        }
+        if ($escritos) {
+            get_string_manager()->reset_caches();
+        }
+        return $escritos;
+    }
 }

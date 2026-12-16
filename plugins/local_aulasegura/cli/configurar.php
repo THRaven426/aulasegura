@@ -494,6 +494,7 @@ if ($dpo !== '' && !validate_email($dpo)) {
     cli_writeln('    aviso: DPO_EMAIL no es una dirección válida: ' . $dpo);
     $dpo = $v('EMAIL_SOPORTE', $v('ADMIN_EMAIL'));
 }
+\local_aulasegura\politica::textos_aceptacion();
 $politica = $v('POLITICA_PRIVACIDAD');
 $datospolitica = [
     'organizacion' => $v('ORGANIZACION', 'Aula Segura'),
