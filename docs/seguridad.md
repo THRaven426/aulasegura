@@ -23,7 +23,11 @@ La columna «Organización» indica lo que corresponde decidir o aportar fuera d
 | op.acc.2 | Rol «Gestor de formación» sin arquetipo y con una lista cerrada de permisos: panel, importación y asistente de cursos, vista de cursos y vista previa de evaluaciones. No puede editar actividades, cambiar notas, leer mensajes de otros, cambiar configuración, roles o usuarios, ni hacer copias con datos de usuarios. Los cursos se crean con el importador, que sanea el contenido | *Administración > Usuarios > Permisos > Definir roles*; `aulasegura comprobar` (ningún rol de no administradores con permisos de riesgo XSS no justificados) | Designar gestores |
 | op.acc.3 | Administrador del sitio, gestor de formación y usuario separados | `aulasegura gestor --listar` | |
 | op.acc.4 | Altas, cambios y suspensiones automáticas desde Entra ID; nombre, apellidos, correo y departamento bloqueados también en las cuentas locales | Tarea de sincronización y registros | |
-| op.acc.6 | Usuarios: OpenID Connect contra Entra ID con MFA por acceso condicional; la aplicación se autentica con certificado (recomendado) o secreto. Cuenta local: contraseña aleatoria de 32 caracteres, política de 14 caracteres con complejidad, bloqueo tras 5 fallos, TOTP obligatorio desde el primer acceso y llave de seguridad (WebAuthn) opcional. Caducidad de sesión por inactividad configurable (`SESION_HORAS`) | `aulasegura comprobar`; auditoría de inicios de sesión y MFA | Crear y activar las directivas de acceso condicional; custodiar la contraseña local |
+| op.acc.6 | Usuarios: OpenID Connect contra Entra ID con MFA por acceso condicional; la aplicación se autentica con certificado (recomendado) o secreto. Cuenta local: contraseña aleatoria de 32 caracteres, política de 14 caracteres con complejidad, bloqueo tras 5 fallos, TOTP obligatorio desde el primer acceso y llave de seguridad (WebAuthn) opcional | `aulasegura comprobar`; auditoría de inicios de sesión y MFA | Crear y activar las directivas de acceso condicional; custodiar la contraseña local |
+| op.acc.6 | Sesión cerrada por inactividad entre 30 min y 4 h, **1 h por defecto** (`SESION_MINUTOS`); el administrador lo configura en la web (*Administración del sitio > Plugins > Aula Segura > Ajustes*) y en `aulasegura.conf`, siempre dentro de esos límites | `aulasegura comprobar` | Elegir el tiempo según el uso |
+| op.acc.6 | Límite de sesiones simultáneas por usuario (`SESIONES_SIMULTANEAS`: 1, 2 o 3; 2 por defecto); al superarlo se cierra la más antigua | Ajustes de Aula Segura | |
+| op.acc.6 | Panel **Mis dispositivos**: cada persona ve sus accesos de los últimos 90 días y sus sesiones abiertas, y puede cerrarlas | Panel del usuario; auditoría | Indicar al personal que lo revise si sospecha de un acceso |
+| op.acc.6 | SSH endurecido (`/etc/ssh/sshd_config.d/00-aulasegura.conf`): sin reenvíos ni X11, `MaxAuthTries 4`, `LoginGraceTime 60`, cierre de conexiones inactivas, `LogLevel VERBOSE`, algoritmos sin CBC ni SHA-1. Contraseñas y acceso directo de root desactivados cuando hay una cuenta de administración con clave; si no, se mantienen con aviso para no dejar a nadie fuera. Validado con `sshd -t` antes de recargar | `aulasegura comprobar` (fichero presente y valores efectivos con `sshd -T`) | Claves SSH personales para cada administrador |
 | op.acc.5 | fail2ban con jaulas propias (fallos de inicio de sesión y límites de nginx) además de SSH; límites de peticiones sólo sobre los envíos de inicio de sesión y verificación; el fichero de credenciales iniciales se marca como fallo hasta que se borra | `aulasegura comprobar`; `fail2ban-client status` | IP de proxy o NAT corporativo en `ignoreip` |
 
 ## 3. Explotación
@@ -43,18 +47,18 @@ La columna «Organización» indica lo que corresponde decidir o aportar fuera d
 
 | Ref. | Medida | Evidencia | Organización |
 |---|---|---|---|
-| mp.info.6 | Copia diaria de base de datos, ficheros y configuración con suma de comprobación y cifrado GPG obligatorio (clave privada fuera del servidor); copia opcional fuera del servidor por SSH (`COPIAS_REMOTO`); la restauración sólo acepta copias cifradas e íntegras, descifra en un directorio privado que borra al terminar y rechaza enlaces o ficheros especiales | `copias.log`; `aulasegura comprobar` | Probar la restauración periódicamente |
+| mp.info.6 | Copia diaria de base de datos, ficheros y configuración con suma de comprobación y cifrado GPG obligatorio (clave privada fuera del servidor); `SHA256SUMS` firmado con una clave Ed25519 del servidor (`SHA256SUMS.sig`); copia opcional fuera del servidor por SSH (`COPIAS_REMOTO`, firma incluida); la restauración sólo acepta copias firmadas (con la clave pública local o la de `--clave-publica`; `--sin-firma` sólo de forma explícita y con aviso), cifradas e íntegras, descifra en un directorio privado que borra al terminar y rechaza enlaces o ficheros especiales | `copias.log`; `aulasegura comprobar` (copia reciente con firma válida; clave de firma 0600 root) | Probar la restauración periódicamente; guardar `copias-firma.pub` fuera del servidor |
 | op.mon.2 | Panel de formación (resumen y exportaciones) y `aulasegura estado` | | |
 
 ## 5. Protección de comunicaciones, servicios y aplicación
 
 | Ref. | Medida | Evidencia | Organización |
 |---|---|---|---|
-| mp.com.1 | ufw: sólo SSH, 80 (redirección) y 443 | `ufw status` | Limitar SSH a la red de administración |
+| mp.com.1 | ufw: sólo SSH, 80 (redirección) y 443; SSH limitado a las redes de `SSH_ORIGEN` (si está vacío, `aulasegura comprobar` y el instalador lo avisan) | `ufw status`; `aulasegura comprobar` | Indicar en `SSH_ORIGEN` la red de administración |
 | mp.com.2 | TLS 1.2/1.3 sólo con ECDHE y cifrado autenticado, HSTS, OCSP stapling con certificados de CA, cookies `Secure`, `HttpOnly` y `SameSite=Lax`; certificado de la organización validado | Informe de un analizador TLS | Certificado de la CA corporativa |
 | mp.com.3 | TLS; sello HMAC de los certificados emitidos y verificación pública | Página de verificación | |
 | mp.s.1 | Envío por el relé corporativo con TLS; destinatarios de las notificaciones fijados por el servidor y el responsable de Entra ID | | Relé SMTP |
-| mp.s.2 | Cabeceras CSP (`frame-ancestors 'self'; object-src 'none'; base-uri 'self'`), HSTS, `nosniff`, `Referrer-Policy`, `Permissions-Policy` y COOP; sin marcos de terceros; bloqueo de rutas internas (`.git`, `vendor`, `db`, `classes`, `lang`, `tests`, CLI); límite de 8 MB en las peticiones salvo los puntos de subida de Moodle; HTML limpiado siempre al mostrarse (`forceclean`) y al importar; PHP-FPM con `open_basedir`, funciones de ejecución desactivadas y `allow_url_fopen` desactivado | `aulasegura comprobar` | Pruebas de seguridad periódicas |
+| mp.s.2 | Cabeceras CSP (`frame-ancestors 'self'; object-src 'none'; base-uri 'self'`), HSTS, `nosniff`, `Referrer-Policy`, `Permissions-Policy` y COOP; sin marcos de terceros; bloqueo de rutas internas (`.git`, `vendor`, `db`, `classes`, `lang`, `tests`, CLI); límite de 8 MB en las peticiones salvo los puntos de subida de Moodle; compresión gzip desactivada salvo en CSS, JavaScript, SVG y fuentes (estáticos o servidos por Moodle sin datos de sesión), para evitar ataques de tipo BREACH; HTML limpiado siempre al mostrarse (`forceclean`) y al importar; PHP-FPM con `open_basedir`, funciones de ejecución desactivadas y `allow_url_fopen` desactivado | `aulasegura comprobar` | Pruebas de seguridad periódicas |
 | mp.s.4 | Límites de peticiones en nginx y de PHP | | Protección perimetral |
 | mp.sw.1 | El código propio son tres plugins de Moodle (`local_aulasegura`, `quizaccess_aulasegura`, `theme_aulasegura`) que usan las API de Moodle: consultas parametrizadas, comprobación de permisos y `sesskey` en todas las acciones, salida escapada. Revisado con el estándar de código de Moodle (moodle-cs), pruebas PHPUnit y pruebas del instalador (ver [Desarrollo seguro](#7-desarrollo-seguro)) | Repositorio | |
 | mp.sw.2 | Prueba de aceptación automatizada `aulasegura prueba`: matriculación, evaluación, emisión, integridad, notificación, caducidad, repetición, revocación y bloqueo de repetición | Salida de la prueba | Ejecutarla en preproducción antes de cada cambio |
@@ -65,6 +69,7 @@ La columna «Organización» indica lo que corresponde decidir o aportar fuera d
 |---|---|
 | Datos | Nombre, correo, departamento, empresa, puesto y correo del responsable (desde Entra ID); progreso, intentos y notas; certificados; notificaciones (destinatarios, comentario, IP); registros de actividad |
 | Finalidad | Formación obligatoria en seguridad de la información y acreditación previa a la concesión de accesos |
+| Información | Aviso de privacidad obligatorio en el primer acceso, con el contacto del delegado de protección de datos (`DPO_EMAIL`, o el correo de soporte) y, si se aporta, la política propia de la organización (`POLITICA_PRIVACIDAD`, HTML o Markdown) |
 | Destinatarios | Gestores de formación; destinatarios de las notificaciones; syslog o SIEM si se configura |
 | Verificación pública | Sólo muestra iniciales, curso, fechas y estado a quien conozca el código; el nombre completo sólo lo ven el titular y los gestores. Se puede desactivar (*Ajustes > Verificación pública*) |
 | Conservación | Certificados: se conservan como evidencia. Registros: según `REGISTROS_DIAS` |
@@ -79,6 +84,7 @@ La columna «Organización» indica lo que corresponde decidir o aportar fuera d
 | Pruebas | PHPUnit en `plugins/local_aulasegura/tests` (sello y manipulación de certificados, códigos, audiencias, importador con zip slip y tipos no permitidos, saneado del HTML, privacidad y permisos del rol gestor); `pruebas/sistema/probar.sh` para el instalador; `aulasegura prueba` de extremo a extremo |
 | Análisis estático | ShellCheck en los scripts; `php -l`; Semgrep con las reglas públicas de PHP, bash y secretos (los resultados son falsos positivos revisados: `md5`/`sha1` usados como identificadores, no como cifrado); gitleaks sobre todo el historial; auditoría de las dependencias de Moodle con `composer audit` |
 | Integración continua | `.github/workflows/calidad.yml` ejecuta en cada cambio la sintaxis de bash y PHP, ShellCheck, las pruebas del instalador, moodle-cs y gitleaks. PHPUnit y `aulasegura prueba` necesitan una instalación de Moodle y se ejecutan en preproducción |
+| Repositorio | `SECURITY.md` con el procedimiento para informar de vulnerabilidades en privado; Dependabot revisa cada semana las acciones de GitHub; las acciones del flujo de integración continua están fijadas por hash de commit (con la versión en un comentario), con permisos de sólo lectura y sin credenciales persistentes en el clon |
 | Dependencias | Moodle y los plugins de Microsoft fijados a commits verificados; clave del repositorio de PostgreSQL comprobada por huella; paquetes de idioma con suma de comprobación y descomprimidos sin privilegios |
 
 ## 8. Comprobación automática
@@ -93,7 +99,7 @@ La columna «Organización» indica lo que corresponde decidir o aportar fuera d
   [ OK ] op.acc.6   Administradores locales con TOTP registrado
   [ OK ] op.acc.6   Política de contraseñas (mín. 14, complejidad)
   [ OK ] op.acc.6   Bloqueo por intentos fallidos
-  [ OK ] op.acc.6   Caducidad de sesión por inactividad <= 8 h
+  [ OK ] op.acc.6   Caducidad de sesión por inactividad <= 4 h
   [ OK ] op.acc.1   Acceso sólo autenticado (forcelogin) y sin invitados
   [ OK ] op.acc.1   Sin autorregistro
   [ OK ] mp.com.2   Cookies sólo por HTTPS
@@ -118,13 +124,17 @@ La columna «Organización» indica lo que corresponde decidir o aportar fuera d
 
 == Servidor ==
   [ OK ] mp.info.6  Copias cifradas con GPG
-  [ OK ] mp.info.6  Copia completa en las últimas 48 horas
+  [ OK ] mp.info.6  Copia completa y firmada en las últimas 48 horas
+  [ OK ] mp.info.6  Clave de firma de las copias protegida (root:root 600)
   [ OK ] mp.info.6  Copias fuera del servidor
   [ OK ] mp.com.3   Clave de sellado protegida (root:www-data 440)
   [ OK ] op.exp.2   El servidor web no puede modificar código ni configuración
   [ OK ] mp.com.2   Certificado HTTPS válido al menos 30 días más
   [ OK ] op.exp.2   El nombre resuelve desde el propio servidor
   [ OK ] mp.com.1   Cortafuegos activo
+  [ OK ] op.acc.6   Configuración SSH de Aula Segura
+  [ OK ] op.acc.6   sshd aplica la configuración endurecida
+  [ OK ] mp.com.1   SSH sólo desde la red de administración en ufw
   [ OK ] op.exp.8   auditd activo con las reglas de Aula Segura, inmutables (-e 2)
   [ OK ] op.acc.5   fail2ban activo con las jaulas de Aula Segura
   [ OK ] op.exp.3   Tareas programadas y copias diarias activas

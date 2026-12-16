@@ -17,6 +17,8 @@ Antes de empezar, ten preparado:
 - **Aplicación en Entra ID** (puede hacerse después): ver [entra-id.md](entra-id.md).
 - **Apariencia** (opcional, se puede cambiar después): logotipo, imagen para la pantalla de acceso e icono del navegador en PNG, JPG o WebP (máximo 5 MB; el icono admite también ICO) y, si se quiere, el color corporativo. Por defecto la plataforma es en blanco y negro.
 - **Idiomas** que se ofrecerán a los usuarios (por defecto español e inglés).
+- **Privacidad**: correo del delegado de protección de datos (DPO) y, si la tenéis, vuestra política de privacidad en HTML o Markdown (hasta 200 KB).
+- **Acceso SSH**: una clave SSH en tu cuenta de administración (`ssh-copy-id`) y la IP o red desde la que administras. Con clave, el instalador desactiva las contraseñas de SSH; sin ella, las mantiene (ver [SSH](#ssh)).
 
 Moodle 5.3 exige PostgreSQL 17. Ubuntu 24.04 trae la 16, así que el instalador añade el repositorio oficial `apt.postgresql.org` si no hay ya un PostgreSQL 17 disponible. Comprueba la huella de su clave de firma (`B97B 0AFC AA1A 47F0 44F2 44A0 7FCC 7D46 ACCC 4CF8`) y lo incluye en las actualizaciones automáticas de seguridad.
 
@@ -51,7 +53,11 @@ Pasos que realiza:
    - **Organización**: nombre DNS, nombre, nombre corto y firmante de los certificados.
    - **Apariencia**: color principal (`#111111` por defecto), color de acento (opcional), modo de color inicial (`claro`, `oscuro` o `auto`, por defecto `auto`; cada usuario puede cambiarlo), logotipo, imagen de la pantalla de acceso, icono del navegador, texto de bienvenida y texto del pie de página. Todo es opcional salvo el color y el modo, y se puede cambiar después en la web (**Panel de formación > Apariencia**) o con `sudo aulasegura apariencia`. Las imágenes se aceptan sólo si su contenido real es PNG, JPG o WebP (el icono también ICO) y ocupan como máximo 5 MB; se copian a `/etc/aulasegura` como `logo.<ext>`, `acceso.<ext>` y `favicon.<ext>` (root:www-data, 0640).
    - **Idiomas**: idioma principal (por defecto `es`) e idiomas disponibles (por defecto `es,en`). Cada usuario elige el suyo en sus preferencias y los cursos pueden tener una versión por idioma.
-   - **Cuenta local de seguridad**, **SMTP**, **Entra ID** (puede hacerse después), **operación**: retención de registros, SIEM, copias (**clave pública GPG obligatoria**: prepara antes el fichero `.asc`), tamaño máximo de subida, antivirus y zona horaria.
+   - **Cuenta local de seguridad** y correos de la cuenta y de soporte.
+   - **Privacidad**: correo del DPO (`DPO_EMAIL`, opcional; si se deja vacío el aviso muestra el correo de soporte) y política de privacidad propia (`POLITICA_PRIVACIDAD`, opcional): fichero `.html` o `.md` de texto, regular, de hasta 200 KB; se copia a `/etc/aulasegura/politica-privacidad.<ext>` (root:www-data, 0640). Los usuarios aceptan el aviso de privacidad en su primer acceso.
+   - **Sesiones**: tiempo máximo de inactividad (`SESION_MINUTOS`), a elegir en un menú: 30 min, **1 h (por defecto)**, 2 h, 3 h o 4 h; y sesiones simultáneas por usuario (`SESIONES_SIMULTANEAS`: 1, 2 o 3; por defecto 2). El administrador puede cambiar los dos valores después en la web (*Administración del sitio > Plugins > Aula Segura > Ajustes*), dentro de los mismos límites.
+   - **Acceso SSH**: endurecer SSH (`SSH_ENDURECER`, por defecto `si`) y orígenes permitidos (`SSH_ORIGEN`: IP o redes CIDR IPv4/IPv6 separadas por comas; vacío = cualquier origen, con aviso). Ver [SSH](#ssh).
+   - **SMTP**, **Entra ID** (puede hacerse después), **operación**: retención de registros, SIEM, copias (**clave pública GPG obligatoria**: prepara antes el fichero `.asc`), tamaño máximo de subida, antivirus y zona horaria.
    - **Certificado HTTPS**. Pregunta si la organización ya tiene uno:
      1. PEM: certificado, clave privada y cadena.
      2. PFX/P12 exportado de Windows (pide la contraseña y lo convierte).
@@ -68,8 +74,8 @@ Pasos que realiza:
 10. **Idiomas**: descarga y comprueba (con la suma publicada por Moodle) el paquete de cada idioma disponible salvo `en`, que viene con Moodle. Si no se puede descargar, avisa y sigue; para el español instala uno mínimo.
 11. **Moodle**: instalación por línea de órdenes y aplicación de la configuración de seguridad, apariencia e idiomas (ver [seguridad.md](seguridad.md)).
 12. **Servidor web**: nginx con TLS 1.2/1.3, HSTS, cabeceras de seguridad, límites de peticiones en el inicio de sesión y en la verificación, y bloqueo de rutas internas.
-13. **Tareas**: cron cada minuto y copia diaria (systemd), auditoría a `/var/log/aulasegura/auditoria.log` (y a un SIEM si se indica), reglas de auditd, logrotate con la retención elegida.
-14. **Cortafuegos**: sólo SSH (puerto detectado, con límite de conexiones), 80 (redirige) y 443.
+13. **Tareas**: cron cada minuto y copia diaria (systemd), clave Ed25519 con la que se firman las copias (`/etc/aulasegura/copias-firma.key`, sólo root; la pública en `copias-firma.pub`), auditoría a `/var/log/aulasegura/auditoria.log` (y a un SIEM si se indica), reglas de auditd, logrotate con la retención elegida.
+14. **SSH y cortafuegos**: endurecimiento de SSH (ver [SSH](#ssh)) y ufw con entrada sólo a SSH (puerto detectado, con límite de conexiones y, si se indica `SSH_ORIGEN`, sólo desde esos orígenes), 80 (redirige) y 443.
 15. **Cursos incluidos**: importa los de `cursos/`.
 16. **Verificación final**: extensiones PHP cargadas, servicios activos, PostgreSQL 17 o superior respondiendo, `nginx -t` y que la URL responde (se consulta en local, aunque el DNS aún no exista). Después ejecuta la comprobación de controles de seguridad (es normal que fallen Entra ID, si aún no se ha configurado, y el TOTP del administrador, que se registra en el primer inicio de sesión).
 
@@ -85,7 +91,7 @@ sudo ./instalar.sh --comprobar --config /root/respuestas.conf
 sudo ./instalar.sh --config /root/respuestas.conf
 ```
 
-Con `--config` no se pregunta nada y la confirmación final se da por aceptada; si un valor obligatorio falta o no es válido (color, imagen, idioma, certificado, clave GPG...), el instalador se detiene con un mensaje que lo indica. El fichero debe ser de root y no modificable por otros (se carga como script de bash). Los ficheros de respuestas de versiones anteriores siguen valiendo: las claves nuevas (`COLOR_ACENTO`, `MODO_COLOR`, `IMAGEN_ACCESO`, `TEXTO_ACCESO`, `PIE_TEXTO`, `IDIOMAS`) toman su valor por defecto.
+Con `--config` no se pregunta nada y la confirmación final se da por aceptada; si un valor obligatorio falta o no es válido (color, imagen, idioma, certificado, clave GPG...), el instalador se detiene con un mensaje que lo indica. El fichero debe ser de root y no modificable por otros (se carga como script de bash). Los ficheros de respuestas de versiones anteriores siguen valiendo: las claves nuevas (`COLOR_ACENTO`, `MODO_COLOR`, `IMAGEN_ACCESO`, `TEXTO_ACCESO`, `PIE_TEXTO`, `IDIOMAS`, `SESION_MINUTOS`, `SESIONES_SIMULTANEAS`, `DPO_EMAIL`, `POLITICA_PRIVACIDAD`, `SSH_ORIGEN`, `SSH_ENDURECER`) toman su valor por defecto. `SESION_HORAS` se sustituye por `SESION_MINUTOS`: si el fichero sólo trae `SESION_HORAS`, se traduce a minutos con un máximo de 4 h (por ejemplo, `SESION_HORAS="8"` pasa a `SESION_MINUTOS="240"`) y se avisa.
 
 `--si` hace lo mismo con la confirmación final en una instalación interactiva (se siguen preguntando los datos que falten).
 
@@ -142,6 +148,45 @@ sudo ./instalar.sh --fuentes /ruta/fuentes
 
 Con `COPIAS_REMOTO="usuario@servidor:/ruta"` cada copia cifrada se envía también por SSH con rsync. Prepara antes la clave SSH de root y `known_hosts`; si el servidor usa otro puerto, configúralo en `/root/.ssh/config`. La retención en el destino la gestiona el destino. Si el envío falla, la copia local se conserva y la orden termina con error.
 
+## Variables nuevas
+
+| Variable | Valores | Por defecto | Uso |
+|---|---|---|---|
+| `SESION_MINUTOS` | 30, 60, 120, 180 o 240 | 60 | Minutos de inactividad hasta cerrar la sesión. Sustituye a `SESION_HORAS` |
+| `SESIONES_SIMULTANEAS` | 1, 2 o 3 | 2 | Sesiones abiertas a la vez por usuario |
+| `DPO_EMAIL` | correo | vacío (se usa `EMAIL_SOPORTE`) | Contacto del DPO en el aviso de privacidad |
+| `POLITICA_PRIVACIDAD` | ruta a un `.html` o `.md` (≤ 200 KB) | vacío (texto incluido) | Se copia a `/etc/aulasegura/politica-privacidad.<ext>`; en `aulasegura.conf` queda la ruta copiada |
+| `SSH_ENDURECER` | `si` o `no` | `si` | Endurecimiento de SSH |
+| `SSH_ORIGEN` | IP o redes CIDR IPv4/IPv6 separadas por comas | vacío (cualquier origen, con aviso) | Orígenes permitidos para SSH en ufw |
+
+`aulasegura configurar` completa un `aulasegura.conf` anterior: traduce `SESION_HORAS` a `SESION_MINUTOS` (y la quita) y añade `SESIONES_SIMULTANEAS="2"` y `SSH_ENDURECER="si"` si faltan.
+
+## SSH
+
+Con `SSH_ENDURECER="si"` (por defecto), y si hay systemd y servidor SSH, el instalador y `aulasegura configurar` escriben `/etc/ssh/sshd_config.d/00-aulasegura.conf` siguiendo las recomendaciones habituales para Ubuntu 24.04. Lleva el prefijo `00` porque sshd usa el primer valor que encuentra: así prevalece sobre `50-cloud-init.conf` y sobre `sshd_config`.
+
+| Ajuste | Valor |
+|---|---|
+| Autenticación | `KbdInteractiveAuthentication no`, `PermitEmptyPasswords no`, `HostbasedAuthentication no`, `IgnoreRhosts yes`, `MaxAuthTries 4`, `LoginGraceTime 60` |
+| Reenvíos y entorno | `DisableForwarding yes`, `X11Forwarding no`, `AllowAgentForwarding no`, `AllowTcpForwarding no`, `PermitUserEnvironment no` |
+| Sesiones y conexiones | `ClientAliveInterval 300`, `ClientAliveCountMax 3`, `MaxStartups 10:30:60`, `MaxSessions 10` |
+| Registro | `LogLevel VERBOSE` (huella de la clave usada en cada acceso) |
+| Algoritmos | `Ciphers`, `MACs` y `KexAlgorithms` modernos, sin CBC ni SHA-1 (compatibles con OpenSSH 9.6) |
+
+`PermitRootLogin` y `PasswordAuthentication` dependen de las claves SSH que haya, para no dejar a nadie fuera. Se miran `~/.ssh/authorized_keys` y `authorized_keys2` de root y de las cuentas con shell de inicio de sesión, y quién tiene sudo (grupos `sudo`/`admin` o `sudoers`):
+
+| Situación | `PermitRootLogin` | `PasswordAuthentication` |
+|---|---|---|
+| Alguna cuenta no root con sudo tiene clave | `no` | `no` |
+| Sólo root tiene clave | `prohibit-password` (avisa: se recomienda una cuenta personal con sudo y clave) | `no` |
+| Ninguna cuenta de administración tiene clave | `no` si existe una cuenta no root con sudo; si no, `prohibit-password` | `yes` (avisa) |
+
+Además, si la cuenta que ejecuta la orden con sudo (`SUDO_USER`) no tiene clave, se mantienen las contraseñas aunque otra cuenta tenga clave. La salida explica la decisión. Cuando añadas claves, ejecuta `sudo aulasegura configurar` para desactivar las contraseñas.
+
+Antes de recargar, la configuración se valida con `sshd -t`; si no es válida, se deja la anterior (o se borra el fichero nuevo) y se avisa: SSH nunca queda roto. Se recarga `ssh.service` si está activo; con activación por socket (`ssh.socket`, lo habitual en 24.04) sin conexiones, sshd lee la configuración nueva al arrancar con la siguiente conexión. Para no aplicar nada, `SSH_ENDURECER="no"` y `sudo aulasegura configurar` (quita el fichero).
+
+**Orígenes.** Con `SSH_ORIGEN="10.0.0.0/24,2001:db8::/48"` ufw sólo admite SSH desde esas redes (`ufw limit from <origen> to any port <puerto> proto tcp`) y se quita la regla abierta. Con `SSH_ORIGEN` vacío, SSH queda abierto a cualquier origen con límite de conexiones; el resumen del instalador y `aulasegura comprobar` lo avisan. Al cambiarlo, `sudo aulasegura configurar` ajusta las reglas (si el cortafuegos está activo y no se instaló con `--sin-cortafuegos`). Antes de limitarlo, comprueba que incluye la IP desde la que te conectas: las conexiones abiertas se mantienen, pero las nuevas desde otra IP se rechazan.
+
 ## Nombre del servidor
 
 Si el nombre (`FQDN`) no resuelve desde el propio servidor, `configurar` lo añade a `/etc/hosts` y lo avisa. Moodle lo necesita para sus comprobaciones internas de seguridad.
@@ -155,6 +200,9 @@ Si el nombre (`FQDN`) no resuelve desde el propio servidor, `configurar` lo aña
 | `/var/lib/aulasegura/moodledata` | Ficheros subidos, cachés, idioma |
 | `/etc/aulasegura/aulasegura.conf` | Configuración (se reaplica con `aulasegura configurar`) |
 | `/etc/aulasegura/logo.*`, `acceso.*`, `favicon.*` | Imágenes de la apariencia (0640 root:www-data) |
+| `/etc/aulasegura/politica-privacidad.html` o `.md` | Política de privacidad propia, si se aporta (0640 root:www-data) |
+| `/etc/aulasegura/copias-firma.key`, `copias-firma.pub` | Clave Ed25519 que firma las copias (privada 0600 root) y su pública (0644). **Guarda la pública también fuera del servidor** |
+| `/etc/ssh/sshd_config.d/00-aulasegura.conf` | Endurecimiento de SSH (se regenera con `aulasegura configurar`) |
 | `/etc/aulasegura/secretos.conf` | Contraseñas de BD, SMTP y Entra ID (0640 root:www-data) |
 | `/etc/aulasegura/sello.key` | Clave de sellado de certificados (0440 root:www-data). Sin ella no se pueden verificar los certificados: va en las copias cifradas |
 | `/etc/aulasegura/tls/` | Certificado y clave HTTPS (y versiones anteriores al renovar) |
