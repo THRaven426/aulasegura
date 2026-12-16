@@ -1937,6 +1937,11 @@ copia_verificar() {
     for f in "$origen"/*; do
         nombre="$(basename "$f")"
         [[ "$nombre" == SHA256SUMS ]] && continue
+        if [[ "$nombre" == versiones.txt ]]; then
+            [[ -f "$f" && ! -L "$f" ]] || error "versiones.txt no es un fichero regular. No se restaura."
+            grep -qE "^[0-9a-f]{64}  (\./)?versiones\.txt\$" "$origen/SHA256SUMS" || error "versiones.txt no figura en SHA256SUMS. No se restaura."
+            continue
+        fi
         if [[ "$nombre" == SHA256SUMS.sig ]]; then
             [[ -f "$f" && ! -L "$f" ]] || error "SHA256SUMS.sig no es un fichero regular. No se restaura."
             continue
@@ -1958,6 +1963,17 @@ copia_verificar() {
         aviso "--sin-firma: la firma de la copia NO es válida con $pub; se restaura igualmente."
     fi
     (cd "$origen" && sha256sum -c --quiet --strict SHA256SUMS) || error "La copia no supera la verificación de integridad."
+}
+
+# Comprueba que ninguna versión de la copia es más nueva que la del código instalado (Moodle no admite bajar de
+# versión: el sitio quedaría con una actualización pendiente imposible y sin cron). Devuelve 1 y lista las que no.
+copia_versiones_compatibles() {
+    local fichero="$1" codigo
+    codigo="$(as_cli versiones_codigo.php 2>/dev/null)" || { aviso "No se pudieron leer las versiones del código instalado."; return 1; }
+    awk 'NR == FNR { if ($1 ~ /^[a-z0-9_]+$/ && $2 ~ /^[0-9.]+$/) disco[$1] = $2; next }
+         $1 ~ /^[a-z0-9_]+$/ && $2 ~ /^[0-9.]+$/ && ($1 in disco) && $2 + 0 > disco[$1] + 0 {
+             printf "    %s: copia %s, código instalado %s\n", $1, $2, disco[$1]; malo = 1 }
+         END { exit malo }' <(printf '%s\n' "$codigo") "$fichero"
 }
 
 # Copias de Aula Segura (COPIAS=si) o herramienta externa de la organización (COPIAS=no).

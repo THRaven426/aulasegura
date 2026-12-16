@@ -376,6 +376,14 @@ orden_exportar_plantilla() {
     ok "Plantilla copiada en $destino"
 }
 
+# Versiones de Moodle y de cada plugin que hay en la base de datos («componente versión»). Va en claro y firmada
+# con la copia para que «restaurar» compruebe, antes de tocar nada, que el código instalado puede usarla.
+copia_versiones_bd() {
+    sudo -u postgres psql -p "$(conf_valor BD_PUERTO || true)" -X -q -tA -F ' ' -v ON_ERROR_STOP=1 -d aulasegura -c \
+        "select 'core', value from mdl_config where name = 'version'
+         union all select plugin, value from mdl_config_plugins where name = 'version' order by 1"
+}
+
 orden_copia() {
     local dir dias gpg marca destino
     copias_activas || aviso "COPIAS=no: las copias diarias de Aula Segura están desactivadas; se hace sólo esta copia manual."
@@ -395,7 +403,8 @@ orden_copia() {
         && tar -C "$(dirname "$AS_DATOS")" --exclude='moodledata/cache' --exclude='moodledata/localcache' \
             --exclude='moodledata/sessions' --exclude='moodledata/temp' --exclude='moodledata/trashdir' \
             --exclude='moodledata/lock' --exclude='moodledata/microsoft_certs' -czf - "$(basename "$AS_DATOS")" | "${cifrar[@]}" "$destino/moodledata.tar.gz.gpg" \
-        && tar -C / -czf - etc/aulasegura "${AS_MOODLE#/}/config.php" | "${cifrar[@]}" "$destino/configuracion.tar.gz.gpg"
+        && tar -C / -czf - etc/aulasegura "${AS_MOODLE#/}/config.php" | "${cifrar[@]}" "$destino/configuracion.tar.gz.gpg" \
+        && copia_versiones_bd > "$destino/versiones.txt"
     } || { rm -rf "$destino"; error "Copia: falló la copia o el cifrado con la clave $gpg; se descarta."; }
     (cd "$destino" && sha256sum ./* > SHA256SUMS) && copias_firmar "$destino" \
         || { rm -rf "$destino"; error "Copia: no se pudo calcular o firmar SHA256SUMS; se descarta."; }
@@ -624,6 +633,16 @@ orden_restaurar() {
     [[ -n "$origen" ]] || error "Indica el directorio de la copia."
     copia="$origen"
     copia_verificar "$origen" "$pub" "$sin_firma"
+    if [[ -f "$origen/versiones.txt" ]]; then
+        local incompatibles
+        if ! incompatibles="$(copia_versiones_compatibles "$origen/versiones.txt")"; then
+            fallo "La copia es de versiones más nuevas que el código instalado; Moodle no puede volver atrás:"
+            [[ -z "$incompatibles" ]] || printf '%s\n' "$incompatibles" >&2
+            error "Instala antes esas versiones (aulasegura versiones fijar ... y aulasegura actualizar) y vuelve a restaurar. No se ha cambiado nada."
+        fi
+    else
+        aviso "La copia no indica sus versiones (es de una versión anterior de Aula Segura): se comprobará tras restaurar."
+    fi
     claro="$(umask 077; mktemp -d -p /var/tmp aulasegura-restaurar.XXXXXX)"
     chmod 0700 "$claro"
     # shellcheck disable=SC2064
@@ -677,6 +696,16 @@ orden_restaurar() {
     fi
     if [[ "$(conf_valor ENTRA_AUTENTICACION)" == "certificado" ]]; then entra_certificado_publicar; fi
     moodle_cli admin/cli/purge_caches.php
+    local pendiente=0
+    moodle_cli admin/cli/upgrade.php --is-pending >/dev/null 2>&1 || pendiente=$?
+    if (( pendiente == 2 )); then
+        # La copia es de versiones anteriores al código: se pone al día como en una actualización.
+        ui_ejecutar "Poniendo al día la base de datos restaurada (upgrade.php)" \
+            moodle_cli admin/cli/upgrade.php --non-interactive --allow-unstable \
+            || error "La base de datos restaurada no se pudo poner al día con el código instalado. El sitio queda en mantenimiento y sin cron; la copia del estado anterior está en ${COPIA_ULTIMA:-$(conf_valor COPIAS_DIR)}."
+    elif (( pendiente != 0 )); then
+        error "No se pudo comprobar la base de datos restaurada (upgrade.php --is-pending). El sitio queda en mantenimiento y sin cron."
+    fi
     moodle_cli admin/cli/maintenance.php --disable >/dev/null
     con_systemd && systemctl start aulasegura-cron.timer || true
     registrar "restaurar $copia$( (( sin_firma )) && printf ' sin-firma')"

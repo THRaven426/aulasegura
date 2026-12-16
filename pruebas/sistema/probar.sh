@@ -435,6 +435,14 @@ if command -v openssl >/dev/null 2>&1 && openssl genpkey -algorithm ed25519 -out
     printf 'x' > "$TMP/copia/otro.txt"
     falso "copia con un fichero inesperado: se rechaza" verificar
     nueva_copia
+    printf 'core 2026100502\nauth_oidc 2026100502\n' > "$TMP/copia/versiones.txt"
+    falso "versiones.txt fuera de SHA256SUMS: se rechaza" verificar
+    (cd "$TMP/copia" && sha256sum ./* > SHA256SUMS.nuevo && grep -v 'SHA256SUMS' SHA256SUMS.nuevo > SHA256SUMS; rm -f SHA256SUMS.nuevo)
+    copias_firmar "$TMP/copia"
+    cierto "copia con versiones.txt firmado: se acepta" verificar
+    printf 'core 2099010100\n' >> "$TMP/copia/versiones.txt"
+    falso "versiones.txt manipulado: no supera las sumas" verificar
+    nueva_copia
     openssl pkey -in "$TMP/prueba-ed25519.key" -pubout -out "$TMP/otro-servidor.pub" 2>/dev/null
     falso "copia firmada por otro servidor con la clave local: se rechaza" verificar "$TMP/otro-servidor.pub"
     cierto "--clave-publica con la clave del servidor de origen: se acepta" verificar "$AS_COPIAS_FIRMA_PUB"
@@ -448,6 +456,21 @@ if command -v openssl >/dev/null 2>&1 && openssl genpkey -algorithm ed25519 -out
 else
     saltar "firma de las copias" "openssl sin Ed25519"
 fi
+
+seccion "Versiones de la copia frente al código instalado"
+compatibles() {
+    (
+        as_cli() { printf 'core 2026100502\nauth_oidc 2026100502\nlocal_aulasegura 2026121701\n'; }
+        printf '%b' "$1" > "$TMP/versiones.txt"
+        copia_versiones_compatibles "$TMP/versiones.txt"
+    ) 2>/dev/null
+}
+cierto "mismas versiones: compatible" compatibles 'core 2026100502\nauth_oidc 2026100502\n'
+cierto "copia más antigua: compatible (se pone al día al restaurar)" compatibles 'core 2025100500\nauth_oidc 2025100500\n'
+cierto "plugin de la copia que ya no está en el código: no impide restaurar" compatibles 'core 2026100502\nmod_viejo 2030010100\n'
+falso "plugin más nuevo en la copia: incompatible" compatibles 'core 2026100502\nauth_oidc 2026100503\n'
+igual "se indica qué componente y qué versiones" "$(compatibles 'auth_oidc 2026100503\n')" "    auth_oidc: copia 2026100503, código instalado 2026100502"
+falso "Moodle más nuevo en la copia: incompatible" compatibles 'core 2026100502.01\n'
 
 seccion "Versiones fijadas (versiones.conf)"
 for v in v5.3.2 v5.4.0 v10.0.12 MOODLE_503_STABLE MOODLE_39_STABLE; do cierto "referencia de Moodle válida: $v" version_ref_valida moodle "$v"; done
