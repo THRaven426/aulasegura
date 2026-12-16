@@ -49,6 +49,7 @@ final class privacy_provider_test extends \core_privacy\tests\provider_testcase 
         $DB->insert_record('local_aulasegura_notif', (object) ['certid' => $cert->id, 'userid' => $userid,
             'destinatarios' => 'rrhh@example.invalid', 'comentario' => 'Comentario privado', 'ip' => '10.0.0.1',
             'timecreated' => 1790000000]);
+        dispositivo::registrar($userid, 'sid-' . $userid, '10.0.0.7', 'Mozilla/5.0 (X11; Linux x86_64; rv:133.0) Firefox/133.0');
         return $cert;
     }
 
@@ -56,7 +57,7 @@ final class privacy_provider_test extends \core_privacy\tests\provider_testcase 
         $this->resetAfterTest();
         $coleccion = provider::get_metadata(new \core_privacy\local\metadata\collection('local_aulasegura'));
         $nombres = array_map(fn($i) => $i->get_name(), $coleccion->get_collection());
-        foreach (['local_aulasegura_cert', 'local_aulasegura_notif', 'email', 'syslog'] as $nombre) {
+        foreach (['local_aulasegura_cert', 'local_aulasegura_notif', 'local_aulasegura_acceso', 'email', 'syslog'] as $nombre) {
             $this->assertContains($nombre, $nombres);
         }
     }
@@ -90,6 +91,10 @@ final class privacy_provider_test extends \core_privacy\tests\provider_testcase 
         $this->assertSame('Comentario privado', $datos->notificaciones[0]->comentario);
         $this->assertSame('10.0.0.1', $datos->notificaciones[0]->ip);
         $this->assertObjectNotHasProperty('firma', $datos->certificados[0]);
+        $this->assertCount(1, $datos->accesos);
+        $this->assertSame('Firefox 133', $datos->accesos[0]->navegador);
+        $this->assertSame('10.0.0.7', $datos->accesos[0]->ip);
+        $this->assertObjectNotHasProperty('sidhash', $datos->accesos[0]);
     }
 
     public function test_borrar_usuario(): void {
@@ -105,11 +110,25 @@ final class privacy_provider_test extends \core_privacy\tests\provider_testcase 
         $this->assertSame('', (string) $notif->comentario);
         $this->assertSame('', (string) $notif->ip);
         $this->assertTrue($DB->record_exists('local_aulasegura_cert', ['userid' => $usuario->id]));
+        $this->assertFalse($DB->record_exists('local_aulasegura_acceso', ['userid' => $usuario->id]));
         $notif = $DB->get_record('local_aulasegura_notif', ['userid' => $otro->id]);
         $this->assertSame('Comentario privado', $notif->comentario);
+        $this->assertTrue($DB->record_exists('local_aulasegura_acceso', ['userid' => $otro->id]));
 
         provider::delete_data_for_users(new approved_userlist($sistema, 'local_aulasegura', [$otro->id]));
         $this->assertSame('', (string) $DB->get_field('local_aulasegura_notif', 'ip', ['userid' => $otro->id]));
+        $this->assertFalse($DB->record_exists('local_aulasegura_acceso', ['userid' => $otro->id]));
+    }
+
+    public function test_contexto_solo_accesos(): void {
+        $this->resetAfterTest();
+        $usuario = $this->getDataGenerator()->create_user();
+        dispositivo::registrar($usuario->id, 'sid', '10.0.0.8', '');
+        $sistema = \context_system::instance();
+        $this->assertEquals([$sistema->id], provider::get_contexts_for_userid($usuario->id)->get_contextids());
+        $lista = new userlist($sistema, 'local_aulasegura');
+        provider::get_users_in_context($lista);
+        $this->assertContains((int) $usuario->id, array_map('intval', $lista->get_userids()));
     }
 
     public function test_borrar_contexto(): void {
@@ -119,7 +138,9 @@ final class privacy_provider_test extends \core_privacy\tests\provider_testcase 
         $this->datos($usuario->id);
         provider::delete_data_for_all_users_in_context(\context_user::instance($usuario->id));
         $this->assertSame('10.0.0.1', $DB->get_field('local_aulasegura_notif', 'ip', ['userid' => $usuario->id]));
+        $this->assertTrue($DB->record_exists('local_aulasegura_acceso', ['userid' => $usuario->id]));
         provider::delete_data_for_all_users_in_context(\context_system::instance());
         $this->assertSame('', (string) $DB->get_field('local_aulasegura_notif', 'ip', ['userid' => $usuario->id]));
+        $this->assertSame(0, $DB->count_records('local_aulasegura_acceso'));
     }
 }

@@ -114,6 +114,16 @@ class vista {
     }
 
     /**
+     * Fecha y hora cortas.
+     *
+     * @param int $marca
+     * @return string
+     */
+    public static function fechahora(int $marca): string {
+        return $marca > 0 ? userdate($marca, get_string('strftimedatetimeshort', 'core_langconfig')) : '-';
+    }
+
+    /**
      * Pestañas del panel.
      *
      * @param string $actual

@@ -76,7 +76,18 @@ foreach ($admins as $id) {
 $comprobar('op.acc.6', 'Administradores locales con TOTP registrado', !$sintotp, implode(', ', $sintotp));
 $comprobar('op.acc.6', 'Política de contraseñas (mín. 14, complejidad)', !empty($CFG->passwordpolicy) && $CFG->minpasswordlength >= 14);
 $comprobar('op.acc.6', 'Bloqueo por intentos fallidos', (int) $CFG->lockoutthreshold > 0 && (int) $CFG->lockoutthreshold <= 10);
-$comprobar('op.acc.6', 'Caducidad de sesión por inactividad <= 8 h', (int) $CFG->sessiontimeout <= 8 * 3600);
+$comprobar(
+    'op.acc.6',
+    'Caducidad de sesión por inactividad entre 30 min y 4 h',
+    (int) $CFG->sessiontimeout >= 1800 && (int) $CFG->sessiontimeout <= 14400,
+    intdiv((int) $CFG->sessiontimeout, 60) . ' min'
+);
+$comprobar(
+    'op.acc.6',
+    'Sesiones simultáneas por usuario limitadas (1 a 3)',
+    (int) ($CFG->limitconcurrentlogins ?? 0) >= 1 && (int) ($CFG->limitconcurrentlogins ?? 0) <= 3,
+    (string) (int) ($CFG->limitconcurrentlogins ?? 0)
+);
 $comprobar('op.acc.1', 'Acceso sólo autenticado (forcelogin) y sin invitados', !empty($CFG->forcelogin) && empty($CFG->guestloginbutton));
 $comprobar('op.acc.1', 'Sin autorregistro', empty($CFG->registerauth));
 $comprobar('mp.com.2', 'Cookies sólo por HTTPS', !empty($CFG->cookiesecure) && str_starts_with($CFG->wwwroot, 'https://'));
@@ -145,6 +156,17 @@ $comprobar('mp.per.3/4', 'Hay cursos obligatorios activos', $DB->record_exists_s
 ));
 
 $comprobar('mp.s.2', 'Limpieza forzada del HTML mostrado (forceclean)', !empty($CFG->forceclean));
+$comprobar(
+    'RGPD',
+    'Aviso de privacidad obligatorio y activo (tool_policy)',
+    \local_aulasegura\politica::activa(),
+    get_config('core', 'sitepolicyhandler') === 'tool_policy' ? '' : 'sitepolicyhandler no es tool_policy'
+);
+$comprobar(
+    'RGPD',
+    'Contacto con el delegado de protección de datos activado',
+    (bool) get_config('tool_dataprivacy', 'contactdataprotectionofficer')
+);
 
 $justificadas = [\local_aulasegura\rol::GESTOR => ['local/aulasegura:importar']];
 $admins = array_map('intval', $admins);

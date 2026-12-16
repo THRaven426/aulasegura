@@ -72,6 +72,15 @@ class provider implements
             'ip' => 'privacy:metadata:notif:ip',
             'timecreated' => 'privacy:metadata:notif:timecreated',
         ], 'privacy:metadata:notif');
+        $collection->add_database_table('local_aulasegura_acceso', [
+            'userid' => 'privacy:metadata:acceso:userid',
+            'timecreated' => 'privacy:metadata:acceso:timecreated',
+            'ip' => 'privacy:metadata:acceso:ip',
+            'navegador' => 'privacy:metadata:acceso:navegador',
+            'sistema' => 'privacy:metadata:acceso:sistema',
+            'tipo' => 'privacy:metadata:acceso:tipo',
+            'sidhash' => 'privacy:metadata:acceso:sidhash',
+        ], 'privacy:metadata:acceso');
         $collection->add_external_location_link(
             'email',
             ['destinatarios' => 'privacy:metadata:notif:destinatarios'],
@@ -98,7 +107,8 @@ class provider implements
     protected static function tiene_datos(int $userid): bool {
         global $DB;
         return $DB->record_exists_select('local_aulasegura_cert', 'userid = ? OR revocadopor = ?', [$userid, $userid])
-            || $DB->record_exists('local_aulasegura_notif', ['userid' => $userid]);
+            || $DB->record_exists('local_aulasegura_notif', ['userid' => $userid])
+            || $DB->record_exists('local_aulasegura_acceso', ['userid' => $userid]);
     }
 
     /**
@@ -127,6 +137,7 @@ class provider implements
         $userlist->add_from_sql('userid', 'SELECT userid FROM {local_aulasegura_cert}', []);
         $userlist->add_from_sql('revocadopor', 'SELECT revocadopor FROM {local_aulasegura_cert} WHERE revocadopor > 0', []);
         $userlist->add_from_sql('userid', 'SELECT userid FROM {local_aulasegura_notif}', []);
+        $userlist->add_from_sql('userid', 'SELECT userid FROM {local_aulasegura_acceso}', []);
     }
 
     /**
@@ -185,10 +196,17 @@ class provider implements
                 'id',
                 'id, certid, destinatarios, comentario, ip, timecreated'
             ));
+            $accesos = array_values($DB->get_records(
+                'local_aulasegura_acceso',
+                ['userid' => $userid],
+                'timecreated, id',
+                'id, timecreated, ip, navegador, sistema, tipo'
+            ));
             writer::with_context($contexto)->export_data([get_string('pluginname', 'local_aulasegura')], (object) [
                 'certificados' => self::fechas($certs),
                 'revocados' => self::fechas($revocados),
                 'notificaciones' => self::fechas($notifs),
+                'accesos' => self::fechas($accesos),
             ]);
         }
     }
@@ -211,7 +229,7 @@ class provider implements
     }
 
     /**
-     * Borra comentario e IP de las notificaciones.
+     * Borra comentario e IP de las notificaciones y los accesos guardados.
      *
      * @param array $userids
      */
@@ -222,6 +240,7 @@ class provider implements
         }
         [$sql, $params] = $DB->get_in_or_equal($userids);
         $DB->execute("UPDATE {local_aulasegura_notif} SET ip = '', comentario = '' WHERE userid $sql", $params);
+        $DB->delete_records_select('local_aulasegura_acceso', "userid $sql", $params);
     }
 
     /**
@@ -235,6 +254,7 @@ class provider implements
             return;
         }
         $DB->execute("UPDATE {local_aulasegura_notif} SET ip = '', comentario = ''");
+        $DB->delete_records('local_aulasegura_acceso');
     }
 
     /**

@@ -86,5 +86,38 @@ function xmldb_local_aulasegura_upgrade($oldversion) {
         upgrade_plugin_savepoint(true, 2026121603, 'local', 'aulasegura');
     }
 
+    if ($oldversion < 2026121700) {
+        $tabla = new xmldb_table('local_aulasegura_acceso');
+        $tabla->add_field('id', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL, XMLDB_SEQUENCE, null);
+        $tabla->add_field('userid', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL, null, null);
+        $tabla->add_field('timecreated', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL, null, '0');
+        $tabla->add_field('ip', XMLDB_TYPE_CHAR, '45', null, null, null, null);
+        $tabla->add_field('navegador', XMLDB_TYPE_CHAR, '64', null, null, null, null);
+        $tabla->add_field('sistema', XMLDB_TYPE_CHAR, '64', null, null, null, null);
+        $tabla->add_field('tipo', XMLDB_TYPE_CHAR, '16', null, null, null, null);
+        $tabla->add_field('sidhash', XMLDB_TYPE_CHAR, '64', null, null, null, null);
+        $tabla->add_key('primary', XMLDB_KEY_PRIMARY, ['id']);
+        $tabla->add_index('userid', XMLDB_INDEX_NOTUNIQUE, ['userid']);
+        $tabla->add_index('sidhash', XMLDB_INDEX_NOTUNIQUE, ['sidhash']);
+        $tabla->add_index('timecreated', XMLDB_INDEX_NOTUNIQUE, ['timecreated']);
+        if (!$dbman->table_exists($tabla)) {
+            $dbman->create_table($tabla);
+        }
+        if (get_config('local_aulasegura', 'sesion_minutos') === false) {
+            $actual = (int) get_config('core', 'sessiontimeout');
+            set_config(
+                'sesion_minutos',
+                $actual > 0 ? \local_aulasegura\sesion::ajustar(intdiv($actual, 60)) : \local_aulasegura\sesion::DEFECTO,
+                'local_aulasegura'
+            );
+        }
+        if (get_config('local_aulasegura', 'sesiones_simultaneas') === false) {
+            set_config('sesiones_simultaneas', \local_aulasegura\sesion::SIMULTANEAS_DEFECTO, 'local_aulasegura');
+        }
+        \local_aulasegura\sesion::aplicar();
+        \local_aulasegura\dispositivo::menu_usuario();
+        upgrade_plugin_savepoint(true, 2026121700, 'local', 'aulasegura');
+    }
+
     return true;
 }
