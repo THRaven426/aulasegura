@@ -99,7 +99,7 @@ $comprobar(
 $retencion = (int) get_config('logstore_standard', 'loglifetime');
 $comprobar('op.exp.8', 'Retención de registros >= 365 días', $retencion === 0 || $retencion >= 365, $retencion . ' días');
 $registroauditoria = '/var/log/aulasegura/auditoria.log';
-$socketsyslog = @filetype('/dev/log') === 'socket';
+$socketsyslog = \local_aulasegura\auditoria::syslog_disponible();
 $ultimaauditoria = @filemtime($registroauditoria) ?: 0;
 if (!get_config('local_aulasegura', 'auditoria_syslog')) {
     $anotar('op.exp.8', 'Auditoría a syslog', FALLA, 'AUDITORIA_SYSLOG desactivada');

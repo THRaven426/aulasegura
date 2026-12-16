@@ -17,6 +17,8 @@ ProtectHome=true
 ProtectKernelTunables=true
 ProtectKernelModules=true
 ProtectControlGroups=true
-RestrictSUIDSGID=true
+# Sin RestrictSUIDSGID: Moodle crea sus directorios con el bit setgid (directorypermissions 02770) y
+# systemd lo impediría (EPERM), con lo que el cron fallaría en cada ejecución. NoNewPrivileges ya
+# impide ganar privilegios con ejecutables setuid/setgid.
 RestrictRealtime=true
 LockPersonality=true

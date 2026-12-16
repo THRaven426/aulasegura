@@ -858,7 +858,8 @@ instalar_moodle() {
         || error "No se pudo fijar la contraseña de la cuenta local de seguridad."
     ok "Cuenta local «$ADMIN_USUARIO» creada"
     info "Aplicando configuración de seguridad, apariencia e idiomas..."
-    as_cli configurar.php
+    # ClamAV arranca más tarde (paso de tareas), que vuelve a aplicar la configuración con el antivirus.
+    as_cli configurar.php --antivirus-pendiente
     if [[ "$lang" != "en" ]]; then
         moodle_cli admin/cli/cfg.php --name=lang --set="$lang" >/dev/null
     fi
@@ -904,7 +905,11 @@ tareas() {
         else
             ok "Cron cada minuto y copia diaria (02:40) con systemd"
         fi
-        command -v auditctl >/dev/null && ok "auditd vigila configuración, código, sistema y ejecuciones del servidor web"
+        if auditctl -l 2>/dev/null | grep -q aulasegura_codigo; then
+            ok "auditd vigila configuración, código, sistema y ejecuciones del servidor web"
+        elif command -v auditctl >/dev/null; then
+            aviso "auditd no tiene cargadas las reglas de Aula Segura (¿núcleo sin auditoría?): revisa «systemctl status auditd»."
+        fi
         systemctl enable --now fail2ban >/dev/null 2>&1 || true
         systemctl enable --now chrony >/dev/null 2>&1 || true
     else

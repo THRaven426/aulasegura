@@ -5,6 +5,12 @@
 - Las cuentas locales nuevas entraban en un bucle de redirecciones entre el aviso de privacidad y el registro obligatorio del TOTP, y no podían iniciar sesión. Ahora se acepta primero el aviso y después se registra el TOTP.
 - El aviso de privacidad se dirige sólo a usuarios identificados: ya no aparece a los visitantes la franja «debe aceptar nuestras políticas» en la pantalla de acceso ni en la verificación pública de certificados. Las instalaciones existentes se corrigen al actualizar, sin pedir de nuevo la aceptación.
 - Capturas del README rehechas sobre una instalación limpia: la ficha de usuario y la verificación de certificados mostraban un error.
+- Probado en un Ubuntu 24.04 real con systemd:
+  - El cron de Moodle (`aulasegura-cron.service`) fallaba en cada ejecución: `RestrictSUIDSGID` impedía crear los directorios setgid de `moodledata`. Se quita esa opción (`NoNewPrivileges` se mantiene). Las instalaciones existentes se corrigen con `aulasegura actualizar`, que vuelve a aplicar las plantillas.
+  - La auditoría no llegaba a syslog: con systemd `/dev/log` es un enlace al socket de journald y no se reconocía como socket, así que se desviaba al registro de errores de PHP, `comprobar` lo marcaba como fallo y la cárcel `aulasegura-acceso` de fail2ban no veía los inicios de sesión fallidos.
+  - Las cárceles de fail2ban de Aula Segura no arrancaban tras una instalación nueva hasta reiniciar, porque sus registros aún no existían: se crean antes de recargar fail2ban.
+  - `composer audit` no llegaba a ejecutarse con el composer de Ubuntu 24.04 (2.7), que no admite `--abandoned`: la opción se usa sólo si composer la conoce.
+  - La instalación ya no muestra un falso «ERROR» de antivirus antes de arrancar ClamAV, ni da por buena la vigilancia de auditd si sus reglas no se han cargado.
 
 ## Sin publicar — Actualizaciones con vuelta atrás, versiones fijadas y copias opcionales
 

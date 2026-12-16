@@ -859,6 +859,14 @@ fail2ban_aplicar() {
     [[ -d /etc/fail2ban/jail.d && -d /etc/fail2ban/filter.d ]] || return 0
     install -m 0644 "$pl/fail2ban-filtro.conf" /etc/fail2ban/filter.d/aulasegura-acceso.conf
     install -m 0644 "$pl/fail2ban-jail.conf" /etc/fail2ban/jail.d/aulasegura.conf
+    # fail2ban no arranca una cárcel cuyo logpath no existe (y la recarga falla): en una instalación nueva
+    # nginx aún no ha creado su registro y rsyslog aún no ha escrito en el de auditoría.
+    install -d -m 0750 -o root -g adm /var/log/nginx/aulasegura
+    [[ -e /var/log/nginx/aulasegura/error.log ]] || install -m 0640 -o root -g adm /dev/null /var/log/nginx/aulasegura/error.log
+    if [[ -d "$AS_LOG" && ! -e "$AS_LOG/auditoria.log" ]]; then
+        install -m 0640 -o root -g adm /dev/null "$AS_LOG/auditoria.log"
+        chown syslog:adm "$AS_LOG/auditoria.log" 2>/dev/null || true
+    fi
     if servicio_activo fail2ban; then
         fail2ban-client reload >/dev/null 2>&1 || aviso "fail2ban no aceptó la configuración (fail2ban-client -t)."
     fi
@@ -1132,8 +1140,12 @@ composer_instalar() {
 
 composer_auditar() {
     cd "$AS_MOODLE" || return 1
+    local extra=()
+    # El composer de Ubuntu 24.04 (2.7) no conoce --abandoned: con la opción, la auditoría no llegaba a hacerse.
+    COMPOSER_ALLOW_SUPERUSER=1 COMPOSER_HOME=/root/.composer composer audit --help 2>/dev/null \
+        | grep -q -- '--abandoned' && extra+=(--abandoned=report)
     COMPOSER_ALLOW_SUPERUSER=1 COMPOSER_HOME=/root/.composer \
-        composer audit --locked --no-dev --no-interaction --no-plugins --abandoned=report --format=plain
+        composer audit --locked --no-dev --no-interaction --no-plugins "${extra[@]}" --format=plain
 }
 
 tls_asistente() {
