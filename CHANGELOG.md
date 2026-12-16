@@ -11,6 +11,12 @@
   - Las cárceles de fail2ban de Aula Segura no arrancaban tras una instalación nueva hasta reiniciar, porque sus registros aún no existían: se crean antes de recargar fail2ban.
   - `composer audit` no llegaba a ejecutarse con el composer de Ubuntu 24.04 (2.7), que no admite `--abandoned`: la opción se usa sólo si composer la conoce.
   - La instalación ya no muestra un falso «ERROR» de antivirus antes de arrancar ClamAV, ni da por buena la vigilancia de auditd si sus reglas no se han cargado.
+- Revisión de todas las opciones del instalador y de la orden `aulasegura` en Ubuntu 24.04 (instalación con preguntas, `--config`, `--fuentes`, `--pruebas`, `--sin-cursos`, `--sin-cortafuegos`, sin systemd):
+  - La instalación con preguntas abortaba («unbound variable») al llegar al endurecimiento de SSH, las copias, el SMTP o el antivirus si esas variables no venían de un fichero de configuración. Los valores por defecto del correo del administrador y del remitente usaban el dominio sin la primera etiqueta aunque el nombre sólo tuviera dos (`formacion.local` daba `seguridad@local`).
+  - El instalador valida los correos del administrador, de soporte y del remitente, el puerto y la seguridad SMTP (`tls`, `ssl`, `ninguna`), los días de registros y de copias, el tamaño máximo de subida, el antivirus (`si`/`no`) y la zona horaria (debe existir en `/usr/share/zoneinfo`): un valor incorrecto se vuelve a preguntar o, con `--config`, detiene la instalación antes de cambiar nada.
+  - El endurecimiento de SSH se descartaba en servidores con `ssh.socket` (Ubuntu 24.04), porque `sshd -T` fallaba al no existir `/run/sshd`: se crea antes de validar. `comprobar` también lo crea antes de leer la configuración efectiva.
+  - `aulasegura restaurar` aceptaba una copia hecha con versiones de Moodle o de plugins más nuevas que el código instalado: la base de datos quedaba restaurada con una actualización pendiente que no se podía aplicar y el cron detenido. Las copias guardan ahora `versiones.txt` (firmado con el resto) y `restaurar` las compara antes de cambiar nada; si la copia es más nueva indica qué versiones instalar. Tras restaurar ejecuta `upgrade.php` si la copia es más antigua que el código.
+  - nginx servía sin sesión los ficheros de la plantilla de curso (`/local/aulasegura/plantilla/`) y los `.md` de los plugins: se deniegan. La descarga de la plantilla desde la administración no cambia.
 
 ## Sin publicar — Actualizaciones con vuelta atrás, versiones fijadas y copias opcionales
 
