@@ -116,6 +116,24 @@ falso "texto corto con comillas dobles" texto_corto_valido 'di "hola"'
 falso "texto corto de más de 300 caracteres" texto_corto_valido "$(printf 'x%.0s' {1..301})"
 cierto "método de Entra: certificado" entra_metodo_valido certificado
 falso "método de Entra no válido" entra_metodo_valido clave
+for v in 1 587 65535; do cierto "puerto válido: $v" puerto_valido "$v"; done
+for v in 0 65536 "" abc 0587 "-1" "1+1" 'a[$(id)]'; do falso "puerto no válido: «$v»" puerto_valido "$v"; done
+for v in 1 1024 99999; do cierto "subida válida: $v MB" subida_valida "$v"; done
+for v in 0 100000 mucho "1024MB" "1e3"; do falso "subida no válida: «$v»" subida_valida "$v"; done
+cierto "días de registros válidos" registros_dias_validos 730
+falso "días de registros no válidos" registros_dias_validos "dos años"
+cierto "días de copias válidos" copias_dias_validos 30
+falso "días de copias no válidos" copias_dias_validos 0
+for v in tls ssl ninguna; do cierto "seguridad SMTP: $v" smtp_seguridad_valida "$v"; done
+for v in TSL starttls ""; do falso "seguridad SMTP no válida: «$v»" smtp_seguridad_valida "$v"; done
+if [[ -f /usr/share/zoneinfo/Europe/Madrid ]]; then
+    for v in Europe/Madrid Atlantic/Canary UTC America/Argentina/Buenos_Aires; do cierto "zona horaria: $v" zona_horaria_valida "$v"; done
+    for v in Marte/Olympus "Europe/Madrid " ../../etc/passwd "" "/Europe/Madrid"; do falso "zona horaria no válida: «$v»" zona_horaria_valida "$v"; done
+else
+    saltar "zonas horarias" "sin /usr/share/zoneinfo"
+fi
+for v in seguridad@empresa.es a.b+c@sub.empresa.local; do cierto "correo válido: $v" correo_valido "$v"; done
+for v in "no-es-correo" "a@b" "a@@b.es" "a b@c.es" "a..b@c.es"; do falso "correo no válido: «$v»" correo_valido "$v"; done
 
 seccion "Imágenes"
 printf '\x89PNG\r\n\x1a\n\0\0\0\rIHDR' > "$TMP/logo.png"

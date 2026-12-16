@@ -651,6 +651,29 @@ si_no_valido() {
     return 1
 }
 
+# Entero entre $2 y $3 (sin ceros a la izquierda ni signos: se usa en aritmética de bash y en plantillas).
+entero_valido() {
+    [[ "$1" =~ ^[1-9][0-9]{0,5}$ ]] && (( $1 >= $2 && $1 <= $3 )) && return 0
+    aviso "Indica un número entre $2 y $3."
+    return 1
+}
+subida_valida() { entero_valido "$1" 1 99999; }
+registros_dias_validos() { entero_valido "$1" 1 99999; }
+copias_dias_validos() { entero_valido "$1" 1 9999; }
+puerto_valido() { entero_valido "$1" 1 65535; }
+
+smtp_seguridad_valida() {
+    [[ "$1" =~ ^(tls|ssl|ninguna)$ ]] && return 0
+    aviso "Responde «tls», «ssl» o «ninguna»."
+    return 1
+}
+
+zona_horaria_valida() {
+    [[ "$1" =~ ^[A-Za-z][A-Za-z0-9_+-]*(/[A-Za-z0-9_+-]+){0,2}$ && -f "/usr/share/zoneinfo/$1" ]] && return 0
+    aviso "Zona horaria no válida: «$1» (p. ej. Europe/Madrid, Atlantic/Canary)."
+    return 1
+}
+
 conf_quitar() {
     local clave="$1" fichero="${2:-$AS_CONF}" tmp
     [[ -f "$fichero" ]] || return 0
@@ -2003,7 +2026,7 @@ preguntas_copias() {
         return 0
     fi
     preguntar COPIAS_DIR "Directorio de copias de seguridad" "/var/backups/aulasegura"
-    preguntar COPIAS_DIAS "Días de retención de copias" "30"
+    preguntar_valido COPIAS_DIAS "Días de retención de copias" "${COPIAS_DIAS:-30}" copias_dias_validos
     explicar "Opcional: copia diaria también fuera del servidor por SSH (rsync). Prepara antes la clave SSH de root y known_hosts."
     preguntar COPIAS_REMOTO "Destino remoto de las copias usuario@servidor:/ruta (vacío para ninguno)" ""
     explicar "Las copias se cifran siempre con una clave pública GPG cuya clave privada se guarda fuera del servidor."

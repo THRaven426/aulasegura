@@ -419,8 +419,8 @@ preguntas() {
     explicar "Es la única cuenta que no entra por Entra ID. Se usa para administrar y en caso de emergencia."
     explicar "Su contraseña (32 caracteres) se genera ahora y se le exigirá TOTP en el primer inicio de sesión."
     preguntar_valido ADMIN_USUARIO "Nombre de usuario" "${ADMIN_USUARIO:-seguridad}" usuario_valido
-    preguntar ADMIN_EMAIL "Correo de la cuenta de seguridad" "seguridad@${FQDN#*.}"
-    preguntar EMAIL_SOPORTE "Correo de soporte que verán los usuarios" "$ADMIN_EMAIL"
+    preguntar_valido ADMIN_EMAIL "Correo de la cuenta de seguridad" "${ADMIN_EMAIL:-seguridad@${FQDN#*.}}" correo_valido
+    preguntar_valido EMAIL_SOPORTE "Correo de soporte que verán los usuarios" "${EMAIL_SOPORTE:-$ADMIN_EMAIL}" correo_valido
 
     titulo "Privacidad"
     explicar "Los usuarios aceptan un aviso de privacidad en su primer acceso; en él figura el contacto del delegado"
@@ -433,14 +433,15 @@ preguntas() {
     explicar "Necesario para los avisos y para que los usuarios notifiquen la finalización."
     preguntar SMTP_HOST "Servidor SMTP (vacío para configurarlo después)" ""
     if [[ -n "$SMTP_HOST" ]]; then
-        preguntar SMTP_PUERTO "Puerto" "587"
-        preguntar SMTP_SEGURIDAD "Seguridad (tls/ssl/ninguna)" "tls"
+        preguntar_valido SMTP_PUERTO "Puerto" "${SMTP_PUERTO:-587}" puerto_valido
+        SMTP_SEGURIDAD="${SMTP_SEGURIDAD,,}"
+        preguntar_valido SMTP_SEGURIDAD "Seguridad (tls/ssl/ninguna)" "${SMTP_SEGURIDAD:-tls}" smtp_seguridad_valida
         preguntar SMTP_USUARIO "Usuario SMTP (vacío si es relé sin autenticación)" ""
         if [[ -n "$SMTP_USUARIO" ]]; then
             preguntar_secreto SMTP_CLAVE "Contraseña SMTP"
         fi
     fi
-    preguntar NOREPLY "Remitente de los correos" "formacion@${FQDN#*.}"
+    preguntar_valido NOREPLY "Remitente de los correos" "${NOREPLY:-formacion@${FQDN#*.}}" correo_valido
 
     titulo "Microsoft Entra ID"
     explicar "Registra antes la aplicación (docs/entra-id.md o entra/registrar-aplicacion.ps1)."
@@ -472,15 +473,16 @@ preguntas() {
     SSH_ORIGEN="$(ssh_origen_normalizar "${SSH_ORIGEN:-}")"
 
     titulo "Operación"
-    preguntar REGISTROS_DIAS "Días de retención de registros" "730"
+    preguntar_valido REGISTROS_DIAS "Días de retención de registros" "${REGISTROS_DIAS:-730}" registros_dias_validos
     preguntar SYSLOG_REMOTO "Servidor syslog/SIEM remoto host:puerto (vacío para ninguno)" ""
     if [[ -n "$SYSLOG_REMOTO" ]]; then
         preguntar SYSLOG_CA "Certificado de la CA del SIEM para enviar por TLS (PEM; vacío: TCP sin cifrar, no recomendado)" ""
     fi
     preguntas_copias
-    preguntar SUBIDA_MB "Tamaño máximo de subida en MB (vídeos)" "1024"
-    preguntar ANTIVIRUS "Analizar ficheros subidos con ClamAV (si/no)" "si"
-    preguntar ZONA_HORARIA "Zona horaria" "Europe/Madrid"
+    preguntar_valido SUBIDA_MB "Tamaño máximo de subida en MB (vídeos)" "${SUBIDA_MB:-1024}" subida_valida
+    ANTIVIRUS="${ANTIVIRUS,,}"; ANTIVIRUS="${ANTIVIRUS/sí/si}"; ANTIVIRUS="${ANTIVIRUS/yes/si}"
+    preguntar_valido ANTIVIRUS "Analizar ficheros subidos con ClamAV (si/no)" "${ANTIVIRUS:-si}" si_no_valido
+    preguntar_valido ZONA_HORARIA "Zona horaria" "${ZONA_HORARIA:-Europe/Madrid}" zona_horaria_valida
     conf_validar
     valores_guardables
 
