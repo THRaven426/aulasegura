@@ -340,7 +340,7 @@ as_cli() {
 }
 
 preguntar() {
-    local var="$1" texto="$2" defecto="${3:-}" respuesta
+    local var="$1" texto="$2" defecto="${3:-}" respuesta=""
     if [[ -n "${!var:-}" ]]; then
         return 0
     fi
@@ -413,7 +413,7 @@ confirmar() {
 }
 
 preguntar_secreto() {
-    local var="$1" texto="$2" respuesta
+    local var="$1" texto="$2" respuesta=""
     if [[ -n "${!var:-}" || "${AS_NO_INTERACTIVO:-0}" == "1" ]]; then
         return 0
     fi
@@ -423,7 +423,7 @@ preguntar_secreto() {
 }
 
 preguntar_si() {
-    local texto="$1" defecto="${2:-s}" respuesta
+    local texto="$1" defecto="${2:-s}" respuesta=""
     if [[ "${AS_NO_INTERACTIVO:-0}" == "1" ]]; then
         [[ "$defecto" == "s" ]]
         return
@@ -2017,7 +2017,7 @@ preguntas_copias() {
     explicar "Copias de seguridad de Aula Segura: diarias, cifradas con GPG y firmadas. Responde «no» sólo si la"
     explicar "organización ya tiene su propia herramienta de copias; entonces debe incluir la base de datos PostgreSQL"
     explicar "(base «aulasegura»), $AS_DATOS y $AS_ETC."
-    COPIAS="${COPIAS,,}"; COPIAS="${COPIAS/sí/si}"
+    COPIAS="${COPIAS:-}"; COPIAS="${COPIAS,,}"; COPIAS="${COPIAS/sí/si}"
     preguntar_valido COPIAS "Copias de Aula Segura (si/no)" "${COPIAS:-si}" si_no_valido
     if [[ "$COPIAS" == "no" ]]; then
         [[ -z "${COPIAS_REMOTO:-}" ]] || aviso "COPIAS=no: se ignora COPIAS_REMOTO ($COPIAS_REMOTO)."

@@ -407,6 +407,10 @@ preguntas() {
     explicar "Pulsa Intro para aceptar el valor entre corchetes."
     preguntar_valido FQDN "Nombre DNS del servidor (p. ej. formacion.empresa.local)" \
         "${FQDN:-$(hostname -f 2>/dev/null || hostname)}" fqdn_valido
+    # Dominio de los correos propuestos: el del nombre DNS, o el nombre entero si sólo tiene dos partes
+    # (con «formacion.local» se proponía «seguridad@local», que no es un correo válido).
+    local dominio="${FQDN#*.}"
+    [[ "$dominio" == *.* ]] || dominio="$FQDN"
     preguntar ORGANIZACION "Nombre de la organización" "Mi organización"
     preguntar NOMBRE_CORTO "Nombre corto de la plataforma" "Formacion"
     preguntar FIRMANTE_NOMBRE "Nombre de quien firma los certificados (vacío para ninguno)" ""
@@ -419,7 +423,7 @@ preguntas() {
     explicar "Es la única cuenta que no entra por Entra ID. Se usa para administrar y en caso de emergencia."
     explicar "Su contraseña (32 caracteres) se genera ahora y se le exigirá TOTP en el primer inicio de sesión."
     preguntar_valido ADMIN_USUARIO "Nombre de usuario" "${ADMIN_USUARIO:-seguridad}" usuario_valido
-    preguntar_valido ADMIN_EMAIL "Correo de la cuenta de seguridad" "${ADMIN_EMAIL:-seguridad@${FQDN#*.}}" correo_valido
+    preguntar_valido ADMIN_EMAIL "Correo de la cuenta de seguridad" "${ADMIN_EMAIL:-seguridad@$dominio}" correo_valido
     preguntar_valido EMAIL_SOPORTE "Correo de soporte que verán los usuarios" "${EMAIL_SOPORTE:-$ADMIN_EMAIL}" correo_valido
 
     titulo "Privacidad"
@@ -434,14 +438,14 @@ preguntas() {
     preguntar SMTP_HOST "Servidor SMTP (vacío para configurarlo después)" ""
     if [[ -n "$SMTP_HOST" ]]; then
         preguntar_valido SMTP_PUERTO "Puerto" "${SMTP_PUERTO:-587}" puerto_valido
-        SMTP_SEGURIDAD="${SMTP_SEGURIDAD,,}"
+        SMTP_SEGURIDAD="${SMTP_SEGURIDAD:-}"; SMTP_SEGURIDAD="${SMTP_SEGURIDAD,,}"
         preguntar_valido SMTP_SEGURIDAD "Seguridad (tls/ssl/ninguna)" "${SMTP_SEGURIDAD:-tls}" smtp_seguridad_valida
         preguntar SMTP_USUARIO "Usuario SMTP (vacío si es relé sin autenticación)" ""
         if [[ -n "$SMTP_USUARIO" ]]; then
             preguntar_secreto SMTP_CLAVE "Contraseña SMTP"
         fi
     fi
-    preguntar_valido NOREPLY "Remitente de los correos" "${NOREPLY:-formacion@${FQDN#*.}}" correo_valido
+    preguntar_valido NOREPLY "Remitente de los correos" "${NOREPLY:-formacion@$dominio}" correo_valido
 
     titulo "Microsoft Entra ID"
     explicar "Registra antes la aplicación (docs/entra-id.md o entra/registrar-aplicacion.ps1)."
@@ -465,7 +469,7 @@ preguntas() {
     titulo "Acceso SSH"
     explicar "Endurece sshd (cifrados modernos, sin reenvíos, 4 intentos) sin dejar fuera a quien administra:"
     explicar "sólo desactiva las contraseñas si hay una cuenta de administración con clave SSH."
-    SSH_ENDURECER="${SSH_ENDURECER,,}"; SSH_ENDURECER="${SSH_ENDURECER/sí/si}"
+    SSH_ENDURECER="${SSH_ENDURECER:-}"; SSH_ENDURECER="${SSH_ENDURECER,,}"; SSH_ENDURECER="${SSH_ENDURECER/sí/si}"
     preguntar_valido SSH_ENDURECER "Endurecer SSH (si/no)" "${SSH_ENDURECER:-si}" si_no_valido
     explicar "IP o redes de administración desde las que se admite SSH, separadas por comas (p. ej. 10.0.0.0/24)."
     explicar "Vacío: desde cualquier origen (no recomendado). Comprueba que incluye la IP desde la que te conectas."
@@ -480,7 +484,7 @@ preguntas() {
     fi
     preguntas_copias
     preguntar_valido SUBIDA_MB "Tamaño máximo de subida en MB (vídeos)" "${SUBIDA_MB:-1024}" subida_valida
-    ANTIVIRUS="${ANTIVIRUS,,}"; ANTIVIRUS="${ANTIVIRUS/sí/si}"; ANTIVIRUS="${ANTIVIRUS/yes/si}"
+    ANTIVIRUS="${ANTIVIRUS:-}"; ANTIVIRUS="${ANTIVIRUS,,}"; ANTIVIRUS="${ANTIVIRUS/sí/si}"; ANTIVIRUS="${ANTIVIRUS/yes/si}"
     preguntar_valido ANTIVIRUS "Analizar ficheros subidos con ClamAV (si/no)" "${ANTIVIRUS:-si}" si_no_valido
     preguntar_valido ZONA_HORARIA "Zona horaria" "${ZONA_HORARIA:-Europe/Madrid}" zona_horaria_valida
     conf_validar

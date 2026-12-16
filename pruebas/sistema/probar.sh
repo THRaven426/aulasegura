@@ -837,6 +837,27 @@ else
     saltar "detección de /dev/log" "no hay php"
 fi
 
+seccion "Preguntas del instalador en modo interactivo (sin fichero de respuestas)"
+# Sin terminal (setsid: sin /dev/tty), cada pregunta toma su valor por defecto. Con set -u, una variable sin valor previo hacía
+# abortar la instalación interactiva («SSH_ENDURECER: unbound variable»).
+interactivo() {
+    (
+        set -u
+        AS_NO_INTERACTIVO=0; FQDN=formacion.local
+        copias_gpg_preparar() { COPIAS_GPG=ABCDEF; return 0; }
+        tls_asistente() { :; }; valores_guardables() { :; }; preguntar_politica() { :; }
+        eval "$(sed -n '/^preguntas() {/,/^}/p' "$RAIZ/instalar.sh")"
+        preguntas </dev/null >/dev/null 2>&1 || exit 1
+        printf '%s|%s|%s|%s|%s|%s' "$SSH_ENDURECER" "$ANTIVIRUS" "$COPIAS" "$ADMIN_EMAIL" "$NOREPLY" "$ZONA_HORARIA"
+    ) 2>/dev/null
+}
+if [[ -f /usr/share/zoneinfo/Europe/Madrid ]]; then
+    igual "las preguntas terminan con los valores por defecto" "$(timeout 60 setsid -w bash -c "$(declare -f interactivo); RAIZ='$RAIZ'; source '$RAIZ/sistema/comun.sh'; interactivo" 2>/dev/null </dev/null)" \
+        "si|si|si|seguridad@formacion.local|formacion@formacion.local|Europe/Madrid"
+else
+    saltar "preguntas en modo interactivo" "sin /usr/share/zoneinfo"
+fi
+
 seccion "Instalador y orden aulasegura"
 salida="$(bash "$RAIZ/instalar.sh" --ayuda 2>&1)"; rc=$?
 igual "instalar.sh --ayuda termina bien" "$rc" "0"
