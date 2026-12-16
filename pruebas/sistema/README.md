@@ -13,6 +13,13 @@
   `sshd`, `sshd -t`/`sshd -T` reales con el fichero incluido en una configuración de prueba.
 - Reglas de ufw para SSH por origen (con `ufw` simulado).
 - Firma de copias: firma buena, manipulada, ausente, de otro servidor, `--sin-firma` y `--clave-publica`.
+- Versiones fijadas: formato de `versiones.conf` (referencias, commits, permisos), ramas, guardar y restablecer,
+  y etiquetas publicadas con `git ls-remote` simulado (anotadas desreferenciadas, versiones nuevas y de otra rama).
+- `aulasegura versiones fijar` (rechazo de otra rama sin `--otra-rama` y de versiones anteriores) y
+  `aulasegura actualizar` sobre un árbol simulado con Moodle, base de datos y servicios simulados: `--simular` sin
+  cambios, actualización correcta, vuelta atrás automática ante un fallo de `upgrade.php`, fallo de la propia vuelta
+  atrás (queda en mantenimiento con instrucciones), `--deshacer`, retención de dos instantáneas y `COPIAS=no`.
+- Copias opcionales (`COPIAS`): migración, temporizador, preguntas del instalador, `comprobar` y `COPIAS_REMOTO`.
 - Plantilla de nginx: gzip sólo en los `location` previstos, orden de los `location` y, si hay `nginx`, `nginx -t`.
 - `ui_rellenar` con acentos y `plural`.
 - Variables fijas que no se toman del entorno y verificación de fuentes locales con git.

@@ -9,11 +9,14 @@ AS_CONF="$AS_ETC/aulasegura.conf"
 AS_SECRETOS="$AS_ETC/secretos.conf"
 AS_TLS="$AS_ETC/tls"
 AS_LOG="${AS_LOG:-/var/log/aulasegura}"
+AS_VERSIONES="$AS_ETC/versiones.conf"
+AS_VUELTA_ATRAS="${AS_VUELTA_ATRAS:-/var/lib/aulasegura/vuelta-atras}"
 # Versiones verificadas, rutas de ejecución y usuario web: valores fijos que no se toman del entorno.
 # shellcheck disable=SC2034
 if ! [[ "$(declare -p AS_COMMIT_MOODLE 2>/dev/null)" =~ ^declare\ -[a-zA-Z]*r ]]; then
-    readonly AS_REF_MOODLE=""
+    readonly AS_REF_MOODLE="v5.3.2"
     readonly AS_COMMIT_MOODLE="07e0b772dd712500fb508b6c0515da33f323b1f6"
+    readonly AS_REF_O365="MOODLE_503_STABLE"
     readonly AS_COMMIT_O365="510cef2cbc098a295b7b30a360dafe0463a9187d"
     readonly AS_HUELLA_PGDG="B97B0AFCAA1A47F044F244A07FCC7D46ACCC4CF8"
     readonly AS_URL_MOODLE="https://github.com/moodle/moodle.git"
@@ -549,6 +552,7 @@ conf_validar() {
         [SESIONES_SIMULTANEAS]='^[123]$'
         [DPO_EMAIL]="$AS_RE_CORREO"
         [SSH_ENDURECER]='^(si|no)$'
+        [COPIAS]='^(si|no)$'
         [CORTAFUEGOS]='^(si|no)$'
         [SMTP_PUERTO]='^([0-9]{1,5})?$'
         [SYSLOG_REMOTO]='^([A-Za-z0-9.-]+:[0-9]{1,5})?$'
@@ -573,13 +577,13 @@ conf_validar() {
 
 conf_cargar() {
     local k
-    for k in FQDN SUBIDA_MB REGISTROS_DIAS COPIAS_DIAS COPIAS_DIR COPIAS_REMOTO SESION_HORAS SMTP_PUERTO SYSLOG_REMOTO SYSLOG_CA ANTIVIRUS \
+    for k in FQDN SUBIDA_MB REGISTROS_DIAS COPIAS COPIAS_DIAS COPIAS_DIR COPIAS_REMOTO SESION_HORAS SMTP_PUERTO SYSLOG_REMOTO SYSLOG_CA ANTIVIRUS \
              COLOR COLOR_ACENTO MODO_COLOR IDIOMA IDIOMAS SESION_MINUTOS SESIONES_SIMULTANEAS DPO_EMAIL POLITICA_PRIVACIDAD \
              SSH_ORIGEN SSH_ENDURECER CORTAFUEGOS; do
         printf -v "$k" '%s' "$(conf_valor "$k")"
     done
     SUBIDA_MB="${SUBIDA_MB:-1024}"; REGISTROS_DIAS="${REGISTROS_DIAS:-730}"
-    COPIAS_DIAS="${COPIAS_DIAS:-30}"; COPIAS_DIR="${COPIAS_DIR:-/var/backups/aulasegura}"
+    COPIAS="${COPIAS:-si}"; COPIAS_DIAS="${COPIAS_DIAS:-30}"; COPIAS_DIR="${COPIAS_DIR:-/var/backups/aulasegura}"
     sesion_minutos_resolver
     SESION_MINUTOS="${SESION_MINUTOS:-60}"; SESIONES_SIMULTANEAS="${SESIONES_SIMULTANEAS:-2}"
     SSH_ENDURECER="${SSH_ENDURECER:-si}"
@@ -656,7 +660,7 @@ conf_quitar() {
     rm -f "$tmp"
 }
 
-# Completa aulasegura.conf de versiones anteriores con las claves nuevas (sesiones y SSH).
+# Completa aulasegura.conf de versiones anteriores con las claves nuevas (sesiones, SSH y copias).
 conf_migrar() {
     if [[ -z "$(conf_valor SESION_MINUTOS)" ]]; then
         SESION_MINUTOS="" SESION_HORAS="$(conf_valor SESION_HORAS)"
@@ -666,6 +670,7 @@ conf_migrar() {
     conf_quitar SESION_HORAS
     [[ -n "$(conf_valor SESIONES_SIMULTANEAS)" ]] || conf_poner SESIONES_SIMULTANEAS 2
     [[ -n "$(conf_valor SSH_ENDURECER)" ]] || conf_poner SSH_ENDURECER si
+    [[ -n "$(conf_valor COPIAS)" ]] || conf_poner COPIAS si
     return 0
 }
 
@@ -956,6 +961,8 @@ permisos_registros() {
     fi
 }
 
+# Descarga exactamente el commit fijado desde la URL oficial (por commit; si el servidor no lo admite, por la
+# referencia) y no da por buena la descarga si el HEAD no es ese commit o si git fsck encuentra objetos dañados.
 git_fijado() {
     local url="$1" ref="$2" commit="$3" destino="$4"
     [[ "$commit" =~ ^[0-9a-f]{40}$ ]] || error "Commit no válido para $url: $commit"
@@ -964,12 +971,15 @@ git_fijado() {
         git init -q "$destino"
         git -C "$destino" remote add origin "$url"
     fi
-    git -C "$destino" -c protocol.version=2 fetch -q --depth 1 origin "${ref:-$commit}" \
-        || git -C "$destino" -c protocol.version=2 fetch -q --depth 1 origin "$commit" \
-        || error "No se pudo descargar $url ($ref $commit)."
+    git -C "$destino" remote set-url origin "$url"
+    git -C "$destino" -c protocol.version=2 fetch -q --depth 1 origin "$commit" \
+        || { [[ -n "$ref" ]] && git -C "$destino" -c protocol.version=2 fetch -q --depth 1 origin "$ref"; } \
+        || error "No se pudo descargar $url (${ref:+$ref }$commit)."
     git -C "$destino" checkout -q --force --detach FETCH_HEAD
     [[ "$(git -C "$destino" rev-parse HEAD)" == "$commit" ]] \
         || error "$url: la versión descargada ($(git -C "$destino" rev-parse HEAD)) no es la esperada ($commit). No se instala."
+    git -C "$destino" fsck --full --strict --no-dangling --no-progress >/dev/null 2>&1 \
+        || error "$url: git fsck encuentra objetos dañados o no válidos en $destino. No se instala."
 }
 
 fuente_git_config_segura() {
@@ -1936,4 +1946,222 @@ copia_verificar() {
         aviso "--sin-firma: la firma de la copia NO es válida con $pub; se restaura igualmente."
     fi
     (cd "$origen" && sha256sum -c --quiet --strict SHA256SUMS) || error "La copia no supera la verificación de integridad."
+}
+
+# Copias de Aula Segura (COPIAS=si) o herramienta externa de la organización (COPIAS=no).
+copias_activas() {
+    [[ "$(conf_valor COPIAS)" != "no" ]]
+}
+
+copias_temporizador_aplicar() {
+    con_systemd || return 0
+    if [[ "${COPIAS:-si}" == "no" ]]; then
+        systemctl disable --now aulasegura-copia.timer >/dev/null 2>&1 || true
+    else
+        systemctl enable --now aulasegura-copia.timer >/dev/null 2>&1
+    fi
+}
+
+preguntas_copias() {
+    explicar "Copias de seguridad de Aula Segura: diarias, cifradas con GPG y firmadas. Responde «no» sólo si la"
+    explicar "organización ya tiene su propia herramienta de copias; entonces debe incluir la base de datos PostgreSQL"
+    explicar "(base «aulasegura»), $AS_DATOS y $AS_ETC."
+    COPIAS="${COPIAS,,}"; COPIAS="${COPIAS/sí/si}"
+    preguntar_valido COPIAS "Copias de Aula Segura (si/no)" "${COPIAS:-si}" si_no_valido
+    if [[ "$COPIAS" == "no" ]]; then
+        [[ -z "${COPIAS_REMOTO:-}" ]] || aviso "COPIAS=no: se ignora COPIAS_REMOTO ($COPIAS_REMOTO)."
+        COPIAS_DIR="${COPIAS_DIR:-/var/backups/aulasegura}"; COPIAS_DIAS="${COPIAS_DIAS:-30}"
+        COPIAS_REMOTO=""; COPIAS_GPG=""; COPIAS_GPG_ORIGEN=""
+        return 0
+    fi
+    preguntar COPIAS_DIR "Directorio de copias de seguridad" "/var/backups/aulasegura"
+    preguntar COPIAS_DIAS "Días de retención de copias" "30"
+    explicar "Opcional: copia diaria también fuera del servidor por SSH (rsync). Prepara antes la clave SSH de root y known_hosts."
+    preguntar COPIAS_REMOTO "Destino remoto de las copias usuario@servidor:/ruta (vacío para ninguno)" ""
+    explicar "Las copias se cifran siempre con una clave pública GPG cuya clave privada se guarda fuera del servidor."
+    while :; do
+        explicar "Indica la ruta a un fichero .asc o la huella de una clave ya importada."
+        preguntar COPIAS_GPG "Clave pública GPG de las copias" ""
+        COPIAS_GPG_ORIGEN="$COPIAS_GPG"
+        copias_gpg_preparar "$COPIAS_GPG" validar && break
+        [[ "${AS_NO_INTERACTIVO:-0}" == "1" ]] && error "COPIAS_GPG no es una clave pública GPG válida."
+        COPIAS_GPG=""
+    done
+}
+
+# Versiones de Moodle y de los plugins de Microsoft: las de esta versión de Aula Segura (AS_REF_*, AS_COMMIT_*) o
+# las que fije el administrador en versiones.conf. Las URL de origen son siempre las oficiales (AS_URL_*).
+version_ref_valida() {
+    case "$1" in
+        moodle) [[ "$2" =~ ^v[0-9]{1,2}\.[0-9]{1,2}\.[0-9]{1,3}$ || "$2" =~ ^MOODLE_[0-9]{2,3}_STABLE$ ]] ;;
+        o365) [[ "$2" =~ ^v20[0-9]{6}_m[0-9]{3}$ || "$2" =~ ^MOODLE_[0-9]{2,3}_STABLE$ ]] ;;
+        *) return 1 ;;
+    esac
+}
+
+version_commit_valido() {
+    [[ "$1" =~ ^[0-9a-f]{40}$ ]]
+}
+
+# Rama mayor de una referencia: v5.3.2, MOODLE_503_STABLE y v20261214_m503 son de la 5.3.
+version_rama() {
+    local n
+    if [[ "$1" =~ ^v([0-9]+)\.([0-9]+)\.[0-9]+$ ]]; then
+        printf '%s.%s' "${BASH_REMATCH[1]}" "${BASH_REMATCH[2]}"
+    elif [[ "$1" =~ ^MOODLE_([0-9]{2,3})_STABLE$ || "$1" =~ ^v[0-9]{8}_m([0-9]{3})$ ]]; then
+        n="${BASH_REMATCH[1]}"
+        if (( ${#n} == 3 )); then printf '%s.%s' "${n:0:1}" "$(( 10#${n:1} ))"; else printf '%s.%s' "${n:0:1}" "${n:1}"; fi
+    else
+        return 1
+    fi
+}
+
+version_url() {
+    case "$1" in
+        moodle) printf '%s' "$AS_URL_MOODLE" ;;
+        o365) printf '%s' "$AS_URL_O365" ;;
+        *) return 1 ;;
+    esac
+}
+
+version_nombre() {
+    case "$1" in
+        moodle) printf 'Moodle' ;;
+        *) printf 'Plugins de Microsoft (auth_oidc, local_o365)' ;;
+    esac
+}
+
+versiones_fichero_seguro() {
+    local f="$1" uid modo
+    [[ -f "$f" && ! -L "$f" ]] || { aviso "$f no es un fichero regular."; return 1; }
+    uid="$(stat -c %u "$f")"; modo="$(stat -c %a "$f")"
+    [[ "$uid" == "0" || "$uid" == "$EUID" ]] && (( (8#$modo & 8#022) == 0 )) \
+        || { aviso "$f debe ser de root y no modificable por otros (chown root:root; chmod 600)."; return 1; }
+}
+
+# Deja en AS_V_{MOODLE,O365}_{REF,COMMIT} las versiones a instalar y en AS_V_*_FIJADA si vienen de versiones.conf.
+versiones_cargar() {
+    local f="$AS_VERSIONES" t T ref commit
+    AS_V_MOODLE_REF="$AS_REF_MOODLE"; AS_V_MOODLE_COMMIT="$AS_COMMIT_MOODLE"; AS_V_MOODLE_FIJADA=0
+    AS_V_O365_REF="$AS_REF_O365"; AS_V_O365_COMMIT="$AS_COMMIT_O365"; AS_V_O365_FIJADA=0
+    [[ -e "$f" ]] || return 0
+    versiones_fichero_seguro "$f" || error "No se usa $f."
+    for t in moodle o365; do
+        T="${t^^}"
+        ref="$(conf_valor "${T}_REF" "$f")"; commit="$(conf_valor "${T}_COMMIT" "$f")"
+        [[ -z "$ref" ]] || version_ref_valida "$t" "$ref" \
+            || error "Valor no válido en $f: ${T}_REF=$ref ($( [[ $t == moodle ]] && echo 'vX.Y.Z o MOODLE_XYZ_STABLE' || echo 'vAAAAMMDD_mXYZ o MOODLE_XYZ_STABLE'))."
+        [[ -z "$commit" ]] || version_commit_valido "$commit" || error "Valor no válido en $f: ${T}_COMMIT=$commit (40 caracteres hexadecimales)."
+        if [[ -n "$commit" ]]; then
+            printf -v "AS_V_${T}_REF" '%s' "$ref"
+            printf -v "AS_V_${T}_COMMIT" '%s' "$commit"
+            printf -v "AS_V_${T}_FIJADA" '%s' 1
+        elif [[ -n "$ref" ]]; then
+            aviso "$f: ${T}_REF=$ref sin ${T}_COMMIT; se usa la versión de Aula Segura (fíjala con «aulasegura versiones fijar»)."
+        fi
+    done
+}
+
+versiones_guardar() {
+    local t="$1" ref="$2" commit="$3" T="${1^^}"
+    version_ref_valida "$t" "$ref" && version_commit_valido "$commit" || error "Versión no válida: $t $ref $commit"
+    if [[ ! -e "$AS_VERSIONES" ]]; then
+        (umask 077; : > "$AS_VERSIONES")
+        printf '# Versiones fijadas con «aulasegura versiones». Vacío: las de Aula Segura.\n' > "$AS_VERSIONES"
+    fi
+    versiones_fichero_seguro "$AS_VERSIONES" || error "No se cambia $AS_VERSIONES."
+    conf_poner "${T}_REF" "$ref" "$AS_VERSIONES"
+    conf_poner "${T}_COMMIT" "$commit" "$AS_VERSIONES"
+    chmod 0600 "$AS_VERSIONES"
+    if (( EUID == 0 )); then chown root:root "$AS_VERSIONES"; fi
+}
+
+versiones_quitar() {
+    local t T
+    [[ -e "$AS_VERSIONES" ]] || return 0
+    for t in "$@"; do
+        T="${t^^}"
+        conf_quitar "${T}_REF" "$AS_VERSIONES"
+        conf_quitar "${T}_COMMIT" "$AS_VERSIONES"
+    done
+    grep -q '^[A-Z]' "$AS_VERSIONES" || rm -f -- "$AS_VERSIONES"
+}
+
+# Etiquetas publicadas en la URL oficial: «etiqueta commit», con las anotadas desreferenciadas (^{}).
+versiones_remotas() {
+    local t="$1" url
+    url="$(version_url "$t")" || return 1
+    GIT_TERMINAL_PROMPT=0 git -c protocol.version=2 ls-remote --tags "$url" \
+        | awk '{r = $2; sub(/^refs\/tags\//, "", r)
+                if (r ~ /\^\{\}$/) {sub(/\^\{\}$/, "", r); p[r] = $1} else if (!(r in e)) e[r] = $1}
+               END {for (r in e) print r, ((r in p) ? p[r] : e[r])}' \
+        | while read -r ref commit; do
+            version_ref_valida "$t" "$ref" && [[ "$ref" == v* ]] && version_commit_valido "$commit" && printf '%s %s\n' "$ref" "$commit"
+        done | sort -V
+    return "${PIPESTATUS[0]}"
+}
+
+# Commit de una etiqueta (o rama MOODLE_XYZ_STABLE) en la URL oficial.
+version_resolver() {
+    local t="$1" ref="$2" url salida commit=""
+    version_ref_valida "$t" "$ref" || return 1
+    url="$(version_url "$t")"
+    if [[ "$ref" == MOODLE_* ]]; then
+        salida="$(GIT_TERMINAL_PROMPT=0 git -c protocol.version=2 ls-remote --heads "$url" "refs/heads/$ref")" || return 1
+        commit="$(awk -v r="refs/heads/$ref" '$2 == r {print $1}' <<<"$salida")"
+    else
+        salida="$(GIT_TERMINAL_PROMPT=0 git -c protocol.version=2 ls-remote --tags "$url" "refs/tags/$ref" "refs/tags/$ref^{}")" || return 1
+        commit="$(awk -v r="refs/tags/$ref" '$2 == r "^{}" {p = $1} $2 == r {e = $1} END {print (p != "" ? p : e)}' <<<"$salida")"
+    fi
+    version_commit_valido "$commit" || return 1
+    printf '%s' "$commit"
+}
+
+# Filtra «etiqueta commit» (entrada) y deja las posteriores a DESDE (5.3.2 para Moodle, AAAAMMDD para o365),
+# con «misma» si son de la rama RAMA y «otra» si son de una rama mayor posterior.
+versiones_nuevas() {
+    local t="$1" rama="$2" desde="$3" ref commit r v
+    while read -r ref commit; do
+        r="$(version_rama "$ref")" || continue
+        if [[ "$t" == moodle ]]; then
+            v="${ref#v}"
+            [[ "$v" != "$desde" && "$(printf '%s\n%s\n' "$desde" "$v" | sort -V | tail -n1)" == "$v" ]] || continue
+        else
+            v="${ref#v}"; v="${v%%_*}"
+            [[ "$desde" =~ ^[0-9]{8}$ ]] && (( 10#$v > 10#$desde )) || continue
+        fi
+        if [[ "$r" == "$rama" ]]; then
+            printf '%s %s misma\n' "$ref" "$commit"
+        elif [[ "$(printf '%s\n%s\n' "$rama" "$r" | sort -V | tail -n1)" == "$r" ]]; then
+            printf '%s %s otra\n' "$ref" "$commit"
+        fi
+    done
+}
+
+# Versión de Moodle del código (version.php): «5.3.2 (Build: 20261207)».
+moodle_release() {
+    local f="${1:-$AS_MOODLE}/public/version.php"
+    [[ -f "$f" ]] || f="${1:-$AS_MOODLE}/version.php"
+    [[ -f "$f" ]] || return 0
+    sed -n "s/^\$release *= *'\([^']*\)'.*/\1/p" "$f" | head -n1
+}
+
+git_commit() {
+    [[ -d "$1/.git" ]] || return 0
+    git -c safe.directory="$1" -C "$1" rev-parse --verify -q 'HEAD^{commit}' 2>/dev/null || true
+}
+
+git_fecha() {
+    [[ -d "$1/.git" ]] || return 0
+    git -c safe.directory="$1" -C "$1" log -1 --format=%cd --date=format:%Y%m%d 2>/dev/null || true
+}
+
+# Referencia conocida de un commit instalado (la fijada o la de Aula Segura).
+version_ref_de() {
+    local t="$1" commit="$2" T="${1^^}" v
+    [[ -n "$commit" ]] || return 0
+    v="AS_V_${T}_COMMIT"
+    if [[ "$commit" == "${!v:-}" ]]; then v="AS_V_${T}_REF"; printf '%s' "${!v:-}"; return 0; fi
+    v="AS_COMMIT_${T}"
+    if [[ "$commit" == "${!v}" ]]; then v="AS_REF_${T}"; printf '%s' "${!v}"; fi
 }

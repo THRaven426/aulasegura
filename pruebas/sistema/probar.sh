@@ -449,6 +449,282 @@ else
     saltar "firma de las copias" "openssl sin Ed25519"
 fi
 
+seccion "Versiones fijadas (versiones.conf)"
+for v in v5.3.2 v5.4.0 v10.0.12 MOODLE_503_STABLE MOODLE_39_STABLE; do cierto "referencia de Moodle válida: $v" version_ref_valida moodle "$v"; done
+for v in 5.3.2 v5.3 v5.3.2-rc1 "v5.3.2;x" MOODLE_503 main HEAD "" v20261214_m503; do falso "referencia de Moodle no válida: «$v»" version_ref_valida moodle "$v"; done
+for v in v20261214_m503 MOODLE_503_STABLE; do cierto "referencia de Microsoft válida: $v" version_ref_valida o365 "$v"; done
+for v in v5.3.2 v2026121_m503 v20261214_m53 v20261214 master; do falso "referencia de Microsoft no válida: «$v»" version_ref_valida o365 "$v"; done
+igual "rama de v5.3.2" "$(version_rama v5.3.2)" "5.3"
+igual "rama de MOODLE_503_STABLE" "$(version_rama MOODLE_503_STABLE)" "5.3"
+igual "rama de MOODLE_405_STABLE" "$(version_rama MOODLE_405_STABLE)" "4.5"
+igual "rama de MOODLE_39_STABLE" "$(version_rama MOODLE_39_STABLE)" "3.9"
+igual "rama de v20261214_m510" "$(version_rama v20261214_m510)" "5.10"
+cierto "commit de 40 hex" version_commit_valido "$AS_COMMIT_MOODLE"
+falso "commit corto" version_commit_valido "07e0b772dd71"
+falso "commit en mayúsculas" version_commit_valido "07E0B772DD712500FB508B6C0515DA33F323B1F6"
+igual "las versiones por defecto de Moodle y Microsoft son de la misma rama" "$(version_rama "$AS_REF_MOODLE") $(version_rama "$AS_REF_O365")" "5.3 5.3"
+cargar_v() { (AS_VERSIONES="$1"; versiones_cargar; printf '%s %s %s|%s %s %s' "$AS_V_MOODLE_REF" "$AS_V_MOODLE_COMMIT" "$AS_V_MOODLE_FIJADA" "$AS_V_O365_REF" "$AS_V_O365_COMMIT" "$AS_V_O365_FIJADA") 2>/dev/null; }
+pordefecto="$AS_REF_MOODLE $AS_COMMIT_MOODLE 0|$AS_REF_O365 $AS_COMMIT_O365 0"
+igual "sin versiones.conf: las de Aula Segura" "$(cargar_v "$TMP/no-existe.conf")" "$pordefecto"
+vc="$TMP/versiones.conf"
+c1="1111111111111111111111111111111111111111"; c2="2222222222222222222222222222222222222222"
+printf 'MOODLE_REF="v5.3.3"\nMOODLE_COMMIT="%s"\n' "$c1" > "$vc"; chmod 600 "$vc"
+igual "MOODLE fijada; O365 vacía: la de Aula Segura" "$(cargar_v "$vc")" "v5.3.3 $c1 1|$AS_REF_O365 $AS_COMMIT_O365 0"
+printf 'MOODLE_REF=""\nMOODLE_COMMIT=""\nO365_REF="v20261214_m503"\nO365_COMMIT="%s"\n' "$c2" > "$vc"
+igual "variables vacías: las de Aula Segura" "$(cargar_v "$vc")" "$AS_REF_MOODLE $AS_COMMIT_MOODLE 0|v20261214_m503 $c2 1"
+printf 'MOODLE_REF="v5.3.3"\n' > "$vc"
+igual "referencia sin commit: se ignora (las de Aula Segura)" "$(cargar_v "$vc")" "$pordefecto"
+for malo in 'MOODLE_COMMIT="07e0b77"' 'MOODLE_COMMIT="$(id)"' "MOODLE_REF=\"main\"\nMOODLE_COMMIT=\"$c1\"" "O365_REF=\"v5.3.2\"\nO365_COMMIT=\"$c1\"" "MOODLE_REF=\"v5.3.3 \"\nMOODLE_COMMIT=\"$c1\""; do
+    printf "$malo\n" > "$vc"
+    falso "versiones.conf no válido: ${malo//\\n/ }" bash -c 'source "$1"; AS_VERSIONES="$2"; versiones_cargar' _ "$RAIZ/sistema/comun.sh" "$vc"
+done
+printf 'MOODLE_REF="v5.3.3"\nMOODLE_COMMIT="%s"\n' "$c1" > "$vc"; chmod 666 "$vc"
+falso "versiones.conf modificable por otros: se rechaza" bash -c 'source "$1"; AS_VERSIONES="$2"; versiones_cargar' _ "$RAIZ/sistema/comun.sh" "$vc"
+rm -f "$vc"
+(AS_VERSIONES="$vc"; versiones_guardar moodle v5.3.3 "$c1"; versiones_guardar o365 v20261214_m503 "$c2") >/dev/null 2>&1
+igual "versiones_guardar escribe las cuatro variables" "$(conf_valor MOODLE_REF "$vc") $(conf_valor MOODLE_COMMIT "$vc") $(conf_valor O365_REF "$vc") $(conf_valor O365_COMMIT "$vc")" "v5.3.3 $c1 v20261214_m503 $c2"
+igual "versiones.conf con permisos 0600" "$(stat -c %a "$vc")" "600"
+falso "versiones_guardar rechaza un commit no válido" bash -c 'source "$1"; AS_VERSIONES="$2"; versiones_guardar moodle v5.3.3 abc' _ "$RAIZ/sistema/comun.sh" "$vc"
+(AS_VERSIONES="$vc"; versiones_quitar moodle)
+igual "restablecer moodle deja sólo o365" "$(grep -c MOODLE_ "$vc") $(conf_valor O365_REF "$vc")" "0 v20261214_m503"
+(AS_VERSIONES="$vc"; versiones_quitar o365)
+falso "restablecer todo borra versiones.conf" test -e "$vc"
+
+seccion "Versiones publicadas (git ls-remote simulado)"
+FIX="$TMP/ls-remote"; mkdir -p "$FIX"
+cat > "$FIX/moodle" <<'LS'
+d3ae3f3a367b936e38dcc06adfd6bf954302101d	refs/tags/v5.3.0
+42622298fe06f9626d988d60b2bf589bd8f850e8	refs/tags/v5.3.0^{}
+7f77cada9394475e095bc4ea64b41661ad609287	refs/tags/v5.3.2
+07e0b772dd712500fb508b6c0515da33f323b1f6	refs/tags/v5.3.2^{}
+aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa	refs/tags/v5.3.3
+3333333333333333333333333333333333333333	refs/tags/v5.3.3^{}
+4444444444444444444444444444444444444444	refs/tags/v5.3.10
+e79692b1c573d19b1486e73aee08000247a92831	refs/tags/v5.3.4-rc1
+bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb	refs/tags/v5.4.0
+5555555555555555555555555555555555555555	refs/tags/v5.4.0^{}
+6666666666666666666666666666666666666666	refs/tags/v5.4.1
+7777777777777777777777777777777777777777	refs/tags/v5.2.9
+8888888888888888888888888888888888888888	refs/heads/MOODLE_503_STABLE
+LS
+cat > "$FIX/o365" <<'LS'
+ce8dbe4df4ed68e533f9e10b99236cf232a5c85a	refs/tags/v20261105_m503
+4d070420921f7b65e3bf6626343dd7cc8f549065	refs/tags/v20261210_m503
+bf90eef501dd0fc7008951872fb48f9a1e45f60d	refs/tags/v20261214_m503
+9999999999999999999999999999999999999999	refs/tags/v20261214_m502
+cccccccccccccccccccccccccccccccccccccccc	refs/tags/v20270110_m504
+dddddddddddddddddddddddddddddddddddddddd	refs/tags/v20270120_m504
+LS
+cat > "$TMP/git-simulado.sh" <<'MOCK'
+git() {
+    [[ " $* " == *" ls-remote "* ]] || { command git "$@"; return; }
+    local a url="" tipo="" f c r p ok
+    local -a pat=()
+    for a in "$@"; do
+        case "$a" in https://*) url="$a" ;; refs/*) pat+=("$a") ;; --tags) tipo=tags ;; --heads) tipo=heads ;; esac
+    done
+    case "$url" in https://github.com/moodle/moodle.git) f="$FIX/moodle" ;; https://github.com/microsoft/o365-moodle.git) f="$FIX/o365" ;; *) return 128 ;; esac
+    [[ -e "$FIX/caido" ]] && return 128
+    while read -r c r; do
+        [[ -z "$tipo" || "$r" == refs/$tipo/* ]] || continue
+        if (( ${#pat[@]} )); then ok=0; for p in "${pat[@]}"; do [[ "$r" == "$p" ]] && ok=1; done; (( ok )) || continue; fi
+        printf '%s\t%s\n' "$c" "$r"
+    done < "$f"
+}
+MOCK
+export FIX
+# shellcheck source=/dev/null
+remoto() { (source "$TMP/git-simulado.sh"; "$@") 2>/dev/null; }
+igual "ls-remote de Moodle: etiquetas vX.Y.Z desreferenciadas y ordenadas (sin -rc)" "$(remoto versiones_remotas moodle)" \
+"v5.2.9 7777777777777777777777777777777777777777
+v5.3.0 42622298fe06f9626d988d60b2bf589bd8f850e8
+v5.3.2 07e0b772dd712500fb508b6c0515da33f323b1f6
+v5.3.3 3333333333333333333333333333333333333333
+v5.3.10 4444444444444444444444444444444444444444
+v5.4.0 5555555555555555555555555555555555555555
+v5.4.1 6666666666666666666666666666666666666666"
+igual "resolver una etiqueta anotada: commit desreferenciado (^{})" "$(remoto version_resolver moodle v5.3.2)" "07e0b772dd712500fb508b6c0515da33f323b1f6"
+igual "resolver una etiqueta ligera" "$(remoto version_resolver moodle v5.3.10)" "4444444444444444444444444444444444444444"
+igual "resolver una rama MOODLE_XYZ_STABLE" "$(remoto version_resolver moodle MOODLE_503_STABLE)" "8888888888888888888888888888888888888888"
+igual "resolver una etiqueta de Microsoft" "$(remoto version_resolver o365 v20261214_m503)" "bf90eef501dd0fc7008951872fb48f9a1e45f60d"
+falso "resolver una etiqueta inexistente" remoto version_resolver moodle v5.3.9
+falso "resolver una etiqueta con formato no válido" remoto version_resolver moodle "v5.3.2^{}"
+touch "$FIX/caido"
+falso "sin conexión: versiones_remotas falla" remoto versiones_remotas moodle
+rm -f "$FIX/caido"
+igual "más nuevas que 5.3.2: misma rama y rama posterior (no la 5.2)" "$(remoto versiones_remotas moodle | versiones_nuevas moodle 5.3 5.3.2)" \
+"v5.3.3 3333333333333333333333333333333333333333 misma
+v5.3.10 4444444444444444444444444444444444444444 misma
+v5.4.0 5555555555555555555555555555555555555555 otra
+v5.4.1 6666666666666666666666666666666666666666 otra"
+igual "Microsoft más nuevas que el 20261209 (rama 5.3)" "$(remoto versiones_remotas o365 | versiones_nuevas o365 5.3 20261209)" \
+"v20261210_m503 4d070420921f7b65e3bf6626343dd7cc8f549065 misma
+v20261214_m503 bf90eef501dd0fc7008951872fb48f9a1e45f60d misma
+v20270110_m504 cccccccccccccccccccccccccccccccccccccccc otra
+v20270120_m504 dddddddddddddddddddddddddddddddddddddddd otra"
+
+seccion "Orden aulasegura: versiones y actualizar (simulado)"
+A="$TMP/act"
+rutas_originales="$(declare -p AS_RAIZ AS_MOODLE AS_REPO AS_ETC AS_LOG AS_DATOS AS_VUELTA_ATRAS)"
+export AS_RAIZ="$A/opt" AS_MOODLE="$A/opt/moodle" AS_REPO="$A/opt/repo" AS_ETC="$A/etc" AS_LOG="$A/log" AS_DATOS="$A/datos" AS_VUELTA_ATRAS="$A/vuelta-atras" A
+mkdir -p "$AS_MOODLE/public" "$AS_RAIZ/o365" "$AS_REPO" "$AS_ETC" "$AS_LOG" "$AS_DATOS"
+printf "<?php\n\$release  = '5.3.2 (Build: 20261207)';\n" > "$AS_MOODLE/public/version.php"
+printf 'v1' > "$AS_MOODLE/codigo.txt"; printf 'v1' > "$AS_RAIZ/o365/codigo.txt"; printf '1.0.0\n' > "$AS_REPO/VERSION"
+printf 'FQDN="formacion.ejemplo.es"\nBD_PUERTO="5433"\nCOPIAS="si"\n' > "$AS_ETC/aulasegura.conf"
+cat > "$A/simulado.sh" <<'MOCK'
+registrar() { printf '%s\n' "$*" >> "$AS_LOG/operaciones.log"; }
+con_systemd() { return 1; }
+servicio() { return 0; }
+moodle_cli() {
+    printf '%s\n' "$*" >> "$AS_LOG/moodle_cli.log"
+    case "$*" in
+        *maintenance.php*--enable*) echo on > "$AS_LOG/mantenimiento" ;;
+        *maintenance.php*--disable*) echo off > "$AS_LOG/mantenimiento" ;;
+        *upgrade.php*) [[ ! -e "$A/fallo-upgrade" ]] ;;
+        *cfg.php*) echo "5.3.2 (Build: 20261207)" ;;
+    esac
+}
+git_fijado() { cp "$A/destino" "$4/codigo.txt"; }
+plugins_copiar() { :; }; composer_instalar() { :; }; composer_auditar() { :; }; permisos_codigo() { :; }
+conf_migrar() { :; }; plantillas_aplicar() { :; }; aplicar_configuracion() { :; }; copias_temporizador_aplicar() { :; }
+act_prueba() { [[ ! -e "$A/fallo-prueba" ]]; }
+act_http() { [[ ! -e "$A/fallo-http" ]]; }
+bd_tamano() { echo 1000; }
+bd_volcar() { cat "$A/bd" > "$1"; }
+bd_restaurar() { [[ ! -e "$A/fallo-bd" ]] && cat "$1" > "$A/bd"; }
+bd_borrar_fallidas() { :; }
+orden_copia() { COPIA_ULTIMA="$A/copia"; echo copia >> "$AS_LOG/copias.log"; }
+orden_comprobar() { :; }
+act_reaplicar() { :; }
+act_binarios_instalar() { :; }
+MOCK
+cat > "$A/ejecutar.sh" <<'RUN'
+# shellcheck source=/dev/null
+source "$RAIZ/sistema/aulasegura"
+# shellcheck source=/dev/null
+source "$A/simulado.sh"
+[[ -z "${SIMULAR_GIT:-}" ]] || source "$TMP/git-simulado.sh"
+"$@"
+RUN
+export RAIZ TMP
+as_orden() { AS_NO_INTERACTIVO=1 bash "$A/ejecutar.sh" "$@" > "$A/salida" 2>&1; }
+estado_arbol() { (cd "$A" && find opt etc vuelta-atras datos -type f 2>/dev/null | sort | xargs -r md5sum; cat log/mantenimiento 2>/dev/null) | md5sum; }
+if command -v git >/dev/null 2>&1; then
+    git init -q "$AS_MOODLE" && git -C "$AS_MOODLE" add -A && git -C "$AS_MOODLE" -c user.email=p@p -c user.name=p commit -qm v1
+    git init -q "$AS_RAIZ/o365" && git -C "$AS_RAIZ/o365" add -A && git -C "$AS_RAIZ/o365" -c user.email=p@p -c user.name=p commit -qm v1
+    printf 'bd1' > "$A/bd"
+
+    SIMULAR_GIT=1 as_orden versiones_fijar moodle v5.4.0 --si; rc=$?
+    igual "fijar otra rama sin --otra-rama: se rechaza" "$rc $(test -e "$AS_ETC/versiones.conf" && echo existe || echo no)" "1 no"
+    grep -q "otra-rama" "$A/salida" && bien "el rechazo explica --otra-rama" || mal "el rechazo explica --otra-rama" "$(cat "$A/salida")"
+    SIMULAR_GIT=1 as_orden versiones_fijar moodle v5.3.0 --si; rc=$?
+    igual "fijar una versión anterior a la instalada: se rechaza" "$rc" "1"
+    SIMULAR_GIT=1 as_orden versiones_fijar moodle v5.3.3 --si
+    igual "fijar v5.3.3 guarda la etiqueta y el commit desreferenciado" "$(conf_valor MOODLE_REF "$AS_ETC/versiones.conf") $(conf_valor MOODLE_COMMIT "$AS_ETC/versiones.conf")" \
+        "v5.3.3 3333333333333333333333333333333333333333"
+    SIMULAR_GIT=1 as_orden versiones_fijar moodle v5.4.0 --si --otra-rama; rc=$?
+    igual "fijar otra rama con --otra-rama: se guarda" "$rc $(conf_valor MOODLE_REF "$AS_ETC/versiones.conf")" "0 v5.4.0"
+    grep -q "sólo se han probado con la rama 5.3" "$A/salida" && bien "--otra-rama avisa de que los plugins sólo se han probado con la 5.3" || mal "--otra-rama avisa" "$(cat "$A/salida")"
+    grep -q "versiones fijar moodle v5.4.0 5555555555555555555555555555555555555555 otra-rama" "$AS_LOG/operaciones.log" && bien "fijar queda en el registro de auditoría" || mal "fijar queda en el registro de auditoría"
+    SIMULAR_GIT=1 as_orden versiones_disponibles
+    grep -q "v5.3.3 .*3333333333333333333333333333333333333333" "$A/salida" && grep -q "v5.4.1 .*requiere --otra-rama" "$A/salida" && ! grep -q "v5.4.0 " "$A/salida" \
+        && bien "versiones disponibles: misma rama y la última de la rama siguiente con --otra-rama" || mal "versiones disponibles" "$(cat "$A/salida")"
+    as_orden versiones_restablecer --si
+    falso "restablecer: vuelve a las de Aula Segura (sin versiones.conf)" test -e "$AS_ETC/versiones.conf"
+
+    printf 'v2' > "$A/destino"
+    antes="$(estado_arbol)"
+    as_orden orden_actualizar --simular; rc=$?
+    igual "--simular termina bien" "$rc" "0"
+    igual "--simular no cambia nada (código, instantáneas, mantenimiento)" "$(estado_arbol)" "$antes"
+    falso "--simular no llama a Moodle ni activa el mantenimiento" grep -q maintenance "$AS_LOG/moodle_cli.log"
+    grep -q "Plan de actualización" "$A/salida" && grep -q "Copia previa" "$A/salida" && bien "--simular muestra el plan y la copia" || mal "--simular muestra el plan" "$(cat "$A/salida")"
+
+    as_orden orden_actualizar --si; rc=$?
+    igual "actualización correcta: código 0 y código nuevo" "$rc $(cat "$AS_MOODLE/codigo.txt")" "0 v2"
+    igual "actualización correcta: sin mantenimiento" "$(cat "$AS_LOG/mantenimiento")" "off"
+    snap="$(find "$AS_VUELTA_ATRAS" -mindepth 1 -maxdepth 1 -type d | sort | tail -n1)"
+    igual "instantánea completa con el código anterior y la base de datos" "$(cat "$snap/moodle/codigo.txt") $(cat "$snap/basedatos.dump") $(conf_valor COMPLETA "$snap/estado.conf")" "v1 bd1 si"
+    igual "instantánea en un directorio 0700" "$(stat -c %a "$snap") $(stat -c %a "$AS_VUELTA_ATRAS")" "700 700"
+    grep -q "actualizar correcta" "$AS_LOG/operaciones.log" && grep -q 'actualizar paso="upgrade.php"' "$AS_LOG/operaciones.log" \
+        && bien "cada paso queda en el registro de auditoría" || mal "cada paso queda en el registro de auditoría"
+    igual "con COPIAS=si se hace la copia previa" "$(grep -c copia "$AS_LOG/copias.log")" "1"
+
+    printf 'bd2' > "$A/bd"; printf 'v3' > "$A/destino"; touch "$A/fallo-upgrade"
+    as_orden orden_actualizar --si; rc=$?
+    igual "fallo en upgrade: termina con error" "$rc" "1"
+    igual "fallo en upgrade: se restaura el código" "$(cat "$AS_MOODLE/codigo.txt") $(cat "$AS_RAIZ/o365/codigo.txt")" "v2 v2"
+    igual "fallo en upgrade: se restaura la base de datos de la instantánea" "$(cat "$A/bd")" "bd2"
+    igual "fallo en upgrade: el sitio sale del mantenimiento tras la vuelta atrás" "$(cat "$AS_LOG/mantenimiento")" "off"
+    falso "fallo en upgrade: no queda climaintenance.html" test -e "$AS_DATOS/climaintenance.html"
+    grep -q "vuelta-atras correcta" "$AS_LOG/operaciones.log" && bien "la vuelta atrás queda registrada" || mal "la vuelta atrás queda registrada"
+    rm -f "$A/fallo-upgrade"; touch "$A/fallo-prueba"
+    as_orden orden_actualizar --si; rc=$?
+    igual "fallo en la prueba de aceptación previa: no se cambia nada" "$rc $(cat "$AS_MOODLE/codigo.txt") $(cat "$AS_LOG/mantenimiento")" "1 v2 off"
+    rm -f "$A/fallo-prueba"; touch "$A/fallo-upgrade" "$A/fallo-bd"
+    as_orden orden_actualizar --si; rc=$?
+    igual "fallo en la vuelta atrás: queda en mantenimiento" "$rc $(cat "$AS_LOG/mantenimiento")" "1 on"
+    cierto "fallo en la vuelta atrás: climaintenance.html bloquea la web" test -e "$AS_DATOS/climaintenance.html"
+    grep -q "vuelta-atras fallida" "$AS_LOG/operaciones.log" && grep -q "actualizar --deshacer" "$A/salida" && grep -q "mantenimiento off" "$A/salida" \
+        && bien "fallo en la vuelta atrás: registrado y con instrucciones" || mal "fallo en la vuelta atrás: instrucciones" "$(tail -n 8 "$A/salida")"
+    rm -f "$A/fallo-upgrade" "$A/fallo-bd" "$AS_DATOS/climaintenance.html"
+    igual "se conservan las 2 últimas instantáneas" "$(find "$AS_VUELTA_ATRAS" -mindepth 1 -maxdepth 1 -type d | wc -l)" "2"
+
+    printf 'v4' > "$A/destino"; printf 'bd4' > "$A/bd"
+    as_orden orden_actualizar --si
+    igual "nueva actualización correcta" "$(cat "$AS_MOODLE/codigo.txt")" "v4"
+    printf 'bd5' > "$A/bd"
+    as_orden orden_actualizar --deshacer --si; rc=$?
+    igual "--deshacer vuelve a la última instantánea (código y base de datos)" "$rc $(cat "$AS_MOODLE/codigo.txt") $(cat "$A/bd") $(cat "$AS_LOG/mantenimiento")" "0 v2 bd4 off"
+    as_orden orden_actualizar --deshacer; rc=$?
+    igual "--deshacer sin --si en modo no interactivo pide confirmación (asumida)" "$rc" "0"
+
+    mkdir -p "$AS_VUELTA_ATRAS/20200101-000000" "$AS_VUELTA_ATRAS/20200101-000001/moodle" "$AS_VUELTA_ATRAS/otro"
+    (source "$RAIZ/sistema/aulasegura"; act_retener 2) >/dev/null 2>&1
+    igual "act_retener borra las incompletas y las antiguas, y no toca otros nombres" "$(ls "$AS_VUELTA_ATRAS" | wc -l) $(test -e "$AS_VUELTA_ATRAS/otro" && echo otro)" "3 otro"
+    rmdir "$AS_VUELTA_ATRAS/otro"
+
+    printf 'COPIAS="no"\n' >> "$AS_ETC/aulasegura.conf"; printf 'v5' > "$A/destino"
+    copias_antes="$(grep -c copia "$AS_LOG/copias.log")"
+    as_orden orden_actualizar --si; rc=$?
+    igual "COPIAS=no: actualiza sin copia de Aula Segura" "$rc $(cat "$AS_MOODLE/codigo.txt") $(grep -c copia "$AS_LOG/copias.log")" "0 v5 $copias_antes"
+    grep -q "copia externa confirmada" "$AS_LOG/operaciones.log" && grep -q "COPIAS=no" "$A/salida" \
+        && bien "COPIAS=no: avisa y registra la confirmación de copia externa" || mal "COPIAS=no: avisa y registra" "$(cat "$A/salida")"
+else
+    saltar "versiones y actualizar simulados" "no hay git"
+fi
+export -n AS_RAIZ AS_MOODLE AS_REPO AS_ETC AS_LOG AS_DATOS AS_VUELTA_ATRAS
+eval "$rutas_originales"
+
+seccion "Copias opcionales (COPIAS)"
+cc="$TMP/copias.conf"
+printf 'FQDN="formacion.ejemplo.es"\n' > "$cc"
+(AS_CONF="$cc"; conf_migrar 2>/dev/null)
+igual "conf_migrar añade COPIAS=si" "$(conf_valor COPIAS "$cc")" "si"
+falso "conf_validar rechaza COPIAS=quiza" validar 'COPIAS=quiza'
+cierto "conf_validar acepta COPIAS=no" validar 'COPIAS=no'
+temporizador() { (con_systemd() { return 0; }; systemctl() { printf '%s\n' "$*" > "$TMP/systemctl"; }; COPIAS="$1"; copias_temporizador_aplicar; cat "$TMP/systemctl"); }
+igual "COPIAS=no: se para y desactiva aulasegura-copia.timer" "$(temporizador no)" "disable --now aulasegura-copia.timer"
+igual "COPIAS=si: se activa aulasegura-copia.timer" "$(temporizador si)" "enable --now aulasegura-copia.timer"
+preguntas_c() { (AS_NO_INTERACTIVO=1; COPIAS="$1"; COPIAS_REMOTO="${2:-}"; COPIAS_GPG=""; COPIAS_DIR=""; COPIAS_DIAS=""; preguntas_copias; printf '%s|%s|%s|%s' "$COPIAS" "$COPIAS_GPG" "$COPIAS_REMOTO" "$COPIAS_DIR") 2>/dev/null; }
+igual "preguntas con COPIAS=no: no pide la clave GPG ni el destino remoto" "$(preguntas_c no)" "no|||/var/backups/aulasegura"
+igual "preguntas con COPIAS=no: COPIAS_REMOTO se ignora" "$(preguntas_c no usuario@copias:/srv)" "no|||/var/backups/aulasegura"
+salida="$( (AS_NO_INTERACTIVO=1; COPIAS=no; COPIAS_REMOTO=usuario@copias:/srv; preguntas_copias) 2>&1)"
+[[ "$salida" == *"se ignora COPIAS_REMOTO"* ]] && bien "COPIAS_REMOTO con COPIAS=no avisa" || mal "COPIAS_REMOTO con COPIAS=no avisa" "$salida"
+falso "preguntas con COPIAS=si: sin clave GPG válida no se puede seguir" preguntas_c si
+falso "preguntas: COPIAS no válido en modo no interactivo" preguntas_c quiza
+cc="$TMP/aulasegura-copias.conf"
+printf 'FQDN="formacion.ejemplo.es"\nCOPIAS="no"\nCOPIAS_REMOTO="usuario@copias:/srv"\nCOPIAS_DIR="%s/copias"\n' "$TMP" > "$cc"
+salida="$(AS_CONF_PRUEBA="$cc" bash -c 'source "$1"; AS_CONF="$AS_CONF_PRUEBA"; COMPROBAR_AVISOS=0 COMPROBAR_FALLOS=0 COMPROBAR_R=0; comprobar_copias; echo "fallos=$COMPROBAR_FALLOS"' _ "$RAIZ/sistema/aulasegura" 2>&1)"
+[[ "$salida" == *"[AVISO]"*"desactivadas: herramienta externa"* && "$salida" == *"fallos=0"* && "$salida" != *"Copia completa"* ]] \
+    && bien "comprobar con COPIAS=no: aviso informativo, sin fallos de copias" || mal "comprobar con COPIAS=no" "$salida"
+salida="$(AS_CONF_PRUEBA="$cc" bash -c 'source "$1"; AS_CONF="$AS_CONF_PRUEBA"; rsync() { echo RSYNC; }; copia_remota /tmp/copia' _ "$RAIZ/sistema/aulasegura" 2>&1)"; rc=$?
+[[ "$rc" == 0 && "$salida" == *"se ignora COPIAS_REMOTO"* && "$salida" != *RSYNC* ]] && bien "COPIAS=no: COPIAS_REMOTO se ignora con aviso" || mal "COPIAS=no: COPIAS_REMOTO se ignora" "$salida"
+activos() { AS_CONF_PRUEBA="$1" bash -c 'source "$1"; AS_CONF="$AS_CONF_PRUEBA"; con_systemd() { return 0; }; systemctl() { [[ "$*" == *cron* ]]; }; temporizadores_activos' _ "$RAIZ/sistema/aulasegura"; }
+cierto "COPIAS=no: basta el temporizador de cron" activos "$cc"
+printf 'COPIAS="si"\n' >> "$cc"
+falso "COPIAS=si: hace falta también el de copias" activos "$cc"
+
 seccion "Plantilla de nginx (gzip)"
 pl="$RAIZ/sistema/plantillas/nginx.conf"
 sitio="$TMP/nginx-sitio.conf"
@@ -493,7 +769,7 @@ bash "$RAIZ/instalar.sh" --opcion-que-no-existe >/dev/null 2>&1; rc=$?
 igual "instalar.sh rechaza opciones desconocidas" "$rc" "1"
 salida="$(bash "$RAIZ/sistema/aulasegura" --ayuda 2>&1)"; rc=$?
 igual "aulasegura --ayuda termina bien" "$rc" "0"
-[[ "$salida" == *"comprobar"* && "$salida" == *"entra-certificado"* ]] && bien "la ayuda de aulasegura lista las órdenes" \
+[[ "$salida" == *"comprobar"* && "$salida" == *"entra-certificado"* && "$salida" == *"versiones fijar"* && "$salida" == *"--deshacer"* ]] && bien "la ayuda de aulasegura lista las órdenes" \
     || mal "la ayuda de aulasegura lista las órdenes"
 if (( EUID == 0 )) && command -v apt-get >/dev/null 2>&1; then
     antes="$(ls -la --time-style=+%s /etc/aulasegura "$AS_RAIZ" 2>/dev/null | sha256sum)"

@@ -126,7 +126,7 @@ lista_paquetes() {
     if con_systemd; then
         PAQUETES+=(ufw fail2ban auditd chrony)
     fi
-    [[ -z "${COPIAS_REMOTO:-}" ]] || PAQUETES+=(rsync openssh-client)
+    [[ -z "${COPIAS_REMOTO:-}" || "${COPIAS:-si}" == "no" ]] || PAQUETES+=(rsync openssh-client)
 }
 
 paquetes_pendientes() {
@@ -477,19 +477,7 @@ preguntas() {
     if [[ -n "$SYSLOG_REMOTO" ]]; then
         preguntar SYSLOG_CA "Certificado de la CA del SIEM para enviar por TLS (PEM; vacío: TCP sin cifrar, no recomendado)" ""
     fi
-    preguntar COPIAS_DIR "Directorio de copias de seguridad" "/var/backups/aulasegura"
-    preguntar COPIAS_DIAS "Días de retención de copias" "30"
-    explicar "Opcional: copia diaria también fuera del servidor por SSH (rsync). Prepara antes la clave SSH de root y known_hosts."
-    preguntar COPIAS_REMOTO "Destino remoto de las copias usuario@servidor:/ruta (vacío para ninguno)" ""
-    explicar "Las copias se cifran siempre con una clave pública GPG cuya clave privada se guarda fuera del servidor."
-    while :; do
-        explicar "Indica la ruta a un fichero .asc o la huella de una clave ya importada."
-        preguntar COPIAS_GPG "Clave pública GPG de las copias" ""
-        COPIAS_GPG_ORIGEN="$COPIAS_GPG"
-        copias_gpg_preparar "$COPIAS_GPG" validar && break
-        [[ "$AS_NO_INTERACTIVO" == "1" ]] && error "COPIAS_GPG no es una clave pública GPG válida."
-        COPIAS_GPG=""
-    done
+    preguntas_copias
     preguntar SUBIDA_MB "Tamaño máximo de subida en MB (vídeos)" "1024"
     preguntar ANTIVIRUS "Analizar ficheros subidos con ClamAV (si/no)" "si"
     preguntar ZONA_HORARIA "Zona horaria" "Europe/Madrid"
@@ -521,7 +509,11 @@ plan_mostrar() {
     ui_fila info "Correo (SMTP)" "$(si_no "$SMTP_HOST" "$SMTP_HOST" "se configurará después")"
     ui_fila info "Entra ID" "$(si_no "$ENTRA_TENANT" "inquilino $ENTRA_TENANT" "se configurará después («aulasegura entra»)")"
     ui_fila info "Certificado HTTPS" "$tls"
-    ui_fila info "Copias" "$COPIAS_DIR, $COPIAS_DIAS días, cifradas con ${COPIAS_GPG:0:16}…${COPIAS_REMOTO:+; también en $COPIAS_REMOTO}"
+    if [[ "$COPIAS" == "no" ]]; then
+        ui_fila aviso "Copias" "las de Aula Segura, desactivadas (COPIAS=no): la herramienta externa debe copiar la base de datos, $AS_DATOS y $AS_ETC"
+    else
+        ui_fila info "Copias" "$COPIAS_DIR, $COPIAS_DIAS días, cifradas con ${COPIAS_GPG:0:16}…${COPIAS_REMOTO:+; también en $COPIAS_REMOTO}"
+    fi
     ui_fila info "Antivirus" "$ANTIVIRUS"
     ui_fila info "Sesiones" "cierre tras $(sesion_texto "$SESION_MINUTOS") de inactividad; hasta $SESIONES_SIMULTANEAS simultáneas por usuario"
     ui_fila info "Privacidad" "DPO: ${DPO_EMAIL:-$EMAIL_SOPORTE (correo de soporte)}; política: $(si_no "$POLITICA_PRIVACIDAD" "${POLITICA_PRIVACIDAD##*/}" "la incluida")"
@@ -540,7 +532,8 @@ plan_mostrar() {
     paquetes_pendientes
     servicios=(nginx "php$AS_PHPV-fpm" "postgresql (clúster $AS_PG)" rsyslog)
     [[ "${ANTIVIRUS,,}" =~ ^(si|sí|yes)$ ]] && servicios+=(clamav-daemon clamav-freshclam)
-    con_systemd && servicios+=(fail2ban auditd chrony aulasegura-cron.timer aulasegura-copia.timer)
+    con_systemd && servicios+=(fail2ban auditd chrony aulasegura-cron.timer)
+    con_systemd && [[ "$COPIAS" != "no" ]] && servicios+=(aulasegura-copia.timer)
     ficheros=("$AS_ETC/" "/etc/nginx/sites-available/aulasegura (quita default)"
         "/etc/php/$AS_PHPV/fpm/pool.d/aulasegura.conf (sin www)" "/etc/php/$AS_PHPV/cli/conf.d/90-aulasegura.ini"
         "/etc/rsyslog.d/30-aulasegura.conf" "/etc/logrotate.d/aulasegura" "/etc/apt/apt.conf.d/20auto-upgrades")
@@ -576,7 +569,11 @@ plan_mostrar() {
         info "                         $d"
     done
     ui_fila info "Aplicación" "$AS_RAIZ/ y $AS_DATOS/"
-    ui_fila info "Registros y copias" "$AS_LOG/, $COPIAS_DIR/"
+    if [[ "$COPIAS" == "no" ]]; then
+        ui_fila info "Registros" "$AS_LOG/"
+    else
+        ui_fila info "Registros y copias" "$AS_LOG/, $COPIAS_DIR/"
+    fi
     ui_fila info "Otros" "/usr/local/sbin/aulasegura, $AS_CREDENCIALES (temporal)"
     ui_fila info "Base de datos" "rol y base «aulasegura» en PostgreSQL $AS_PG"
     if (( SIN_CURSOS )); then
@@ -596,7 +593,7 @@ preparar_registro() {
 
 CLAVES_CONF=(FQDN ORGANIZACION NOMBRE_CORTO FIRMANTE_NOMBRE FIRMANTE_CARGO ADMIN_USUARIO ADMIN_EMAIL
     EMAIL_SOPORTE NOREPLY SMTP_HOST SMTP_PUERTO SMTP_SEGURIDAD SMTP_USUARIO ENTRA_TENANT ENTRA_CLIENTE
-    SESION_MINUTOS SESIONES_SIMULTANEAS DPO_EMAIL POLITICA_PRIVACIDAD SSH_ORIGEN SSH_ENDURECER REGISTROS_DIAS SYSLOG_REMOTO SYSLOG_CA COPIAS_DIR COPIAS_DIAS COPIAS_REMOTO COPIAS_GPG SUBIDA_MB ANTIVIRUS
+    SESION_MINUTOS SESIONES_SIMULTANEAS DPO_EMAIL POLITICA_PRIVACIDAD SSH_ORIGEN SSH_ENDURECER REGISTROS_DIAS SYSLOG_REMOTO SYSLOG_CA COPIAS COPIAS_DIR COPIAS_DIAS COPIAS_REMOTO COPIAS_GPG SUBIDA_MB ANTIVIRUS
     IDIOMA IDIOMAS ZONA_HORARIA)
 CLAVES_SECRETOS=(SMTP_CLAVE ENTRA_SECRETO)
 
@@ -614,7 +611,9 @@ guardar_configuracion() {
     : > "$AS_SECRETOS"
     chmod 0640 "$AS_CONF" "$AS_SECRETOS"
     chgrp "$AS_USUARIO_WEB" "$AS_CONF" "$AS_SECRETOS"
-    copias_gpg_preparar "${COPIAS_GPG_ORIGEN:-$COPIAS_GPG}" || error "No se pudo importar la clave GPG de las copias."
+    if [[ "$COPIAS" != "no" ]]; then
+        copias_gpg_preparar "${COPIAS_GPG_ORIGEN:-$COPIAS_GPG}" || error "No se pudo importar la clave GPG de las copias."
+    fi
     apariencia_guardar
     politica_guardar
     local k
@@ -747,6 +746,8 @@ copiar_fuentes() {
 }
 
 codigo() {
+    versiones_cargar
+    (( AS_V_MOODLE_FIJADA || AS_V_O365_FIJADA )) && aviso "Se instalan las versiones fijadas en $AS_VERSIONES."
     [[ "$(readlink -f "$DIR_REPO")" != "$(readlink -f "$AS_REPO")" ]] \
         || error "Ejecuta el instalador desde una copia del repositorio fuera de $AS_REPO."
     install -d -m 0755 "$AS_RAIZ"
@@ -759,17 +760,17 @@ codigo() {
     ok "Aula Segura $AS_VERSION copiada en $AS_REPO"
     if [[ -n "$FUENTES" ]]; then
         [[ -d "$FUENTES/moodle" && -d "$FUENTES/o365" ]] || error "En $FUENTES deben existir moodle/ y o365/."
-        fuente_verificada "$FUENTES/moodle" "$AS_COMMIT_MOODLE"
-        fuente_verificada "$FUENTES/o365" "$AS_COMMIT_O365"
+        fuente_verificada "$FUENTES/moodle" "$AS_V_MOODLE_COMMIT"
+        fuente_verificada "$FUENTES/o365" "$AS_V_O365_COMMIT"
         ui_ejecutar "Copiando Moodle y plugins de Microsoft desde $FUENTES" copiar_fuentes \
             || error "No se pudieron copiar las fuentes."
     else
-        ui_ejecutar "Descargando Moodle 5.3 (commit ${AS_COMMIT_MOODLE:0:12}, verificado)" \
-            git_fijado "$AS_URL_MOODLE" "$AS_REF_MOODLE" "$AS_COMMIT_MOODLE" "$AS_MOODLE" \
+        ui_ejecutar "Descargando Moodle ${AS_V_MOODLE_REF:-} (commit ${AS_V_MOODLE_COMMIT:0:12}, verificado)" \
+            git_fijado "$AS_URL_MOODLE" "$AS_V_MOODLE_REF" "$AS_V_MOODLE_COMMIT" "$AS_MOODLE" \
             || error "No se pudo descargar Moodle."
         rm -rf "${AS_RAIZ:?}/o365"
-        ui_ejecutar "Descargando plugins de Microsoft 365 (commit ${AS_COMMIT_O365:0:12}, verificado)" \
-            git_fijado "$AS_URL_O365" "" "$AS_COMMIT_O365" "$AS_RAIZ/o365" \
+        ui_ejecutar "Descargando plugins de Microsoft 365 (commit ${AS_V_O365_COMMIT:0:12}, verificado)" \
+            git_fijado "$AS_URL_O365" "$AS_V_O365_REF" "$AS_V_O365_COMMIT" "$AS_RAIZ/o365" \
             || error "No se pudieron descargar los plugins de Microsoft 365."
     fi
     instalar_plugins
@@ -890,21 +891,26 @@ tareas() {
     install -m 0750 "$AS_REPO/sistema/aulasegura" /usr/local/sbin/aulasegura
     install -d -m 0755 "$AS_RAIZ/lib"
     install -m 0644 "$AS_REPO/sistema/comun.sh" "$AS_RAIZ/lib/comun.sh"
-    install -d -m 0750 "${COPIAS_DIR:-/var/backups/aulasegura}"
+    [[ "$COPIAS" == "no" ]] || install -d -m 0750 "${COPIAS_DIR:-/var/backups/aulasegura}"
     ok "Orden de gestión instalada: aulasegura"
     copias_firma_asegurar || error "No se pudo generar la clave de firma de las copias."
     ok "Clave de firma de las copias (Ed25519): $AS_COPIAS_FIRMA_PUB, huella $(copias_firma_huella "$AS_COPIAS_FIRMA_PUB")"
     servicio restart rsyslog || aviso "No se pudo reiniciar rsyslog."
     if con_systemd; then
-        systemctl enable --now aulasegura-cron.timer aulasegura-copia.timer >/dev/null 2>&1
-        ok "Cron cada minuto y copia diaria (02:40) con systemd"
+        systemctl enable --now aulasegura-cron.timer >/dev/null 2>&1
+        copias_temporizador_aplicar || aviso "No se pudo activar aulasegura-copia.timer."
+        if [[ "$COPIAS" == "no" ]]; then
+            ok "Cron cada minuto con systemd (copias de Aula Segura desactivadas: COPIAS=no)"
+        else
+            ok "Cron cada minuto y copia diaria (02:40) con systemd"
+        fi
         command -v auditctl >/dev/null && ok "auditd vigila configuración, código, sistema y ejecuciones del servidor web"
         systemctl enable --now fail2ban >/dev/null 2>&1 || true
         systemctl enable --now chrony >/dev/null 2>&1 || true
     else
         local cron="$AS_MOODLE/admin/cli/cron.php"
         [[ -f "$cron" ]] || cron="$AS_MOODLE/public/admin/cli/cron.php"
-        aviso "Sin systemd: programa «php $cron --keep-alive=0» cada minuto y «aulasegura copia» a diario."
+        aviso "Sin systemd: programa «php $cron --keep-alive=0» cada minuto$([[ "$COPIAS" == "no" ]] || printf ' y «aulasegura copia» a diario')."
     fi
     if [[ "${ANTIVIRUS,,}" =~ ^(si|sí|yes)$ ]]; then
         servicio stop clamav-freshclam || true
@@ -1008,7 +1014,8 @@ verificacion_final() {
         verif ok "Extensiones PHP" "$("$AS_PHP" -r 'echo PHP_VERSION;' 2>/dev/null): todas las necesarias cargadas"
     fi
     [[ "${ANTIVIRUS:-no}" =~ ^([Ss][IiÍí]|[Yy][Ee][Ss])$ ]] && servicios+=(clamav-daemon)
-    con_systemd && servicios+=(rsyslog aulasegura-cron.timer aulasegura-copia.timer fail2ban auditd)
+    con_systemd && servicios+=(rsyslog aulasegura-cron.timer fail2ban auditd)
+    con_systemd && [[ "${COPIAS:-si}" != "no" ]] && servicios+=(aulasegura-copia.timer)
     for s in "${servicios[@]}"; do
         if servicio_activo "$s"; then
             verif ok "$s" "activo"
@@ -1062,7 +1069,11 @@ resumen() {
     info "3. Crea la directiva de acceso condicional con MFA para la aplicación (docs/entra-id.md)."
     info "4. Nombra gestores de formación: aulasegura gestor --anadir correo@dominio"
     info "5. Ajusta colores, logotipo e imágenes: Panel de formación > Apariencia, o «aulasegura apariencia»."
-    info "6. Guarda fuera del servidor la clave pública de las copias ($AS_COPIAS_FIRMA_PUB): permite verificarlas al restaurar en otro equipo."
+    if [[ "${COPIAS:-si}" == "no" ]]; then
+        info "6. Incluye en vuestra herramienta de copias la base de datos PostgreSQL «aulasegura», $AS_DATOS y $AS_ETC."
+    else
+        info "6. Guarda fuera del servidor la clave pública de las copias ($AS_COPIAS_FIRMA_PUB): permite verificarlas al restaurar en otro equipo."
+    fi
     if [[ "${AS_TLS_TIPO:-}" == "autofirmado" ]]; then
         info "7. Sustituye el certificado autofirmado: aulasegura certificado"
     fi

@@ -95,12 +95,17 @@ SSH_ORIGEN=""
 REGISTROS_DIAS="730"
 SYSLOG_REMOTO=""
 SYSLOG_CA=""
+# Copias de Aula Segura: si (por defecto) o no. «no» es para quien ya tiene su propia herramienta de
+# copias; debe incluir la base de datos PostgreSQL «aulasegura», /var/lib/aulasegura/moodledata y
+# /etc/aulasegura. Con «no» no se programa la copia diaria y se ignoran COPIAS_DIR, COPIAS_DIAS,
+# COPIAS_REMOTO y COPIAS_GPG («aulasegura copia» sigue funcionando a mano si hay clave GPG).
+COPIAS="si"
 COPIAS_DIR="/var/backups/aulasegura"
 COPIAS_DIAS="30"
 # Opcional: copia diaria también fuera del servidor por SSH (rsync) en usuario@servidor:/ruta.
 # Antes: clave SSH de root autorizada en el destino y su huella en /root/.ssh/known_hosts.
 COPIAS_REMOTO=""
-# Obligatorio: clave pública GPG (fichero .asc o huella). La clave privada se guarda fuera del servidor.
+# Obligatorio con COPIAS="si": clave pública GPG (fichero .asc o huella). La clave privada se guarda fuera del servidor.
 # Además, cada copia se firma con una clave Ed25519 propia del servidor (se genera sola); guarda
 # /etc/aulasegura/copias-firma.pub fuera del servidor para verificar las copias al restaurar.
 COPIAS_GPG="/root/copias-publica.asc"
