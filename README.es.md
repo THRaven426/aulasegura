@@ -61,7 +61,7 @@ Está construida sobre **Moodle 5.3 LTS** (soporte de seguridad hasta octubre de
 - **Cuenta local de seguridad** con contraseña aleatoria de 32 caracteres y **TOTP obligatorio**, certificado HTTPS de la organización (PEM o PFX, validado), bastionado, auditoría, copias cifradas y firmadas, y cortafuegos.
 - Sesión cerrada tras 1 h de inactividad por defecto (de 30 min a 4 h, configurable por el administrador), límite de sesiones simultáneas, página **Mis dispositivos** con los accesos de los últimos 90 días y cierre de sesiones, y aviso de privacidad obligatorio con el contacto del DPO.
 - SSH endurecido sin dejar a nadie fuera (las contraseñas sólo se desactivan si una cuenta de administración tiene clave) y, si se indica, limitado a la red de administración (`SSH_ORIGEN`).
-- Comando `aulasegura` para estado, comprobación de controles de seguridad (incluido el informe de seguridad de Moodle), copias y restauración, actualización con copia previa, gestores, apariencia, idiomas, renovación del certificado HTTPS y pruebas de aceptación.
+- Comando `aulasegura` para estado, comprobación de controles de seguridad (incluido el informe de seguridad de Moodle), copias (propias u opcionales con una herramienta externa) y restauración, actualización con instantánea, comprobación y vuelta atrás automática, versiones de Moodle fijadas por el administrador, gestores, apariencia, idiomas, renovación del certificado HTTPS y pruebas de aceptación.
 - Cada medida de seguridad, cómo se comprueba y qué evidencia deja: [docs/seguridad.md](docs/seguridad.md).
 
 ## Capturas
@@ -216,7 +216,11 @@ Ambos son obligatorios para todo el personal, repetibles al caducar y requieren 
 sudo aulasegura estado          # resumen de la plataforma y los servicios
 sudo aulasegura comprobar       # comprobación de controles de seguridad
 sudo aulasegura copia           # copia cifrada con GPG y firmada
-sudo aulasegura actualizar      # actualiza Moodle, plugins y Aula Segura (con copia previa)
+sudo aulasegura actualizar --simular  # qué cambiaría al actualizar, sin tocar nada
+sudo aulasegura actualizar      # actualiza Moodle y plugins (instantánea, comprobación y vuelta atrás automática)
+sudo aulasegura actualizar --deshacer  # vuelve a la última instantánea
+sudo aulasegura versiones disponibles  # versiones nuevas de Moodle y de los plugins de Microsoft
+sudo aulasegura versiones fijar moodle v5.3.3  # fija la versión que instalará «actualizar»
 sudo aulasegura apariencia      # colores, modo, logotipo, imágenes y textos
 sudo aulasegura idioma en ca    # instala o actualiza paquetes de idioma
 sudo aulasegura prueba          # prueba de aceptación automatizada

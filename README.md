@@ -61,7 +61,7 @@ It is built on **Moodle 5.3 LTS** (security support until October 2029) with its
 - A **local security account** with a random 32-character password and **mandatory TOTP**, the organisation's HTTPS certificate (PEM or PFX, validated), hardening, auditing, encrypted and signed backups and a firewall.
 - Sessions close after 1 hour of inactivity by default (30 min to 4 h, set by the administrator), with a limit on simultaneous sessions, a **My devices** page where each person sees their sign-ins of the last 90 days and can close sessions, and a mandatory privacy notice with the data protection officer's contact.
 - SSH hardened without locking anyone out (passwords are only turned off when an admin account has a key) and optionally limited to the admin network (`SSH_ORIGEN`).
-- The `aulasegura` command handles status, security control checks (including Moodle's own security report), backup and restore, updates with a backup first, managers, appearance, languages, HTTPS certificate renewal and acceptance tests.
+- The `aulasegura` command handles status, security control checks (including Moodle's own security report), backup and restore (or an external backup tool), updates with a rollback snapshot, checks and automatic rollback, administrator-pinned Moodle versions, managers, appearance, languages, HTTPS certificate renewal and acceptance tests.
 - Every security measure, how it is checked and the evidence it leaves: [docs/seguridad.md](docs/seguridad.md) (Spanish).
 
 ## Screenshots
@@ -216,7 +216,11 @@ Both are mandatory for all staff, repeatable once they expire, and require the l
 sudo aulasegura estado          # platform and service summary
 sudo aulasegura comprobar       # security control check
 sudo aulasegura copia           # GPG-encrypted, signed backup
-sudo aulasegura actualizar      # update Moodle, plugins and Aula Segura (backup first)
+sudo aulasegura actualizar --simular  # what an update would change, without touching anything
+sudo aulasegura actualizar      # update Moodle and plugins (snapshot, checks and automatic rollback)
+sudo aulasegura actualizar --deshacer  # roll back to the latest snapshot
+sudo aulasegura versiones disponibles  # newer Moodle and Microsoft plugin releases
+sudo aulasegura versiones fijar moodle v5.3.3  # pin the version "actualizar" installs
 sudo aulasegura apariencia      # colours, mode, logo, images and texts
 sudo aulasegura idioma en ca    # install or update language packs
 sudo aulasegura prueba          # automated acceptance test

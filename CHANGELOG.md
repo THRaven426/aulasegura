@@ -1,5 +1,27 @@
 # Registro de cambios
 
+## Sin publicar — Actualizaciones con vuelta atrás, versiones fijadas y copias opcionales
+
+### Actualizaciones
+
+- `aulasegura versiones`: versión instalada, fijada y de Aula Segura de Moodle y de los plugins de Microsoft. `versiones disponibles` lista con `git ls-remote` las versiones publicadas más nuevas (las de otra rama mayor, marcadas «requiere --otra-rama»); `versiones fijar moodle|o365 ETIQUETA` resuelve la etiqueta a su commit y lo guarda en `/etc/aulasegura/versiones.conf` (0600 root) tras confirmar; `versiones restablecer` vuelve a las de Aula Segura. Cambiar de rama mayor exige `--otra-rama`; Moodle no admite bajar de versión y se rechaza. Las URL de origen siguen siendo sólo las oficiales.
+- `aulasegura actualizar`:
+  - `--simular` muestra el plan (actual → destino, copia, instantánea, pasos) sin tocar nada.
+  - Antes de cambiar nada comprueba espacio, HTTPS y la prueba de aceptación (`--sin-prueba` para instalaciones sin los cursos incluidos) y hace una **instantánea de vuelta atrás** en `/var/lib/aulasegura/vuelta-atras/` (0700 root): código de Moodle, plugins de Microsoft, Aula Segura con `--repo` y `pg_dump` de la base de datos. Se conservan las dos últimas.
+  - Tras actualizar exige `upgrade.php` sin errores, prueba de aceptación con 0 fallos y HTTP 200 en `/login/index.php`; si algo falla, **vuelve atrás sola** (código, órdenes instaladas y base de datos restaurada en una base nueva que sustituye a la fallida) y sólo sale del mantenimiento si la vuelta atrás se comprueba; si no, queda en mantenimiento con instrucciones.
+  - `--deshacer` vuelve a mano a la última instantánea, con confirmación.
+  - Cada paso queda en `operaciones.log` y en la auditoría.
+- La descarga de Moodle y de los plugins de Microsoft se hace por commit (y si no, por la etiqueta), comprueba que el HEAD es el commit fijado y pasa `git fsck --full --strict`. `AS_REF_MOODLE` pasa a `v5.3.2` y se añade `AS_REF_O365`.
+- `sistema/aulasegura` usa el `comun.sh` que tiene al lado si existe (repositorio), lo que permite ejecutar la orden de una versión nueva sin instalarla.
+
+### Copias
+
+- `COPIAS=si|no` (por defecto `si`; las instalaciones anteriores se migran a `si`). Con `no` el instalador no pregunta directorio, retención, destino remoto ni clave GPG; `aulasegura-copia.timer` queda parado y desactivado (instalación y `configurar`); `comprobar` muestra las copias como aviso informativo; `COPIAS_REMOTO` se ignora con aviso; `aulasegura copia` sigue funcionando a mano. La herramienta externa debe copiar la base de datos, `moodledata` y `/etc/aulasegura` (ver `docs/operacion.md`).
+
+### Pruebas
+
+- `pruebas/sistema/probar.sh`: validación de `versiones.conf`, resolución de etiquetas con `git ls-remote` simulado, rechazo de otra rama sin `--otra-rama`, `--simular` sin cambios, vuelta atrás con fallos simulados (en `upgrade.php` se restaura; si falla la propia vuelta atrás queda en mantenimiento), `--deshacer`, retención de dos instantáneas y `COPIAS=no` (temporizador, `comprobar`, preguntas y `COPIAS_REMOTO`).
+
 ## Sin publicar — Sesiones, privacidad, SSH y copias firmadas
 
 ### Sesiones y privacidad

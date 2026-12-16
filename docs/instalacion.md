@@ -57,7 +57,7 @@ Pasos que realiza:
    - **Privacidad**: correo del DPO (`DPO_EMAIL`, opcional; si se deja vacío el aviso muestra el correo de soporte) y política de privacidad propia (`POLITICA_PRIVACIDAD`, opcional): fichero `.html` o `.md` de texto, regular, de hasta 200 KB; se copia a `/etc/aulasegura/politica-privacidad.<ext>` (root:www-data, 0640). Los usuarios aceptan el aviso de privacidad en su primer acceso.
    - **Sesiones**: tiempo máximo de inactividad (`SESION_MINUTOS`), a elegir en un menú: 30 min, **1 h (por defecto)**, 2 h, 3 h o 4 h; y sesiones simultáneas por usuario (`SESIONES_SIMULTANEAS`: 1, 2 o 3; por defecto 2). El administrador puede cambiar los dos valores después en la web (*Administración del sitio > Plugins > Aula Segura > Ajustes*), dentro de los mismos límites.
    - **Acceso SSH**: endurecer SSH (`SSH_ENDURECER`, por defecto `si`) y orígenes permitidos (`SSH_ORIGEN`: IP o redes CIDR IPv4/IPv6 separadas por comas; vacío = cualquier origen, con aviso). Ver [SSH](#ssh).
-   - **SMTP**, **Entra ID** (puede hacerse después), **operación**: retención de registros, SIEM, copias (**clave pública GPG obligatoria**: prepara antes el fichero `.asc`), tamaño máximo de subida, antivirus y zona horaria.
+   - **SMTP**, **Entra ID** (puede hacerse después), **operación**: retención de registros, SIEM, copias (ver [Copias](#copias-de-aula-segura-o-herramienta-externa); con `COPIAS=si` la **clave pública GPG es obligatoria**: prepara antes el fichero `.asc`), tamaño máximo de subida, antivirus y zona horaria.
    - **Certificado HTTPS**. Pregunta si la organización ya tiene uno:
      1. PEM: certificado, clave privada y cadena.
      2. PFX/P12 exportado de Windows (pide la contraseña y lo convierte).
@@ -74,7 +74,7 @@ Pasos que realiza:
 10. **Idiomas**: descarga y comprueba (con la suma publicada por Moodle) el paquete de cada idioma disponible salvo `en`, que viene con Moodle. Si no se puede descargar, avisa y sigue; para el español instala uno mínimo.
 11. **Moodle**: instalación por línea de órdenes y aplicación de la configuración de seguridad, apariencia e idiomas (ver [seguridad.md](seguridad.md)).
 12. **Servidor web**: nginx con TLS 1.2/1.3, HSTS, cabeceras de seguridad, límites de peticiones en el inicio de sesión y en la verificación, y bloqueo de rutas internas.
-13. **Tareas**: cron cada minuto y copia diaria (systemd), clave Ed25519 con la que se firman las copias (`/etc/aulasegura/copias-firma.key`, sólo root; la pública en `copias-firma.pub`), auditoría a `/var/log/aulasegura/auditoria.log` (y a un SIEM si se indica), reglas de auditd, logrotate con la retención elegida.
+13. **Tareas**: cron cada minuto y, con `COPIAS=si`, copia diaria (systemd), clave Ed25519 con la que se firman las copias (`/etc/aulasegura/copias-firma.key`, sólo root; la pública en `copias-firma.pub`), auditoría a `/var/log/aulasegura/auditoria.log` (y a un SIEM si se indica), reglas de auditd, logrotate con la retención elegida.
 14. **SSH y cortafuegos**: endurecimiento de SSH (ver [SSH](#ssh)) y ufw con entrada sólo a SSH (puerto detectado, con límite de conexiones y, si se indica `SSH_ORIGEN`, sólo desde esos orígenes), 80 (redirige) y 443.
 15. **Cursos incluidos**: importa los de `cursos/`.
 16. **Verificación final**: extensiones PHP cargadas, servicios activos, PostgreSQL 17 o superior respondiendo, `nginx -t` y que la URL responde (se consulta en local, aunque el DNS aún no exista). Después ejecuta la comprobación de controles de seguridad (es normal que fallen Entra ID, si aún no se ha configurado, y el TOTP del administrador, que se registra en el primer inicio de sesión).
@@ -122,6 +122,8 @@ Para los idiomas, el instalador busca `idioma/<código>.zip` en la carpeta de fu
 
 El instalador comprueba que `moodle/` y `o365/` son clones de git recién hechos en los commits fijados: `git fsck --full --strict`, sin ficheros modificados, añadidos ni ignorados (tampoco `vendor/`: lo genera siempre composer en el servidor), sin `alternates` ni worktrees enlazados y con un `.git/config` que sólo tenga claves básicas. Git se ejecuta sin la configuración global ni ganchos. Si algo no cuadra, se detiene. Si el clon tiene restos, límpialo antes con `git clean -xdff`. Para que composer funcione sin Internet, incluye su caché en `fuentes/composer-cache` (la que deja `composer install` con `COMPOSER_CACHE_DIR=fuentes/composer-cache`).
 
+Si `/etc/aulasegura/versiones.conf` fija otras versiones (`aulasegura versiones`), las fuentes deben estar en esos commits.
+
 Cópiala al servidor (junto con los paquetes de Ubuntu y PostgreSQL 17 desde un réplica interna) y ejecuta:
 
 ```bash
@@ -144,6 +146,15 @@ sudo ./instalar.sh --fuentes /ruta/fuentes
 
 `aulasegura.conf` y `secretos.conf` se leen desde bash y desde PHP, así que los valores se guardan con reglas que ambos entienden igual: entre comillas dobles si no contienen `$`, `` ` ``, `\` ni `"`; si los contienen, entre comillas simples. No se admiten valores que empiecen o terminen con espacio o comilla, saltos de línea, tabuladores, ni que mezclen `'` o `;` con `$`, `` ` ``, `\` o `"`. El instalador lo comprueba antes de cambiar nada y avisa sin mostrar el valor (útil para contraseñas SMTP).
 
+## Copias de Aula Segura o herramienta externa
+
+El instalador pregunta `COPIAS` (por defecto `si`):
+
+- `si`: Aula Segura hace una copia diaria (02:40) de la base de datos, `moodledata` y la configuración, cifrada con GPG y firmada. Pregunta después `COPIAS_DIR`, `COPIAS_DIAS`, `COPIAS_REMOTO` y `COPIAS_GPG`.
+- `no`: para quien ya tiene su propia herramienta de copias. No se pregunta nada más de copias, no se activa `aulasegura-copia.timer` y `COPIAS_REMOTO` se ignora. **La herramienta externa debe incluir la base de datos PostgreSQL `aulasegura`, `/var/lib/aulasegura/moodledata` y `/etc/aulasegura`** (detalle en [operacion.md](operacion.md#copias-con-una-herramienta-externa)).
+
+Se puede cambiar después en `aulasegura.conf` y aplicar con `sudo aulasegura configurar`, que activa o para el temporizador. Las instalaciones anteriores pasan a `COPIAS="si"`.
+
 ## Copias fuera del servidor
 
 Con `COPIAS_REMOTO="usuario@servidor:/ruta"` cada copia cifrada se envía también por SSH con rsync. Prepara antes la clave SSH de root y `known_hosts`; si el servidor usa otro puerto, configúralo en `/root/.ssh/config`. La retención en el destino la gestiona el destino. Si el envío falla, la copia local se conserva y la orden termina con error.
@@ -158,8 +169,9 @@ Con `COPIAS_REMOTO="usuario@servidor:/ruta"` cada copia cifrada se envía tambi�
 | `POLITICA_PRIVACIDAD` | ruta a un `.html` o `.md` (≤ 200 KB) | vacío (texto incluido) | Se copia a `/etc/aulasegura/politica-privacidad.<ext>`; en `aulasegura.conf` queda la ruta copiada |
 | `SSH_ENDURECER` | `si` o `no` | `si` | Endurecimiento de SSH |
 | `SSH_ORIGEN` | IP o redes CIDR IPv4/IPv6 separadas por comas | vacío (cualquier origen, con aviso) | Orígenes permitidos para SSH en ufw |
+| `COPIAS` | `si` o `no` | `si` | Copias de Aula Segura o herramienta externa de la organización |
 
-`aulasegura configurar` completa un `aulasegura.conf` anterior: traduce `SESION_HORAS` a `SESION_MINUTOS` (y la quita) y añade `SESIONES_SIMULTANEAS="2"` y `SSH_ENDURECER="si"` si faltan.
+`aulasegura configurar` completa un `aulasegura.conf` anterior: traduce `SESION_HORAS` a `SESION_MINUTOS` (y la quita) y añade `SESIONES_SIMULTANEAS="2"`, `SSH_ENDURECER="si"` y `COPIAS="si"` si faltan.
 
 ## SSH
 
@@ -207,7 +219,9 @@ Si el nombre (`FQDN`) no resuelve desde el propio servidor, `configurar` lo aña
 | `/etc/aulasegura/sello.key` | Clave de sellado de certificados (0440 root:www-data). Sin ella no se pueden verificar los certificados: va en las copias cifradas |
 | `/etc/aulasegura/tls/` | Certificado y clave HTTPS (y versiones anteriores al renovar) |
 | `/var/log/aulasegura/` | Auditoría, operaciones, copias y registro detallado de la instalación (`instalacion.log`) y de las órdenes (`ordenes.log`). Propiedad de root; el servidor web no puede escribir aquí. Errores PHP en `php/` |
-| `/var/backups/aulasegura/` | Copias diarias (por defecto) |
+| `/var/backups/aulasegura/` | Copias diarias (por defecto; con `COPIAS=si`) |
+| `/etc/aulasegura/versiones.conf` | Versiones de Moodle y de los plugins de Microsoft fijadas por el administrador (0600 root; sólo si se usa `aulasegura versiones fijar`) |
+| `/var/lib/aulasegura/vuelta-atras/` | Instantáneas de vuelta atrás de `aulasegura actualizar` (0700 root; las dos últimas) |
 
 ## Idiomas
 
