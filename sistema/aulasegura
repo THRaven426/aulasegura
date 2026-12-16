@@ -3,7 +3,7 @@ set -Eeuo pipefail
 
 # comun.sh junto a la orden (repositorio) o el instalado en /opt/aulasegura/lib (/usr/local/sbin/aulasegura).
 DIR_ORDEN="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")" && pwd)"
-if [[ -f "$DIR_ORDEN/comun.sh" ]]; then
+if [[ -f "$DIR_ORDEN/comun.sh" && "$(stat -c '%u %A' "$DIR_ORDEN/comun.sh")" =~ ^(0|$EUID)\ -.{4}-.{2}-.$ ]]; then
     AS_COMUN_CARGADO="$DIR_ORDEN/comun.sh"
 else
     AS_COMUN_CARGADO=/opt/aulasegura/lib/comun.sh
