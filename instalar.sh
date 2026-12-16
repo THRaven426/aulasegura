@@ -935,7 +935,7 @@ tareas() {
         ui_ejecutar --opcional "Esperando a que arranque el antivirus" esperar_clamd || true
         as_cli configurar.php >/dev/null || aviso "No se pudo volver a aplicar la configuración tras arrancar ClamAV."
     fi
-    ok "Auditoría en $AS_LOG/auditoria.log (retención ${REGISTROS_DIAS:-730} días)${SYSLOG_REMOTO:+ y reenvío a $SYSLOG_REMOTO}"
+    ok "Auditoría en $AS_LOG/auditoria.log (retención $(registros_dias_efectivos) días)${SYSLOG_REMOTO:+ y reenvío a $SYSLOG_REMOTO}"
 }
 
 cortafuegos() {
@@ -1155,6 +1155,10 @@ main() {
         systemctl start aulasegura-cron.service >/dev/null 2>&1 || true
     fi
     credenciales
+    # Fecha de instalación: «comprobar» no cuenta como fallo la falta de copias hasta la primera nocturna.
+    install -d -m 0755 -o root -g root "$(dirname "$AS_INSTALADO")"
+    rm -f "$AS_INSTALADO"
+    install -m 0644 -o root -g root /dev/null "$AS_INSTALADO"
     INSTALACION_TERMINADA=1
     paso "Verificación final"
     verificacion_final

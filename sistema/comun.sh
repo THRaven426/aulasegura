@@ -11,6 +11,7 @@ AS_TLS="$AS_ETC/tls"
 AS_LOG="${AS_LOG:-/var/log/aulasegura}"
 AS_VERSIONES="$AS_ETC/versiones.conf"
 AS_VUELTA_ATRAS="${AS_VUELTA_ATRAS:-/var/lib/aulasegura/vuelta-atras}"
+AS_INSTALADO="${AS_INSTALADO:-/var/lib/aulasegura/instalado}"
 # Versiones verificadas, rutas de ejecución y usuario web: valores fijos que no se toman del entorno.
 # shellcheck disable=SC2034
 if ! [[ "$(declare -p AS_COMMIT_MOODLE 2>/dev/null)" =~ ^declare\ -[a-zA-Z]*r ]]; then
@@ -659,6 +660,13 @@ entero_valido() {
 }
 subida_valida() { entero_valido "$1" 1 99999; }
 registros_dias_validos() { entero_valido "$1" 1 99999; }
+# Días que se conservan los registros: los de REGISTROS_DIAS, con el mismo mínimo de 365 que aplica Moodle.
+registros_dias_efectivos() {
+    local d="${REGISTROS_DIAS:-730}"
+    registros_dias_validos "$d" || d=730
+    (( d < 365 )) && d=365
+    printf '%s' "$d"
+}
 copias_dias_validos() { entero_valido "$1" 1 9999; }
 puerto_valido() { entero_valido "$1" 1 65535; }
 
@@ -808,7 +816,7 @@ plantillas_aplicar() {
         linea+="local5.*    action(type=\"omfwd\" target=\"$host\" port=\"$puerto\" protocol=\"tcp\"$tls queue.type=\"LinkedList\" queue.filename=\"aulasegura_fwd\" queue.maxDiskSpace=\"1g\" queue.saveOnShutdown=\"on\" action.resumeRetryCount=\"-1\")"
     fi
     sed -e "s|@REMOTO@|$linea|" "$pl/rsyslog.conf" > /etc/rsyslog.d/30-aulasegura.conf
-    sed -e "s|@RETENCION@|${REGISTROS_DIAS:-730}|g" "$pl/logrotate.conf" > /etc/logrotate.d/aulasegura
+    sed -e "s|@RETENCION@|$(registros_dias_efectivos)|g" "$pl/logrotate.conf" > /etc/logrotate.d/aulasegura
     permisos_registros
     sello_asegurar
     cron="$AS_MOODLE/admin/cli/cron.php"

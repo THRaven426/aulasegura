@@ -17,6 +17,9 @@
   - El endurecimiento de SSH se descartaba en servidores con `ssh.socket` (Ubuntu 24.04), porque `sshd -T` fallaba al no existir `/run/sshd`: se crea antes de validar. `comprobar` también lo crea antes de leer la configuración efectiva.
   - `aulasegura restaurar` aceptaba una copia hecha con versiones de Moodle o de plugins más nuevas que el código instalado: la base de datos quedaba restaurada con una actualización pendiente que no se podía aplicar y el cron detenido. Las copias guardan ahora `versiones.txt` (firmado con el resto) y `restaurar` las compara antes de cambiar nada; si la copia es más nueva indica qué versiones instalar. Tras restaurar ejecuta `upgrade.php` si la copia es más antigua que el código.
   - nginx servía sin sesión los ficheros de la plantilla de curso (`/local/aulasegura/plantilla/`) y los `.md` de los plugins: se deniegan. La descarga de la plantilla desde la administración no cambia.
+  - `comprobar` ya no marca como fallo la falta de copias (local ni remota) en las 48 horas siguientes a instalar, mientras no se haya hecho la primera copia nocturna. El instalador deja la fecha en `/var/lib/aulasegura/instalado`; una copia hecha después se comprueba como siempre.
+  - La rotación de la auditoría y de los registros de nginx aplica el mismo mínimo de 365 días que Moodle: con `REGISTROS_DIAS` menor, logrotate borraba antes de lo que indica la documentación.
+  - Revisados uno por uno los 34 avisos de `composer audit` de Moodle v5.3.2 (10 librerías; la rama 5.3 de Moodle aún no los corrige): ninguno es explotable con la configuración de Aula Segura. El detalle está en `docs/seguridad.md`. Como defensa adicional, nginx ya no ejecuta por URL los ficheros PHP de las librerías de terceros de `public/lib`.
 
 ## Sin publicar — Actualizaciones con vuelta atrás, versiones fijadas y copias opcionales
 

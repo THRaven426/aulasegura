@@ -766,6 +766,38 @@ cierto "COPIAS=no: basta el temporizador de cron" activos "$cc"
 printf 'COPIAS="si"\n' >> "$cc"
 falso "COPIAS=si: hace falta también el de copias" activos "$cc"
 
+seccion "Primera copia tras instalar y retención de registros"
+cd2="$TMP/copias-nuevas"; mkdir -p "$cd2"
+marca="$TMP/instalado"
+cc="$TMP/aulasegura-primera.conf"
+printf 'FQDN="formacion.ejemplo.es"\nCOPIAS="si"\nCOPIAS_DIR="%s"\nCOPIAS_REMOTO="usuario@copias:/srv"\n' "$cd2" > "$cc"
+copias_c() { AS_CONF_PRUEBA="$cc" AS_INSTALADO="$marca" bash -c 'source "$1"; AS_CONF="$AS_CONF_PRUEBA"; COMPROBAR_AVISOS=0 COMPROBAR_FALLOS=0 COMPROBAR_R=0; gpg() { return 1; }; comprobar_copias; echo "fallos=$COMPROBAR_FALLOS"' _ "$RAIZ/sistema/aulasegura" 2>&1; }
+rm -f "$marca"
+salida="$(copias_c)"
+[[ "$salida" == *"[FALLA]"*"Copia completa y firmada en las últimas 48 horas"* && "$salida" == *"[FALLA]"*"fuera del servidor en las últimas 48 horas"* ]] \
+    && bien "sin marca de instalación: la falta de copias es un fallo" || mal "sin marca de instalación" "$salida"
+: > "$marca"
+salida="$(copias_c)"
+[[ "$salida" == *"[ OK ]"*"menos de 48 horas, la primera se hace con la copia nocturna"* && "$salida" == *"[ OK ]"*"se envía con la primera copia nocturna"* \
+    && "$salida" != *"Copia completa y firmada en las últimas 48 horas"* ]] \
+    && bien "instalación reciente sin copias: no se avisa" || mal "instalación reciente sin copias" "$salida"
+touch -d '-3 days' "$marca"
+salida="$(copias_c)"
+[[ "$salida" == *"[FALLA]"*"Copia completa y firmada en las últimas 48 horas"* ]] \
+    && bien "instalación de hace más de 48 horas sin copias: fallo" || mal "instalación antigua sin copias" "$salida"
+touch -d '-1 hour' "$marca"; mkdir -p "$cd2/aulasegura-1"; : > "$cd2/aulasegura-1/SHA256SUMS"
+salida="$(copias_c)"
+[[ "$salida" == *"[FALLA]"*"Copia completa y firmada en las últimas 48 horas"* ]] \
+    && bien "copia hecha tras instalar que no verifica: fallo" || mal "copia posterior sin verificar" "$salida"
+rm -rf "$cd2/aulasegura-1"; ln -sf /dev/null "$TMP/instalado-enlace"
+salida="$(AS_INSTALADO="$TMP/instalado-enlace" bash -c 'source "$1"; copias_primera_pendiente "$2" && echo PENDIENTE' _ "$RAIZ/sistema/aulasegura" "$cd2" 2>&1)"
+[[ "$salida" != *PENDIENTE* ]] && bien "la marca de instalación no puede ser un enlace" || mal "marca como enlace" "$salida"
+ret() { (REGISTROS_DIAS="$1"; registros_dias_efectivos); }
+igual "retención de registros: 730 se mantiene" "$(ret 730)" "730"
+igual "retención de registros: mínimo 365 como Moodle" "$(ret 90)" "365"
+igual "retención de registros: valor no válido, 730" "$(ret abc)" "730"
+igual "retención de registros: sin valor, 730" "$(ret '')" "730"
+
 seccion "Plantilla de nginx (gzip)"
 pl="$RAIZ/sistema/plantillas/nginx.conf"
 sitio="$TMP/nginx-sitio.conf"

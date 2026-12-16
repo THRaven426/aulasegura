@@ -481,6 +481,16 @@ copia_reciente() {
     return 1
 }
 
+# Instalación de hace menos de 48 horas sin ninguna copia posterior: la primera la hace el temporizador
+# nocturno, así que aún no es un fallo. Una copia hecha tras instalar se comprueba como siempre.
+copias_primera_pendiente() {
+    local t
+    [[ -f "$AS_INSTALADO" && ! -L "$AS_INSTALADO" && "$(stat -c %u "$AS_INSTALADO" 2>/dev/null)" == "$(id -u)" ]] || return 1
+    t="$(stat -c %Y "$AS_INSTALADO" 2>/dev/null)" || return 1
+    (( $(date +%s) - t < 172800 )) || return 1
+    [[ -z "$(find "$1" -maxdepth 2 -mindepth 2 -name SHA256SUMS -newer "$AS_INSTALADO" 2>/dev/null | head -n1)" ]]
+}
+
 ssh_efectiva_ok() {
     sshd -T 2>/dev/null | ssh_efectiva_revisar
 }
@@ -542,7 +552,7 @@ fqdn_resuelve() {
 }
 
 comprobar_copias() {
-    local gpg permisos dir remoto
+    local gpg permisos dir remoto pendiente
     if ! copias_activas; then
         comprobar_linea mp.info.6 "Copias de Aula Segura desactivadas: herramienta externa (COPIAS=no; debe copiar la base de datos, $AS_DATOS y $AS_ETC)" aviso
         [[ -z "$(conf_valor COPIAS_REMOTO)" ]] || comprobar_linea mp.info.6 "COPIAS_REMOTO se ignora con COPIAS=no" aviso
@@ -558,11 +568,19 @@ comprobar_copias() {
         comprobar_linea mp.info.6 "La clave privada de las copias no debe estar en el servidor" 1
     fi
     dir="$(conf_valor COPIAS_DIR)"; dir="${dir:-/var/backups/aulasegura}"
-    comprobar_si mp.info.6 "Copia completa y firmada en las últimas 48 horas ($dir)" copia_reciente "$dir"
+    pendiente=0
+    if ! copia_reciente "$dir" && copias_primera_pendiente "$dir"; then
+        pendiente=1
+        comprobar_linea mp.info.6 "Copia completa y firmada: instalación de hace menos de 48 horas, la primera se hace con la copia nocturna ($dir)" 0
+    else
+        comprobar_si mp.info.6 "Copia completa y firmada en las últimas 48 horas ($dir)" copia_reciente "$dir"
+    fi
     permisos="$(stat -c '%U:%G %a' "$AS_COPIAS_FIRMA_CLAVE" 2>/dev/null || echo ausente)"
     comprobar_si mp.info.6 "Clave de firma de las copias protegida ($permisos)" test "$permisos" == "root:root 600"
     remoto="$(conf_valor COPIAS_REMOTO)"
-    if [[ -n "$remoto" ]]; then
+    if [[ -n "$remoto" ]] && (( pendiente )); then
+        comprobar_linea mp.info.6 "Copia enviada fuera del servidor: se envía con la primera copia nocturna ($remoto)" 0
+    elif [[ -n "$remoto" ]]; then
         comprobar_si mp.info.6 "Copia enviada fuera del servidor en las últimas 48 horas ($remoto)" remoto_reciente
     else
         comprobar_linea mp.info.6 "Copias fuera del servidor: COPIAS_REMOTO sin configurar" aviso
