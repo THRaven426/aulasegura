@@ -1,5 +1,9 @@
 # Registro de cambios
 
+## Sin publicar — Correcciones
+
+- El código QR para registrar el TOTP (MFA) no se veía en modo oscuro: Moodle lo genera como PNG transparente con módulos negros. Ahora tiene siempre fondo blanco y margen, en modo claro y oscuro.
+
 ## 1.1.0 — 2026-12-17
 
 Moodle 5.3.2, instalador nuevo, actualizaciones con vuelta atrás, sesiones configurables, aviso de privacidad, SSH endurecido, copias firmadas y puertos web configurables. Para actualizar desde la 1.0.1, ver [docs/operacion.md](docs/operacion.md#actualizar-desde-la-101).

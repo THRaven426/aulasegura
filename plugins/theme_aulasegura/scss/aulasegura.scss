@@ -495,3 +495,12 @@ h3, .h3, h4, .h4 {
         color: color-contrast($as-primario-oscuro);
     }
 }
+
+// Código QR del TOTP (MFA): Moodle lo genera como PNG transparente con módulos negros, que en modo oscuro
+// no se ve ni se puede escanear. Fondo blanco y margen silencioso siempre, en modo claro y oscuro.
+#fitem_id_scan img[src^="data:image/png"] {
+    background-color: #fff;
+    padding: 12px;
+    border-radius: .5rem;
+    box-sizing: content-box;
+}
