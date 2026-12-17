@@ -121,16 +121,23 @@ El instalador comprueba todo esto antes de cambiar nada.
 
 ## Instalación
 
+Instala una release publicada, no `main`: `main` tiene trabajo aún sin publicar. Estas órdenes clonan la última release de [Releases](https://github.com/THRaven426/aulasegura/releases/latest):
+
 ```bash
-git clone https://github.com/THRaven426/aulasegura.git
+VERSION="$(curl -fsSL https://api.github.com/repos/THRaven426/aulasegura/releases/latest | sed -n 's/.*"tag_name": *"\([^"]*\)".*/\1/p')"
+git -c advice.detachedHead=false clone --branch "$VERSION" --depth 1 https://github.com/THRaven426/aulasegura.git
 cd aulasegura
 sudo ./instalar.sh --comprobar   # opcional: sólo comprueba requisitos, no cambia nada
 sudo ./instalar.sh
 ```
 
+Para una versión concreta, pon su etiqueta (por ejemplo `git clone --branch v1.0.1 --depth 1 ...`). Si la copia no es una release, la comprobación previa lo avisa.
+
+El sitio usa por defecto los puertos 443 (HTTPS) y 80 (redirige a HTTPS). Si están ocupados, el instalador pregunta otros (`PUERTO_HTTPS` y `PUERTO_HTTP` en el fichero de respuestas); con un puerto HTTPS distinto de 443 la dirección pasa a ser `https://nombre:puerto/`.
+
 El instalador trabaja en 16 pasos:
 
-1. **Comprobación previa**: sistema, memoria, disco, paquetes y versiones, puertos, DNS y acceso a la red. Lo que impide instalar aparece en rojo y no se cambia nada.
+1. **Comprobación previa**: versión de Aula Segura (release o desarrollo), sistema, memoria, disco, paquetes y versiones, puertos, DNS y acceso a la red. Lo que impide instalar aparece en rojo y no se cambia nada.
 2. **Preguntas**: organización, apariencia (color, modo, logotipo e imágenes, textos de acceso), idiomas, cuenta local de seguridad, privacidad (contacto del DPO y política propia), sesiones, acceso SSH, SMTP, Entra ID, operación y certificado HTTPS. Lo que se deje en blanco se puede configurar después.
 3. **Resumen y confirmación**: qué va a instalar y qué servicios y ficheros va a tocar; pregunta antes de seguir.
 4. a 15. Paquetes, configuración, HTTPS, base de datos, Moodle y plugins, idiomas, servidor web, tareas programadas, copias, auditoría, cortafuegos y cursos incluidos. Una barra de progreso y un indicador muestran qué se está haciendo; el registro completo queda en `/var/log/aulasegura/instalacion.log`.

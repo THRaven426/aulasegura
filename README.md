@@ -121,16 +121,23 @@ The installer checks all of this for you before it changes anything.
 
 ## Installation
 
+Install a published release, not `main`: `main` holds work that has not been released yet. These commands clone the latest release from [Releases](https://github.com/THRaven426/aulasegura/releases/latest):
+
 ```bash
-git clone https://github.com/THRaven426/aulasegura.git
+VERSION="$(curl -fsSL https://api.github.com/repos/THRaven426/aulasegura/releases/latest | sed -n 's/.*"tag_name": *"\([^"]*\)".*/\1/p')"
+git -c advice.detachedHead=false clone --branch "$VERSION" --depth 1 https://github.com/THRaven426/aulasegura.git
 cd aulasegura
 sudo ./instalar.sh --comprobar   # optional: check requirements only, changes nothing
 sudo ./instalar.sh
 ```
 
+To install a specific version, put its tag instead (for example `git clone --branch v1.0.1 --depth 1 ...`). If the copy is not a release, the pre-flight check warns about it.
+
+The site uses ports 443 (HTTPS) and 80 (redirects to HTTPS) by default. If they are taken, the installer asks for others (`PUERTO_HTTPS` and `PUERTO_HTTP` in an answer file); with an HTTPS port other than 443 the address becomes `https://name:port/`.
+
 The installer is in Spanish. It works in 16 steps:
 
-1. **Pre-flight check**: operating system, memory, disk, packages and versions, ports, DNS and network access. Anything that blocks the installation is shown in red and nothing is changed.
+1. **Pre-flight check**: Aula Segura version (release or development), operating system, memory, disk, packages and versions, ports, DNS and network access. Anything that blocks the installation is shown in red and nothing is changed.
 2. **Questions**: organisation, appearance (colour, mode, logo and images, sign-in texts), languages, the local security account, privacy (DPO contact and your own policy), sessions, SSH access, SMTP, Entra ID, operations and the HTTPS certificate. Anything you skip can be set later.
 3. **Summary and confirmation**: what it will install, which services and files it will touch, then it asks before going on.
 4. to 15. Packages, configuration, HTTPS, database, Moodle and plugins, languages, web server, scheduled tasks, backups, auditing, firewall and the included courses. A progress bar and a spinner show what is running; the full log goes to `/var/log/aulasegura/instalacion.log`.

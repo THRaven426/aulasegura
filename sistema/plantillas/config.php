@@ -12,7 +12,7 @@ $CFG->dbpass = '@BD_CLAVE@';
 $CFG->prefix = 'mdl_';
 $CFG->dboptions = ['dbpersist' => 0, 'dbport' => @BD_PUERTO@, 'dbsocket' => '', 'dbcollation' => ''];
 
-$CFG->wwwroot = 'https://@FQDN@';
+$CFG->wwwroot = '@URL@';
 $CFG->dataroot = '@DATOS@';
 $CFG->admin = 'admin';
 $CFG->directorypermissions = 02770;

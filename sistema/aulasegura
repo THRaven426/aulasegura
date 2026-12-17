@@ -102,6 +102,7 @@ orden_estado() {
 orden_configurar() {
     conf_migrar
     conf_cargar
+    puertos_web_disponibles
     fqdn_local_asegurar "$FQDN"
     plantillas_aplicar
     copias_firma_asegurar || aviso "No se pudo generar la clave de firma de las copias."
@@ -109,12 +110,26 @@ orden_configurar() {
     if [[ "$COPIAS" == "no" ]]; then info "Copias de Aula Segura desactivadas (COPIAS=no): aulasegura-copia.timer parado."; fi
     ssh_aplicar
     cortafuegos_ssh
+    cortafuegos_web
+    wwwroot_ajustar
     servicio reload nginx || true
     servicio reload "php$AS_PHPV-fpm" || servicio restart "php$AS_PHPV-fpm" || true
     servicio restart rsyslog || true
     [[ "${ANTIVIRUS,,}" =~ ^(si|sí|yes)$ ]] && { servicio restart clamav-daemon || true; }
     aplicar_configuracion
     registrar "configurar"
+}
+
+# Antes de tocar nginx: los puertos web no pueden ser el de SSH ni estar ocupados por otro programa.
+puertos_web_disponibles() {
+    local p proc ssh
+    ssh="$(ssh_puerto 2>/dev/null || true)"
+    for p in "$PUERTO_HTTP" "$PUERTO_HTTPS"; do
+        [[ "$p" != "$ssh" ]] || error "PUERTO_HTTP/PUERTO_HTTPS: el $p es el puerto de SSH. No se ha cambiado nada."
+        proc="$(puerto_ocupado_por "$p")"
+        [[ -z "$proc" || "$proc" == nginx ]] \
+            || error "El puerto $p está ocupado por ${proc/#\?/otro proceso}: libéralo o cambia PUERTO_HTTP/PUERTO_HTTPS. No se ha cambiado nada."
+    done
 }
 
 cortafuegos_ssh() {
@@ -128,6 +143,29 @@ cortafuegos_ssh() {
     else
         aviso "ufw: SSH ($puerto) abierto a cualquier origen (SSH_ORIGEN vacío)."
     fi
+}
+
+# Abre en ufw los puertos web de la configuración (PUERTO_HTTP/PUERTO_HTTPS) y cierra los anteriores.
+cortafuegos_web() {
+    [[ "${CORTAFUEGOS:-si}" != "no" ]] || return 0
+    con_systemd && command -v ufw >/dev/null 2>&1 && ufw_activo || return 0
+    ufw_web_aplicar "$PUERTO_HTTP" "$PUERTO_HTTPS" || { aviso "No se pudieron actualizar las reglas de ufw para la web."; return 0; }
+    ok "ufw: web en los puertos $PUERTO_HTTP (HTTP) y $PUERTO_HTTPS (HTTPS)"
+}
+
+# Si cambia PUERTO_HTTPS, la dirección de Moodle ($CFG->wwwroot) debe cambiar con ella.
+wwwroot_ajustar() {
+    local f="$AS_MOODLE/config.php" url actual
+    [[ -f "$f" ]] || return 0
+    url="$(url_sitio)"
+    actual="$(sed -n "s/^\$CFG->wwwroot = '\([^']*\)';$/\1/p" "$f")"
+    [[ -n "$actual" && "$actual" != "$url" ]] || return 0
+    sed -i "s|^\$CFG->wwwroot = '[^']*';$|\$CFG->wwwroot = '$url';|" "$f"
+    chown root:"$AS_USUARIO_WEB" "$f"
+    chmod 0440 "$f"
+    moodle_cli admin/cli/purge_caches.php >/dev/null 2>&1 || true
+    registrar "configurar wwwroot anterior=$actual nueva=$url"
+    ok "Dirección del sitio: $url/ (antes $actual/)"
 }
 
 moodle_cfg() {
@@ -197,7 +235,7 @@ orden_entra_certificado() {
 orden_entra() {
     local tenant cliente metodo
     tenant="$(conf_valor ENTRA_TENANT)"; cliente="$(conf_valor ENTRA_CLIENTE)"; metodo="$(conf_valor ENTRA_AUTENTICACION)"
-    info "URI de redirección que debe tener la aplicación: https://$(conf_valor FQDN)/auth/oidc/"
+    info "URI de redirección que debe tener la aplicación: $(url_sitio "$(conf_valor FQDN)" "$(conf_valor PUERTO_HTTPS)")/auth/oidc/"
     ENTRA_TENANT=""; ENTRA_CLIENTE=""; ENTRA_SECRETO=""; ENTRA_AUTENTICACION=""
     preguntar ENTRA_TENANT "ID del inquilino (tenant)" "$tenant"
     preguntar ENTRA_CLIENTE "ID de la aplicación (cliente)" "$cliente"
@@ -1022,14 +1060,16 @@ act_prueba() {
 # HTTPS local contra el propio nginx: primero con el almacén de certificados del sistema y, si el certificado
 # no está en él (CA interna o autofirmado), verificándolo contra el instalado en $AS_TLS.
 act_http() {
-    local fqdn codigo
+    local fqdn codigo puerto url
     fqdn="$(conf_valor FQDN)"
-    local -a c=(curl -s --noproxy '*' --max-time 30 --resolve "$fqdn:443:127.0.0.1" -o /dev/null -w '%{http_code}')
-    codigo="$("${c[@]}" "https://$fqdn/login/index.php" 2>/dev/null || true)"
+    puerto="$(conf_valor PUERTO_HTTPS)"; puerto="${puerto:-443}"
+    url="$(url_sitio "$fqdn" "$puerto")/login/index.php"
+    local -a c=(curl -s --noproxy '*' --max-time 30 --resolve "$fqdn:$puerto:127.0.0.1" -o /dev/null -w '%{http_code}')
+    codigo="$("${c[@]}" "$url" 2>/dev/null || true)"
     if [[ "$codigo" == 000 || -z "$codigo" ]] && [[ -r "$AS_TLS/fullchain.pem" ]]; then
-        codigo="$("${c[@]}" --cacert "$AS_TLS/fullchain.pem" "https://$fqdn/login/index.php" 2>/dev/null || true)"
+        codigo="$("${c[@]}" --cacert "$AS_TLS/fullchain.pem" "$url" 2>/dev/null || true)"
     fi
-    echo "https://$fqdn/login/index.php: HTTP ${codigo:-sin respuesta}"
+    echo "$url: HTTP ${codigo:-sin respuesta}"
     [[ "$codigo" == 200 ]]
 }
 

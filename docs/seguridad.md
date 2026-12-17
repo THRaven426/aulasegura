@@ -54,7 +54,7 @@ La columna «Organización» indica lo que corresponde decidir o aportar fuera d
 
 | Ref. | Medida | Evidencia | Organización |
 |---|---|---|---|
-| mp.com.1 | ufw: sólo SSH, 80 (redirección) y 443; SSH limitado a las redes de `SSH_ORIGEN` (si está vacío, `aulasegura comprobar` y el instalador lo avisan) | `ufw status`; `aulasegura comprobar` | Indicar en `SSH_ORIGEN` la red de administración |
+| mp.com.1 | ufw: sólo SSH, `PUERTO_HTTP` (redirección; 80 por defecto) y `PUERTO_HTTPS` (443 por defecto); SSH limitado a las redes de `SSH_ORIGEN` (si está vacío, `aulasegura comprobar` y el instalador lo avisan) | `ufw status`; `aulasegura comprobar` | Indicar en `SSH_ORIGEN` la red de administración |
 | mp.com.2 | TLS 1.2/1.3 sólo con ECDHE y cifrado autenticado, HSTS, OCSP stapling con certificados de CA, cookies `Secure`, `HttpOnly` y `SameSite=Lax`; certificado de la organización validado | Informe de un analizador TLS | Certificado de la CA corporativa |
 | mp.com.3 | TLS; sello HMAC de los certificados emitidos y verificación pública | Página de verificación | |
 | mp.s.1 | Envío por el relé corporativo con TLS; destinatarios de las notificaciones fijados por el servidor y el responsable de Entra ID | | Relé SMTP |

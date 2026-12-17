@@ -1,5 +1,12 @@
 # Registro de cambios
 
+## Sin publicar — Instalación desde una release, puertos configurables y Ubuntu 26.04
+
+- El README clonaba `main` (código aún sin publicar) en lugar de la última release. Ahora las órdenes de instalación clonan la última release publicada (`git clone --branch <etiqueta> --depth 1`), y la comprobación previa avisa si la copia no es una release, por ejemplo un clon de `main`.
+- Puertos web configurables: `PUERTO_HTTPS` (443 por defecto) y `PUERTO_HTTP` (80 por defecto, sólo redirige a HTTPS). El instalador los pregunta y rechaza uno ocupado por otro programa, el de SSH o el mismo para los dos. Sin fichero de respuestas, un puerto por defecto ocupado (p. ej. el 443 por `docker-proxy`) es un aviso en la comprobación previa y no un fallo, porque se puede elegir otro en las preguntas; con `--config` sigue siendo un fallo. Con un puerto HTTPS distinto de 443 la dirección pasa a ser `https://FQDN:PUERTO/` en nginx (incluida la redirección), en Moodle (`$CFG->wwwroot`), en la URI de redirección de Entra ID (`registrar-aplicacion.ps1 -Puerto`), en las credenciales iniciales y en las comprobaciones HTTPS de la instalación y de `aulasegura actualizar`. ufw y fail2ban usan los puertos elegidos.
+- `aulasegura configurar` aplica un cambio de puertos en `aulasegura.conf`: comprueba antes que estén libres, regenera nginx y fail2ban, abre los nuevos en ufw, cierra los web anteriores y ajusta `$CFG->wwwroot`.
+- En una versión de Ubuntu sin PHP 8.3 (Ubuntu 26.04 trae PHP 8.5, que Moodle 5.3 aún no admite), la comprobación previa falla y explica el motivo. Antes sólo mostraba el aviso «Sin candidato en apt» y la instalación se detenía a mitad al instalar paquetes.
+
 ## Sin publicar — Correcciones
 
 - Las cuentas locales nuevas entraban en un bucle de redirecciones entre el aviso de privacidad y el registro obligatorio del TOTP, y no podían iniciar sesión. Ahora se acepta primero el aviso y después se registra el TOTP.
