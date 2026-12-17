@@ -124,8 +124,8 @@ The installer checks all of this for you before it changes anything.
 Install a published release, not `main`: `main` holds work that has not been released yet. These commands clone the latest release from [Releases](https://github.com/THRaven426/aulasegura/releases/latest):
 
 ```bash
-VERSION="$(curl -fsSL https://api.github.com/repos/THRaven426/aulasegura/releases/latest | sed -n 's/.*"tag_name": *"\([^"]*\)".*/\1/p')"
-git -c advice.detachedHead=false clone --branch "$VERSION" --depth 1 https://github.com/THRaven426/aulasegura.git
+VERSION=$(basename "$(curl -fsSLI -o /dev/null -w '%{url_effective}' https://github.com/THRaven426/aulasegura/releases/latest)")
+git clone --depth 1 --branch "$VERSION" https://github.com/THRaven426/aulasegura.git
 cd aulasegura
 sudo ./instalar.sh --comprobar   # optional: check requirements only, changes nothing
 sudo ./instalar.sh
