@@ -4,7 +4,7 @@
 
 | | Mínimo | Recomendado |
 |---|---|---|
-| Sistema | Ubuntu Server 24.04 LTS, instalación mínima | — |
+| Sistema | Ubuntu Server 24.04 LTS, instalación mínima (Ubuntu 26.04 no tiene soporte por ahora: sólo trae PHP 8.5, que Moodle 5.3 aún no admite) | — |
 | CPU / RAM | 2 vCPU / 4 GB | 4 vCPU / 8 GB |
 | Disco | 20 GB en `/var` | 50 GB o más si se suben vídeos (más copias) |
 | Red | Salida HTTPS a `github.com`, `download.moodle.org` y `packaging.moodle.org` (paquetes de idioma), `apt.postgresql.org` y `www.postgresql.org` (clave del repositorio), `login.microsoftonline.com`, `graph.microsoft.com` y repositorios de Ubuntu | Entrada al puerto HTTPS (443 por defecto) desde la red de usuarios |

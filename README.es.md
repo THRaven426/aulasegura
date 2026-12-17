@@ -111,7 +111,7 @@ Está construida sobre **Moodle 5.3 LTS** (soporte de seguridad hasta octubre de
 
 ## Requisitos
 
-- **Ubuntu Server 24.04 LTS** (x86_64 o aarch64), instalación mínima recién hecha, con acceso root.
+- **Ubuntu Server 24.04 LTS** (x86_64 o aarch64), instalación mínima recién hecha, con acceso root. Ubuntu 26.04 no tiene soporte por ahora: sólo trae PHP 8.5, que Moodle 5.3 aún no admite, y la comprobación previa se detiene.
 - Como mínimo 2 vCPU, 4 GB de RAM y 20 GB libres; 4 vCPU, 8 GB y 50 GB o más si los cursos llevan muchos vídeos.
 - Un nombre DNS para la plataforma (por ejemplo `formacion.ejemplo.es`) y, en producción, un certificado HTTPS para él.
 - Salida HTTPS durante la instalación a `github.com`, `download.moodle.org`, `packaging.moodle.org`, `apt.postgresql.org` y `www.postgresql.org`, además de los repositorios de Ubuntu. Con Entra ID, también `login.microsoftonline.com` y `graph.microsoft.com`. Se puede instalar sin Internet con `--fuentes`.

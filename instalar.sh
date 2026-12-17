@@ -266,7 +266,7 @@ comprobar_paquetes() {
             # Otras versiones de Ubuntu traen otro PHP (26.04: 8.5, que Moodle aún no admite): apt-get update no lo arregla.
             local otro
             otro="$(LC_ALL=C apt-cache policy php 2>/dev/null | awk '/^  Candidate:/ {print $2; exit}' | sed -n 's/^\([0-9]*:\)\{0,1\}\([0-9]\+\.[0-9]\+\).*/\2/p')"
-            comp fallo "PHP $AS_PHPV" "$(so_dato PRETTY_NAME) no lo ofrece${otro:+ (trae PHP $otro)}: instala en Ubuntu Server 24.04 LTS"
+            comp fallo "PHP $AS_PHPV" "$(so_dato PRETTY_NAME) no lo ofrece${otro:+ (trae PHP $otro)} y no tiene soporte por ahora: instala en Ubuntu Server 24.04 LTS"
         elif (( ${#sin[@]} )); then
             comp aviso "Sin candidato en apt" "${sin[*]} (se ejecutará apt-get update; si sigue, revisa los repositorios)"
         fi

@@ -111,7 +111,7 @@ It is built on **Moodle 5.3 LTS** (security support until October 2029) with its
 
 ## Requirements
 
-- **Ubuntu Server 24.04 LTS** (x86_64 or aarch64), a minimal fresh installation, with root access.
+- **Ubuntu Server 24.04 LTS** (x86_64 or aarch64), a minimal fresh installation, with root access. Ubuntu 26.04 is not supported for now: it only ships PHP 8.5, which Moodle 5.3 does not support yet, so the pre-flight check stops there.
 - 2 vCPU, 4 GB RAM and 20 GB free disk as a minimum; 4 vCPU, 8 GB RAM and 50 GB or more if courses carry many videos.
 - A DNS name for the platform (for example `formacion.example.org`) and, for production, an HTTPS certificate for it.
 - Outbound HTTPS during installation to `github.com`, `download.moodle.org`, `packaging.moodle.org`, `apt.postgresql.org` and `www.postgresql.org`, plus the Ubuntu mirrors. With Entra ID, also `login.microsoftonline.com` and `graph.microsoft.com`. Offline installation is supported with `--fuentes`.
