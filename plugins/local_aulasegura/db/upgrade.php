@@ -124,5 +124,14 @@ function xmldb_local_aulasegura_upgrade($oldversion) {
         upgrade_plugin_savepoint(true, 2026121701, 'local', 'aulasegura');
     }
 
+    if ($oldversion < 2026121800) {
+        $tabla = new xmldb_table('local_aulasegura_curso');
+        $campo = new xmldb_field('cuentas', XMLDB_TYPE_CHAR, '255', null, null, null, null, 'audiencia');
+        if (!$dbman->field_exists($tabla, $campo)) {
+            $dbman->add_field($tabla, $campo);
+        }
+        upgrade_plugin_savepoint(true, 2026121800, 'local', 'aulasegura');
+    }
+
     return true;
 }

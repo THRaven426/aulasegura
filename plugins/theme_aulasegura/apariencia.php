@@ -108,10 +108,11 @@ document.querySelectorAll('input[data-as-color]').forEach(function(texto) {
     texto.parentNode.insertBefore(selector, texto);
 });");
 
+$panel = class_exists('\local_aulasegura\vista') && has_capability('local/aulasegura:ver', $contexto);
 echo $OUTPUT->header();
-if (class_exists('\local_aulasegura\vista') && has_capability('local/aulasegura:ver', $contexto)) {
+if ($panel) {
     echo \local_aulasegura\vista::pestanas('apariencia');
 }
 echo html_writer::tag('p', get_string('apariencia_ayuda', 'theme_aulasegura'), ['class' => 'lead text-muted']);
 $formulario->display();
-echo $OUTPUT->footer();
+echo $panel ? \local_aulasegura\vista::pie() : $OUTPUT->footer();

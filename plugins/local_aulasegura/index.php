@@ -97,7 +97,7 @@ $tarjeta = function (stdClass $cfg) use ($USER, $OUTPUT, $portada): string {
             $acciones[] = html_writer::link($urlcurso, get_string(
                 $estado['estado'] === progreso::PENDIENTE ? 'empezar' : 'continuar',
                 'local_aulasegura'
-            ), ['class' => 'btn btn-primary btn-sm']);
+            ), ['class' => 'btn btn-primary']);
             break;
         case progreso::COMPLETADO:
             $cuerpo .= html_writer::div(get_string('completadoel', 'local_aulasegura', (object) [
@@ -111,7 +111,7 @@ $tarjeta = function (stdClass $cfg) use ($USER, $OUTPUT, $portada): string {
             $acciones[] = html_writer::link(
                 new moodle_url('/local/aulasegura/certificado.php', ['id' => $cert->id]),
                 get_string('descargarcertificado', 'local_aulasegura'),
-                ['class' => 'btn btn-primary btn-sm']
+                ['class' => 'btn btn-primary']
             );
             if (!empty($cfg->notificar)) {
                 $enviadas = notificador::enviadas((int) $cert->id);
@@ -123,20 +123,20 @@ $tarjeta = function (stdClass $cfg) use ($USER, $OUTPUT, $portada): string {
                 $acciones[] = html_writer::link(
                     new moodle_url('/local/aulasegura/notificar.php', ['id' => $cert->id]),
                     get_string($enviadas ? 'notificardenuevo' : 'notificar', 'local_aulasegura'),
-                    ['class' => $enviadas ? 'btn btn-outline-secondary btn-sm' : 'btn btn-outline-primary btn-sm']
+                    ['class' => $enviadas ? 'btn btn-outline-primary' : 'btn btn-outline-primary']
                 );
             }
             if (!empty($cfg->repetible)) {
                 $acciones[] = html_writer::link(
                     new moodle_url('/local/aulasegura/repetir.php', ['id' => $cfg->courseid]),
                     get_string('repetir', 'local_aulasegura'),
-                    ['class' => 'btn btn-outline-secondary btn-sm']
+                    ['class' => 'btn btn-outline-primary']
                 );
             }
             $acciones[] = html_writer::link(
                 $urlcurso,
                 get_string('vercontenido', 'local_aulasegura'),
-                ['class' => 'btn btn-link btn-sm']
+                ['class' => 'btn btn-outline-primary']
             );
             break;
         case progreso::CADUCADO:
@@ -148,7 +148,7 @@ $tarjeta = function (stdClass $cfg) use ($USER, $OUTPUT, $portada): string {
                 $acciones[] = html_writer::link(
                     new moodle_url('/local/aulasegura/repetir.php', ['id' => $cfg->courseid]),
                     get_string('repetir', 'local_aulasegura'),
-                    ['class' => 'btn btn-primary btn-sm']
+                    ['class' => 'btn btn-primary']
                 );
             } else {
                 $cuerpo .= html_writer::div(get_string('contactaadmin', 'local_aulasegura'), 'small');
@@ -158,8 +158,11 @@ $tarjeta = function (stdClass $cfg) use ($USER, $OUTPUT, $portada): string {
             $cuerpo .= html_writer::div(get_string('revocadoaviso', 'local_aulasegura'), 'small text-danger');
             break;
     }
-    $cuerpo .= html_writer::div(implode(' ', $acciones), 'mt-3 d-flex flex-wrap gap-2');
-    return html_writer::div($portada((int) $cfg->courseid) . html_writer::div($cuerpo, 'card-body'), 'card h-100 shadow-sm');
+    $cuerpo .= html_writer::div(implode('', $acciones), 'aulasegura-tarjeta-acciones');
+    return html_writer::div(
+        $portada((int) $cfg->courseid) . html_writer::div($cuerpo, 'card-body d-flex flex-column'),
+        'card h-100 aulasegura-curso'
+    );
 };
 
 $rejilla = function (array $lista) use ($tarjeta): string {
@@ -178,21 +181,43 @@ foreach ($obligatorios as $cfg) {
         $pendientes++;
     }
 }
+// Resumen de la persona: saludo, avance global y cifras.
+$hechos = count($obligatorios) - $pendientes;
+$validos = count(array_filter(certificado::del_usuario((int) $USER->id), fn($c) => $c->estado === certificado::VALIDO));
+$mensaje = !$obligatorios ? get_string('sinobligatoria', 'local_aulasegura')
+    : ($pendientes > 0 ? get_string($pendientes === 1 ? 'tienespendiente' : 'tienespendientes', 'local_aulasegura', $pendientes)
+    : get_string('todocompletado', 'local_aulasegura'));
+$porcentaje = $obligatorios ? (int) round(100 * $hechos / count($obligatorios)) : 0;
+echo html_writer::div(
+    html_writer::div(
+        html_writer::div(get_string('hola', 'local_aulasegura', s($USER->firstname)), 'aulasegura-hola-saludo')
+        . html_writer::div(s($mensaje), 'aulasegura-hola-mensaje')
+        . ($obligatorios ? html_writer::div(vista::barra($porcentaje) . html_writer::span(
+            get_string('hola_avance', 'local_aulasegura', (object) ['hechos' => $hechos, 'total' => count($obligatorios)]),
+            'aulasegura-meta text-nowrap'
+        ), 'aulasegura-tarjeta-avance') : ''),
+        'aulasegura-hola-texto'
+    )
+    . html_writer::div(
+        vista::cifra(get_string('pendientes', 'local_aulasegura'), $pendientes, $pendientes ? 'text-warning' : '')
+        . vista::cifra(get_string('completados', 'local_aulasegura'), $hechos, $hechos ? 'text-success' : '')
+        . vista::cifra(get_string('certificadosvalidos', 'local_aulasegura'), $validos),
+        'aulasegura-hola-cifras'
+    ),
+    'aulasegura-hola' . ($pendientes > 0 ? ' aulasegura-hola-pendiente' : '')
+);
+
 if ($obligatorios) {
-    echo $OUTPUT->notification($pendientes > 0
-        ? get_string($pendientes === 1 ? 'tienespendiente' : 'tienespendientes', 'local_aulasegura', $pendientes)
-        : get_string('todocompletado', 'local_aulasegura'), $pendientes > 0 ? 'info' : 'success', false);
+    echo $OUTPUT->heading(get_string('obligatoria', 'local_aulasegura'), 2, 'aulasegura-seccion mt-4 mb-3');
+    echo $rejilla($obligatorios);
 }
 
-echo $OUTPUT->heading(get_string('obligatoria', 'local_aulasegura'), 3);
-echo $obligatorios ? $rejilla($obligatorios) : html_writer::tag('p', get_string('sinobligatoria', 'local_aulasegura'), ['class' => 'text-muted']);
-
 if ($voluntarios) {
-    echo $OUTPUT->heading(get_string('voluntaria', 'local_aulasegura'), 3);
+    echo $OUTPUT->heading(get_string('voluntaria', 'local_aulasegura'), 2, 'aulasegura-seccion mt-4 mb-3');
     echo $rejilla($voluntarios);
 }
 if ($disponibles) {
-    echo $OUTPUT->heading(get_string('disponible', 'local_aulasegura'), 3);
+    echo $OUTPUT->heading(get_string('disponible', 'local_aulasegura'), 2, 'aulasegura-seccion mt-4 mb-3');
     $html = '';
     foreach ($disponibles as $cfg) {
         $cuerpo = html_writer::tag('h5', format_string($cfg->fullname), ['class' => 'card-title']);
@@ -200,7 +225,7 @@ if ($disponibles) {
         $cuerpo .= html_writer::link(
             new moodle_url('/enrol/index.php', ['id' => $cfg->courseid]),
             get_string('inscribirme', 'local_aulasegura'),
-            ['class' => 'btn btn-outline-primary btn-sm']
+            ['class' => 'btn btn-outline-primary']
         );
         $html .= html_writer::div(
             html_writer::div($portada((int) $cfg->courseid) . html_writer::div($cuerpo, 'card-body'), 'card h-100'),
@@ -212,7 +237,7 @@ if ($disponibles) {
 
 $historial = certificado::del_usuario((int) $USER->id);
 if ($historial) {
-    echo $OUTPUT->heading(get_string('miscertificados', 'local_aulasegura'), 3);
+    echo $OUTPUT->heading(get_string('miscertificados', 'local_aulasegura'), 2, 'aulasegura-seccion mt-4 mb-3');
     $tabla = new html_table();
     $tabla->head = [get_string('curso', 'local_aulasegura'), get_string('codigo', 'local_aulasegura'),
         get_string('emision', 'local_aulasegura'), get_string('caducidad', 'local_aulasegura'),

@@ -46,6 +46,14 @@ $observers = [
         'callback' => '\local_aulasegura\observador::usuario_eliminado',
     ],
     [
+        'eventname' => '\core\event\user_created',
+        'callback' => '\local_aulasegura\observador::usuario_cambiado',
+    ],
+    [
+        'eventname' => '\core\event\user_updated',
+        'callback' => '\local_aulasegura\observador::usuario_cambiado',
+    ],
+    [
         'eventname' => '*',
         'callback' => '\local_aulasegura\auditoria::registrar',
         'internal' => false,

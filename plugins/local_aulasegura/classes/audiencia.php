@@ -44,6 +44,128 @@ class audiencia {
     }
 
     /**
+     * Tipos de cuenta de la audiencia de un curso: los suyos o, si no tiene, los del ajuste general.
+     *
+     * @param \stdClass $cfg
+     * @return array
+     */
+    public static function metodos_curso(\stdClass $cfg): array {
+        $propios = self::lista_metodos((string) ($cfg->cuentas ?? ''));
+        return $propios ?: self::metodos_autenticacion();
+    }
+
+    /**
+     * Convierte una lista de tipos de cuenta separados por comas en un array limpio.
+     *
+     * @param string $valor
+     * @return array
+     */
+    public static function lista_metodos(string $valor): array {
+        $lista = array_map(fn($v) => \core_text::strtolower(trim($v)), explode(',', $valor));
+        $lista = array_filter($lista, fn($v) => $v !== '' && $v !== 'nologin' && preg_match('/^[a-z0-9_]+$/', $v));
+        return array_values(array_unique($lista));
+    }
+
+    /**
+     * Tipos de cuenta que se pueden elegir para una audiencia: los métodos de autenticación habilitados.
+     *
+     * @return array clave => nombre visible
+     */
+    public static function metodos_disponibles(): array {
+        $resultado = [];
+        foreach (get_enabled_auth_plugins() as $auth) {
+            if ($auth === 'nologin') {
+                continue;
+            }
+            $resultado[$auth] = self::nombre_metodo($auth);
+        }
+        foreach (self::metodos_autenticacion() as $auth) {
+            $resultado[$auth] = $resultado[$auth] ?? self::nombre_metodo($auth);
+        }
+        // Primero las cuentas habituales: Entra ID y las manuales.
+        uksort($resultado, fn($a, $b) => [array_search($a, ['oidc', 'manual']) === false, $a]
+            <=> [array_search($b, ['oidc', 'manual']) === false, $b]);
+        return $resultado;
+    }
+
+    /**
+     * Nombre visible de un tipo de cuenta.
+     *
+     * @param string $auth
+     * @return string
+     */
+    public static function nombre_metodo(string $auth): string {
+        $sm = get_string_manager();
+        if ($sm->string_exists('cuenta_' . $auth, 'local_aulasegura')) {
+            return get_string('cuenta_' . $auth, 'local_aulasegura');
+        }
+        if ($sm->string_exists('pluginname', 'auth_' . $auth)) {
+            return get_string('pluginname', 'auth_' . $auth);
+        }
+        return $auth;
+    }
+
+    /**
+     * Indica si un usuario forma parte de la audiencia de un curso.
+     *
+     * @param \stdClass $usuario Con id, auth, department, deleted, suspended y confirmed.
+     * @param \stdClass $cfg
+     * @return bool
+     */
+    public static function es_objetivo(\stdClass $usuario, \stdClass $cfg): bool {
+        global $CFG;
+        if (empty($cfg->activo) || curso::es_voluntario($cfg)) {
+            return false;
+        }
+        if (!empty($usuario->deleted) || !empty($usuario->suspended) || empty($usuario->confirmed)) {
+            return false;
+        }
+        if ((int) $usuario->id === (int) $CFG->siteguest || is_siteadmin((int) $usuario->id)) {
+            return false;
+        }
+        if (!in_array((string) $usuario->auth, self::metodos_curso($cfg), true)) {
+            return false;
+        }
+        $departamentos = curso::departamentos((string) $cfg->audiencia);
+        if ($departamentos !== null) {
+            return in_array(\core_text::strtolower(trim((string) $usuario->department)), $departamentos, true);
+        }
+        return true;
+    }
+
+    /**
+     * Matricula o da de baja a un usuario en todos los cursos según su audiencia, sin esperar a la tarea programada.
+     *
+     * @param int $userid
+     * @return array Altas y bajas.
+     */
+    public static function sincronizar_usuario(int $userid): array {
+        global $DB, $CFG;
+        require_once($CFG->dirroot . '/cohort/lib.php');
+        $resultado = ['altas' => 0, 'bajas' => 0];
+        $usuario = $DB->get_record('user', ['id' => $userid], 'id, auth, department, deleted, suspended, confirmed');
+        if (!$usuario) {
+            return $resultado;
+        }
+        foreach (curso::todos(false) as $fila) {
+            $cfg = curso::por_curso((int) $fila->courseid);
+            if (!$cfg || empty($cfg->cohortid) || !$DB->record_exists('cohort', ['id' => $cfg->cohortid])) {
+                continue;
+            }
+            $debe = self::es_objetivo($usuario, $cfg);
+            $esta = $DB->record_exists('cohort_members', ['cohortid' => $cfg->cohortid, 'userid' => $userid]);
+            if ($debe && !$esta) {
+                cohort_add_member($cfg->cohortid, $userid);
+                $resultado['altas']++;
+            } else if (!$debe && $esta) {
+                cohort_remove_member($cfg->cohortid, $userid);
+                $resultado['bajas']++;
+            }
+        }
+        return $resultado;
+    }
+
+    /**
      * Usuarios que deben estar matriculados en el curso.
      *
      * @param \stdClass $cfg
@@ -54,7 +176,7 @@ class audiencia {
         if (empty($cfg->activo) || curso::es_voluntario($cfg)) {
             return [];
         }
-        [$insql, $params] = $DB->get_in_or_equal(self::metodos_autenticacion(), SQL_PARAMS_NAMED, 'au');
+        [$insql, $params] = $DB->get_in_or_equal(self::metodos_curso($cfg), SQL_PARAMS_NAMED, 'au');
         $params['guest'] = $CFG->siteguest;
         $sql = "SELECT id, department
                   FROM {user}

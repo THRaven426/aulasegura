@@ -85,4 +85,4 @@ echo $OUTPUT->download_dataformat_selector(
     'exportar',
     ['sesskey' => sesskey()]
 );
-echo $OUTPUT->footer();
+echo vista::pie();

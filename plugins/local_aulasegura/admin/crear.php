@@ -86,4 +86,4 @@ if ($hecho && ($cfg = \local_aulasegura\curso::por_curso($hecho))) {
     }
     $form->display();
 }
-echo $OUTPUT->footer();
+echo vista::pie();

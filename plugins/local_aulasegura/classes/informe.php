@@ -41,6 +41,22 @@ class informe {
         return array_filter(curso::todos(true), fn($c) => !curso::es_voluntario($c));
     }
 
+    /** @var array Estados de una persona en el listado. */
+    const ESTADOS_PERSONA = ['caducados', 'pendientes', 'aldia', 'sincursos'];
+
+    /** @var array Tamaños de página permitidos. */
+    const POR_PAGINA = [25, 50, 100];
+
+    /**
+     * Condición SQL común de las cuentas que aparecen en el panel: no borradas, no invitado y no «sin acceso».
+     *
+     * @return array [sql, params]
+     */
+    protected static function condicion_cuentas(): array {
+        global $CFG;
+        return ["u.deleted = 0 AND u.id <> :guest AND u.auth <> :nologin", ['guest' => $CFG->siteguest, 'nologin' => 'nologin']];
+    }
+
     /**
      * Departamentos de los usuarios.
      *
@@ -48,39 +64,70 @@ class informe {
      */
     public static function departamentos(): array {
         global $DB;
-        [$insql, $params] = $DB->get_in_or_equal(audiencia::metodos_autenticacion(), SQL_PARAMS_NAMED);
-        $lista = $DB->get_fieldset_sql("SELECT DISTINCT department FROM {user}
-                                         WHERE deleted = 0 AND auth $insql AND department <> ''
-                                      ORDER BY department", $params);
+        [$where, $params] = self::condicion_cuentas();
+        $lista = $DB->get_fieldset_sql("SELECT DISTINCT u.department FROM {user} u
+                                         WHERE $where AND u.department <> ''
+                                      ORDER BY u.department", $params);
         return array_combine($lista, $lista) ?: [];
+    }
+
+    /**
+     * Tipos de cuenta presentes entre los usuarios.
+     *
+     * @return array auth => nombre
+     */
+    public static function cuentas(): array {
+        global $DB;
+        [$where, $params] = self::condicion_cuentas();
+        $resultado = [];
+        foreach ($DB->get_fieldset_sql("SELECT DISTINCT u.auth FROM {user} u WHERE $where ORDER BY u.auth", $params) as $auth) {
+            $resultado[$auth] = audiencia::nombre_metodo($auth);
+        }
+        return $resultado;
+    }
+
+    /**
+     * Estado resumido de una fila del listado.
+     *
+     * @param \stdClass $fila
+     * @return string
+     */
+    public static function estado_persona(\stdClass $fila): string {
+        if ($fila->asignados === 0) {
+            return 'sincursos';
+        }
+        if ($fila->caducados > 0) {
+            return 'caducados';
+        }
+        return $fila->pendientes > 0 ? 'pendientes' : 'aldia';
     }
 
     /**
      * Usuarios filtrados y paginados.
      *
-     * @param string $texto
-     * @param string $departamento
-     * @param string $filtro
+     * Filtros: q (texto), dep (departamento), estado (ESTADOS_PERSONA), curso (courseid), cuenta (auth),
+     * situacion (activos, suspendidos o todos) y agrupar (dep o estado, para ordenar por grupo).
+     *
+     * @param array $filtros
      * @param int $desde
      * @param int $cuantos
      * @param int|null $total
      * @return array
      */
-    public static function usuarios(
-        string $texto = '',
-        string $departamento = '',
-        string $filtro = '',
-        int $desde = 0,
-        int $cuantos = 0,
-        ?int &$total = null
-    ): array {
+    public static function usuarios(array $filtros = [], int $desde = 0, int $cuantos = 0, ?int &$total = null): array {
         global $DB, $CFG;
-        [$insql, $params] = $DB->get_in_or_equal(audiencia::metodos_autenticacion(), SQL_PARAMS_NAMED);
-        $where = "u.deleted = 0 AND u.id <> :guest AND u.auth $insql";
-        $params['guest'] = $CFG->siteguest;
+        $texto = trim((string) ($filtros['q'] ?? ''));
+        $departamento = (string) ($filtros['dep'] ?? '');
+        $estado = (string) ($filtros['estado'] ?? '');
+        $courseid = (int) ($filtros['curso'] ?? 0);
+        $cuenta = (string) ($filtros['cuenta'] ?? '');
+        $situacion = (string) ($filtros['situacion'] ?? 'activos');
+        $agrupar = (string) ($filtros['agrupar'] ?? '');
+
+        [$where, $params] = self::condicion_cuentas();
         if ($texto !== '') {
             $like = [];
-            foreach (['firstname', 'lastname', 'email', 'username'] as $i => $campo) {
+            foreach (['firstname', 'lastname', 'email', 'username', 'department'] as $i => $campo) {
                 $like[] = $DB->sql_like('u.' . $campo, ':t' . $i, false, false);
                 $params['t' . $i] = '%' . $DB->sql_like_escape($texto) . '%';
             }
@@ -90,9 +137,18 @@ class informe {
             $where .= ' AND u.department = :dep';
             $params['dep'] = $departamento;
         }
+        if ($cuenta !== '') {
+            $where .= ' AND u.auth = :cuenta';
+            $params['cuenta'] = $cuenta;
+        }
+        if ($situacion === 'activos') {
+            $where .= ' AND u.suspended = 0';
+        } else if ($situacion === 'suspendidos') {
+            $where .= ' AND u.suspended = 1';
+        }
         $usuarios = $DB->get_records_sql("SELECT u.id, u.firstname, u.lastname, u.firstnamephonetic, u.lastnamephonetic,
                                                  u.middlename, u.alternatename, u.email, u.department, u.institution,
-                                                 u.suspended, u.lastaccess
+                                                 u.suspended, u.lastaccess, u.auth, u.username
                                             FROM {user} u
                                            WHERE $where
                                         ORDER BY u.lastname, u.firstname", $params);
@@ -102,24 +158,44 @@ class informe {
         $usuarios = array_filter($usuarios, fn($u) => !in_array((int) $u->id, $admins, true));
         $estados = self::estados(array_keys($usuarios), $cursos);
         foreach ($usuarios as $u) {
-            $fila = (object) ['usuario' => $u, 'cursos' => [], 'pendientes' => 0, 'asignados' => 0];
+            $fila = (object) ['usuario' => $u, 'cursos' => [], 'pendientes' => 0, 'asignados' => 0, 'caducados' => 0,
+                'completados' => 0];
             foreach ($cursos as $cfg) {
                 $e = $estados[$u->id][$cfg->courseid] ?? null;
                 $fila->cursos[$cfg->courseid] = $e;
                 if ($e !== null) {
                     $fila->asignados++;
-                    if ($e['estado'] !== progreso::COMPLETADO) {
+                    if ($e['estado'] === progreso::COMPLETADO) {
+                        $fila->completados++;
+                    } else {
                         $fila->pendientes++;
+                    }
+                    if ($e['estado'] === progreso::CADUCADO) {
+                        $fila->caducados++;
                     }
                 }
             }
-            if ($filtro === 'pendientes' && $fila->pendientes === 0) {
+            $fila->estado = self::estado_persona($fila);
+            if ($courseid > 0 && empty($fila->cursos[$courseid])) {
                 continue;
             }
-            if ($filtro === 'aldia' && ($fila->pendientes > 0 || $fila->asignados === 0)) {
+            // Compatibilidad con el filtro anterior: «pendientes» incluye a quien tiene algo caducado.
+            if ($estado === 'pendientes' && $fila->pendientes === 0) {
+                continue;
+            }
+            if ($estado !== '' && $estado !== 'pendientes' && $fila->estado !== $estado) {
                 continue;
             }
             $filas[] = $fila;
+        }
+        if ($agrupar === 'dep') {
+            usort($filas, fn($a, $b) => [\core_text::strtolower((string) $a->usuario->department), $a->usuario->lastname,
+                $a->usuario->firstname] <=> [\core_text::strtolower((string) $b->usuario->department), $b->usuario->lastname,
+                $b->usuario->firstname]);
+        } else if ($agrupar === 'estado') {
+            $orden = array_flip(self::ESTADOS_PERSONA);
+            usort($filas, fn($a, $b) => [$orden[$a->estado], $a->usuario->lastname, $a->usuario->firstname]
+                <=> [$orden[$b->estado], $b->usuario->lastname, $b->usuario->firstname]);
         }
         $total = count($filas);
         if ($cuantos > 0) {

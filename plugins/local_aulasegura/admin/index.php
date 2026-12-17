@@ -15,7 +15,7 @@
 // along with Moodle.  If not, see <https://www.gnu.org/licenses/>.
 
 /**
- * Panel de formación: resumen del cumplimiento.
+ * Panel de formación: inicio con lo que necesita atención y el resumen del cumplimiento.
  *
  * @package    local_aulasegura
  * @copyright  2026 Aula Segura
@@ -24,63 +24,124 @@
 
 require_once(__DIR__ . '/../../../config.php');
 
+use local_aulasegura\catalogo;
 use local_aulasegura\informe;
 use local_aulasegura\vista;
 
 require_login(null, false);
-vista::pagina_admin('index.php', get_string('resumen', 'local_aulasegura'));
+vista::pagina_admin('index.php', get_string('menu_inicio', 'local_aulasegura'));
 $contexto = context_system::instance();
 \local_aulasegura\event\panel_consultado::create(['context' => $contexto, 'other' => ['pagina' => 'resumen']])->trigger();
+$puedegestionar = has_capability('local/aulasegura:gestionar', $contexto);
+$puedeimportar = has_capability('local/aulasegura:importar', $contexto);
 
-$cursos = informe::resumen_cursos();
-$filas = informe::usuarios();
-$totalusuarios = count($filas);
-$aldia = count(array_filter($filas, fn($f) => $f->asignados > 0 && $f->pendientes === 0));
+$filas = informe::usuarios(['situacion' => 'activos']);
+$total = count($filas);
+$porestado = array_fill_keys(informe::ESTADOS_PERSONA, 0);
+foreach ($filas as $f) {
+    $porestado[$f->estado]++;
+}
 $conpendientes = count(array_filter($filas, fn($f) => $f->pendientes > 0));
+$asignados = $total - $porestado['sincursos'];
 $validos = $DB->count_records('local_aulasegura_cert', ['estado' => \local_aulasegura\certificado::VALIDO]);
-$notifs = $DB->count_records('local_aulasegura_notif');
+$cursos = catalogo::cursos('', '', $puedegestionar);
+$recuento = catalogo::recuento($cursos);
+$caducanpronto = catalogo::caducan_pronto();
+$hayobligatorios = (bool) informe::cursos_obligatorios();
+
+$acciones = [];
+if ($puedeimportar) {
+    $acciones[] = vista::boton(new moodle_url('/local/aulasegura/admin/importar.php'), get_string('importar', 'local_aulasegura'));
+    $acciones[] = vista::boton(new moodle_url('/local/aulasegura/admin/crear.php'), get_string('crearcurso', 'local_aulasegura'), true);
+}
+vista::cabecera_datos(get_string('inicio_subtitulo', 'local_aulasegura'), $acciones);
 
 echo $OUTPUT->header();
-echo vista::pestanas('resumen');
+echo vista::pestanas('inicio');
 
-$tarjeta = fn(string $titulo, $valor, string $clase = '') => html_writer::div(
-    html_writer::div(
-        html_writer::div(s($titulo), 'text-muted small') . html_writer::div((string) $valor, 'h2 mb-0 ' . $clase),
-        'card-body'
-    ),
-    'card shadow-sm h-100'
+// Lo que necesita atención: sólo se muestra lo que tiene algo.
+$avisos = [];
+$aviso = function (string $clase, int $n, string $clave, moodle_url $url) {
+    return html_writer::link(
+        $url,
+        html_writer::span($n, 'aulasegura-aviso-n ' . $clase)
+            . html_writer::div(
+                html_writer::div(get_string('atencion_' . $clave, 'local_aulasegura', $n), 'aulasegura-aviso-titulo')
+                . html_writer::div(get_string('atencion_' . $clave . '_detalle', 'local_aulasegura'), 'aulasegura-meta')
+            ),
+        ['class' => 'aulasegura-aviso-tarjeta']
+    );
+};
+if ($porestado['caducados']) {
+    $avisos[] = $aviso('peligro', $porestado['caducados'], 'caducados', new moodle_url(
+        '/local/aulasegura/admin/usuarios.php',
+        ['estado' => 'caducados']
+    ));
+}
+if ($caducanpronto) {
+    $avisos[] = $aviso('alerta', $caducanpronto, 'caducanpronto', new moodle_url(
+        '/local/aulasegura/admin/certificados.php',
+        ['estado' => 'caducapronto']
+    ));
+}
+if ($hayobligatorios && $porestado['sincursos']) {
+    $avisos[] = $aviso('info', $porestado['sincursos'], 'sincursos', new moodle_url(
+        '/local/aulasegura/admin/usuarios.php',
+        ['estado' => 'sincursos']
+    ));
+}
+if ($puedegestionar && $recuento[catalogo::SINCONFIGURAR]) {
+    $avisos[] = $aviso('neutro', $recuento[catalogo::SINCONFIGURAR], 'sinconfigurar', new moodle_url(
+        '/local/aulasegura/admin/cursos.php',
+        ['estado' => catalogo::SINCONFIGURAR]
+    ));
+}
+echo $OUTPUT->heading(get_string('atencion', 'local_aulasegura'), 2, 'aulasegura-seccion');
+echo $avisos ? html_writer::div(implode('', $avisos), 'aulasegura-avisos')
+    : html_writer::div(get_string('atencion_nada', 'local_aulasegura'), 'aulasegura-vacio');
+
+echo html_writer::div(
+    vista::cifra(get_string('usuarios', 'local_aulasegura'), $total, '', get_string('cifra_conasignados', 'local_aulasegura', $asignados))
+    . vista::cifra(
+        get_string('usuariosaldia', 'local_aulasegura'),
+        $porestado['aldia'],
+        'text-success',
+        $asignados ? round(100 * $porestado['aldia'] / $asignados) . ' %' : ''
+    )
+    . vista::cifra(get_string('usuariospendientes', 'local_aulasegura'), $conpendientes, $conpendientes ? 'text-warning' : '')
+    . vista::cifra(get_string('certificadosvalidos', 'local_aulasegura'), $validos),
+    'aulasegura-cifras'
 );
-echo html_writer::start_div('row mb-4');
-foreach (
-    [
-    [get_string('usuarios', 'local_aulasegura'), $totalusuarios, ''],
-    [get_string('usuariosaldia', 'local_aulasegura'), $aldia, 'text-success'],
-    [get_string('usuariospendientes', 'local_aulasegura'), $conpendientes, $conpendientes ? 'text-warning' : ''],
-    [get_string('certificadosvalidos', 'local_aulasegura'), $validos, ''],
-    [get_string('notificaciones', 'local_aulasegura'), $notifs, ''],
-    ] as [$t, $v, $c]
-) {
-    echo html_writer::div($tarjeta($t, $v, $c), 'col-6 col-lg mb-3');
-}
-echo html_writer::end_div();
 
-echo $OUTPUT->heading(get_string('cursos', 'local_aulasegura'), 3);
-$tabla = new html_table();
-$tabla->head = [get_string('curso', 'local_aulasegura'), get_string('codigo', 'local_aulasegura'),
-    get_string('audiencia', 'local_aulasegura'), get_string('matriculados', 'local_aulasegura'),
-    get_string('completados', 'local_aulasegura'), get_string('caducados', 'local_aulasegura'), '%'];
-foreach ($cursos as $f) {
-    $cfg = $f->cfg;
-    $nombre = html_writer::link(new moodle_url('/course/view.php', ['id' => $cfg->courseid]), format_string($cfg->fullname));
-    if (empty($cfg->activo)) {
-        $nombre .= ' ' . html_writer::span(get_string('archivado', 'local_aulasegura'), 'badge bg-secondary');
-    }
-    $tabla->data[] = [$nombre, s($cfg->codigo) . ' v' . (int) $cfg->version, s(\local_aulasegura\curso::audiencia_texto((string) $cfg->audiencia)), $f->matriculados,
-        $f->completados, $f->caducados, vista::barra($f->porcentaje) . html_writer::span($f->porcentaje . ' %', 'small')];
-}
-if (!$cursos) {
-    echo html_writer::tag('p', get_string('sincursos', 'local_aulasegura'), ['class' => 'text-muted']);
+$publicados = array_filter($cursos, fn($f) => $f->estado === catalogo::PUBLICADO);
+echo html_writer::div(
+    $OUTPUT->heading(get_string('cursospublicados', 'local_aulasegura'), 2, 'aulasegura-seccion')
+    . html_writer::link(new moodle_url('/local/aulasegura/admin/cursos.php'), get_string('vercatalogo', 'local_aulasegura')),
+    'aulasegura-seccion-cabecera'
+);
+if (!$publicados) {
+    echo html_writer::div(get_string('sincursos', 'local_aulasegura'), 'aulasegura-vacio');
 } else {
-    echo html_writer::table($tabla);
+    $tabla = new html_table();
+    $tabla->attributes['class'] = 'generaltable aulasegura-tabla';
+    $tabla->head = [get_string('curso', 'local_aulasegura'), get_string('sepublicaa', 'local_aulasegura'),
+        get_string('matriculados', 'local_aulasegura'), get_string('completados', 'local_aulasegura'),
+        get_string('caducados', 'local_aulasegura'), get_string('avance', 'local_aulasegura')];
+    foreach ($publicados as $f) {
+        [$aud, $detalle] = catalogo::audiencia($f->cfg);
+        $tabla->data[] = [
+            html_writer::link(new moodle_url('/local/aulasegura/admin/curso.php', ['courseid' => $f->courseid]), s($f->titulo))
+                . html_writer::div(s($f->cfg->codigo) . ' · v' . (int) $f->cfg->version, 'aulasegura-meta'),
+            s($aud) . html_writer::div(nl2br(s($detalle), false), 'aulasegura-meta'),
+            $f->matriculados,
+            $f->completados,
+            $f->caducados,
+            html_writer::div(
+                vista::barra($f->porcentaje) . html_writer::span($f->porcentaje . ' %', 'aulasegura-meta'),
+                'aulasegura-avance-celda'
+            ),
+        ];
+    }
+    echo html_writer::div(html_writer::table($tabla), 'table-responsive');
 }
-echo $OUTPUT->footer();
+echo vista::pie();

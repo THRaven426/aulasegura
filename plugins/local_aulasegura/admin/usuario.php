@@ -39,6 +39,9 @@ vista::pagina_admin('usuario.php', get_string('usuarios', 'local_aulasegura'), [
 $contexto = context_system::instance();
 $usuario = core_user::get_user($id, '*', MUST_EXIST);
 profile_load_custom_fields($usuario);
+vista::titulo(fullname($usuario));
+vista::migas(get_string('usuarios', 'local_aulasegura'), new moodle_url('/local/aulasegura/admin/usuarios.php'));
+vista::cabecera_datos(implode(' · ', array_filter([s($usuario->email), s($usuario->department)])));
 
 if ($reiniciar && confirm_sesskey()) {
     require_capability('local/aulasegura:gestionar', $contexto);
@@ -50,20 +53,19 @@ if ($reiniciar && confirm_sesskey()) {
 
 echo $OUTPUT->header();
 echo vista::pestanas('usuarios');
-echo $OUTPUT->heading(s(fullname($usuario)), 3);
 $datos = new html_table();
-$datos->attributes['class'] = 'generaltable table-sm w-auto';
+$datos->attributes['class'] = 'generaltable table-sm w-auto aulasegura-datos-persona';
 $datos->data = [
     ['Email', s($usuario->email)],
     [get_string('departamento', 'local_aulasegura'), s($usuario->department)],
     [get_string('puesto', 'local_aulasegura'), s($usuario->profile['puesto'] ?? '')],
     [get_string('responsable', 'local_aulasegura'), s($usuario->profile['responsable_email'] ?? '')],
-    [get_string('autenticacion', 'local_aulasegura'), s($usuario->auth)],
+    [get_string('autenticacion', 'local_aulasegura'), s(\local_aulasegura\audiencia::nombre_metodo((string) $usuario->auth))],
     [get_string('ultimoacceso', 'local_aulasegura'), $usuario->lastaccess ? userdate($usuario->lastaccess) : '-'],
 ];
 echo html_writer::table($datos);
 
-echo $OUTPUT->heading(get_string('cursos', 'local_aulasegura'), 4);
+echo $OUTPUT->heading(get_string('cursos', 'local_aulasegura'), 2, 'aulasegura-seccion');
 $tabla = new html_table();
 $tabla->head = [get_string('curso', 'local_aulasegura'), get_string('estado', 'local_aulasegura'), '%', ''];
 $puedegestionar = has_capability('local/aulasegura:gestionar', $contexto);
@@ -87,9 +89,9 @@ foreach (curso::todos(true) as $cfg) {
     }
     $tabla->data[] = [format_string($cfg->fullname), vista::estado($e['estado']), $e['porcentaje'] . ' %', $accion];
 }
-echo html_writer::table($tabla);
+echo $tabla->data ? html_writer::table($tabla) : html_writer::div(get_string('persona_sincursos_ficha', 'local_aulasegura'), 'aulasegura-vacio');
 
-echo $OUTPUT->heading(get_string('certificados', 'local_aulasegura'), 4);
+echo $OUTPUT->heading(get_string('certificados', 'local_aulasegura'), 2, 'aulasegura-seccion');
 $tabla = new html_table();
 $tabla->head = [get_string('codigo', 'local_aulasegura'), get_string('curso', 'local_aulasegura'),
     get_string('emision', 'local_aulasegura'), get_string('caducidad', 'local_aulasegura'), get_string('nota', 'local_aulasegura'),
@@ -115,5 +117,5 @@ foreach (certificado::del_usuario($id) as $c) {
         vista::estado($c->estado) . ($c->motivo ? html_writer::div(s($c->motivo), 'small text-muted') : ''),
         $envios ? implode('<br>', $envios) : '-', $acciones];
 }
-echo html_writer::table($tabla);
-echo $OUTPUT->footer();
+echo $tabla->data ? html_writer::table($tabla) : html_writer::div(get_string('persona_sincertificados', 'local_aulasegura'), 'aulasegura-vacio');
+echo vista::pie();

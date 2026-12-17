@@ -95,6 +95,9 @@ class provider implements
         ], 'privacy:metadata:syslog');
         $collection->add_user_preference('local_aulasegura_reinicio', 'privacy:metadata:preferencia');
         $collection->add_user_preference('local_aulasegura_reiniciocert', 'privacy:metadata:preferenciacert');
+        $collection->add_user_preference('local_aulasegura_recordatorio', 'privacy:metadata:preferenciarecordatorio');
+        $collection->add_user_preference('local_aulasegura_vistacursos', 'privacy:metadata:preferenciavista');
+        $collection->add_user_preference('local_aulasegura_porpagina', 'privacy:metadata:preferenciaporpagina');
         return $collection;
     }
 
@@ -160,6 +163,21 @@ class provider implements
                     $nombre,
                     (int) $valor,
                     get_string('privacy:metadata:preferenciacert', 'local_aulasegura')
+                );
+            } else if ($nombre === 'local_aulasegura_recordatorio') {
+                writer::export_user_preference(
+                    'local_aulasegura',
+                    $nombre,
+                    transform::datetime((int) $valor),
+                    get_string('privacy:metadata:preferenciarecordatorio', 'local_aulasegura')
+                );
+            } else if ($nombre === 'local_aulasegura_vistacursos' || $nombre === 'local_aulasegura_porpagina') {
+                $clave = $nombre === 'local_aulasegura_vistacursos' ? 'preferenciavista' : 'preferenciaporpagina';
+                writer::export_user_preference(
+                    'local_aulasegura',
+                    $nombre,
+                    $valor,
+                    get_string('privacy:metadata:' . $clave, 'local_aulasegura')
                 );
             }
         }

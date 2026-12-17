@@ -131,4 +131,22 @@ class observador {
         global $DB;
         $DB->delete_records(dispositivo::TABLA, ['userid' => (int) $evento->objectid]);
     }
+
+    /**
+     * Matricula al usuario en sus cursos en cuanto se crea o cambia su cuenta (tipo, departamento o suspensión),
+     * sin esperar a la tarea programada.
+     *
+     * @param \core\event\base $evento
+     */
+    public static function usuario_cambiado(\core\event\base $evento): void {
+        $userid = (int) $evento->relateduserid ?: (int) $evento->objectid;
+        if ($userid <= 0) {
+            return;
+        }
+        try {
+            audiencia::sincronizar_usuario($userid);
+        } catch (\Throwable $e) {
+            debugging('Aula Segura: no se pudo sincronizar la audiencia del usuario ' . $userid . ': ' . $e->getMessage());
+        }
+    }
 }
