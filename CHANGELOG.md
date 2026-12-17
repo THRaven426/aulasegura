@@ -1,13 +1,17 @@
 # Registro de cambios
 
-## Sin publicar — Instalación desde una release, puertos configurables y Ubuntu 26.04
+## 1.1.0 — 2026-12-17
+
+Moodle 5.3.2, instalador nuevo, actualizaciones con vuelta atrás, sesiones configurables, aviso de privacidad, SSH endurecido, copias firmadas y puertos web configurables. Para actualizar desde la 1.0.1, ver [docs/operacion.md](docs/operacion.md#actualizar-desde-la-101).
+
+### Instalación desde una release, puertos configurables y Ubuntu 26.04
 
 - El README clonaba `main` (código aún sin publicar) en lugar de la última release. Ahora las órdenes de instalación clonan la última release publicada (`git clone --branch <etiqueta> --depth 1`), y la comprobación previa avisa si la copia no es una release, por ejemplo un clon de `main`.
 - Puertos web configurables: `PUERTO_HTTPS` (443 por defecto) y `PUERTO_HTTP` (80 por defecto, sólo redirige a HTTPS). El instalador los pregunta y rechaza uno ocupado por otro programa, el de SSH o el mismo para los dos. Sin fichero de respuestas, un puerto por defecto ocupado (p. ej. el 443 por `docker-proxy`) es un aviso en la comprobación previa y no un fallo, porque se puede elegir otro en las preguntas; con `--config` sigue siendo un fallo. Con un puerto HTTPS distinto de 443 la dirección pasa a ser `https://FQDN:PUERTO/` en nginx (incluida la redirección), en Moodle (`$CFG->wwwroot`), en la URI de redirección de Entra ID (`registrar-aplicacion.ps1 -Puerto`), en las credenciales iniciales y en las comprobaciones HTTPS de la instalación y de `aulasegura actualizar`. ufw y fail2ban usan los puertos elegidos.
 - `aulasegura configurar` aplica un cambio de puertos en `aulasegura.conf`: comprueba antes que estén libres, regenera nginx y fail2ban, abre los nuevos en ufw, cierra los web anteriores y ajusta `$CFG->wwwroot`.
 - Ubuntu 26.04 no tiene soporte por ahora. Sólo trae PHP 8.5, que Moodle 5.3 aún no admite, y no se usan repositorios de PHP de terceros. En una versión de Ubuntu sin PHP 8.3, la comprobación previa falla y explica el motivo. Antes sólo mostraba el aviso «Sin candidato en apt» y la instalación se detenía a mitad al instalar paquetes.
 
-## Sin publicar — Correcciones
+### Correcciones
 
 - Las cuentas locales nuevas entraban en un bucle de redirecciones entre el aviso de privacidad y el registro obligatorio del TOTP, y no podían iniciar sesión. Ahora se acepta primero el aviso y después se registra el TOTP.
 - El aviso de privacidad se dirige sólo a usuarios identificados: ya no aparece a los visitantes la franja «debe aceptar nuestras políticas» en la pantalla de acceso ni en la verificación pública de certificados. Las instalaciones existentes se corrigen al actualizar, sin pedir de nuevo la aceptación.
@@ -28,9 +32,9 @@
   - La rotación de la auditoría y de los registros de nginx aplica el mismo mínimo de 365 días que Moodle: con `REGISTROS_DIAS` menor, logrotate borraba antes de lo que indica la documentación.
   - Revisados uno por uno los 34 avisos de `composer audit` de Moodle v5.3.2 (10 librerías; la rama 5.3 de Moodle aún no los corrige): ninguno es explotable con la configuración de Aula Segura. El detalle está en `docs/seguridad.md`. Como defensa adicional, nginx ya no ejecuta por URL los ficheros PHP de las librerías de terceros de `public/lib`.
 
-## Sin publicar — Actualizaciones con vuelta atrás, versiones fijadas y copias opcionales
+### Actualizaciones con vuelta atrás, versiones fijadas y copias opcionales
 
-### Actualizaciones
+#### Actualizaciones
 
 - `aulasegura versiones`: versión instalada, fijada y de Aula Segura de Moodle y de los plugins de Microsoft. `versiones disponibles` lista con `git ls-remote` las versiones publicadas más nuevas (las de otra rama mayor, marcadas «requiere --otra-rama»); `versiones fijar moodle|o365 ETIQUETA` resuelve la etiqueta a su commit y lo guarda en `/etc/aulasegura/versiones.conf` (0600 root) tras confirmar; `versiones restablecer` vuelve a las de Aula Segura. Cambiar de rama mayor exige `--otra-rama`; Moodle no admite bajar de versión y se rechaza. Las URL de origen siguen siendo sólo las oficiales.
 - `aulasegura actualizar`:
@@ -42,17 +46,17 @@
 - La descarga de Moodle y de los plugins de Microsoft se hace por commit (y si no, por la etiqueta), comprueba que el HEAD es el commit fijado y pasa `git fsck --full --strict`. `AS_REF_MOODLE` pasa a `v5.3.2` y se añade `AS_REF_O365`.
 - `sistema/aulasegura` usa el `comun.sh` que tiene al lado si existe y es de root (o del propio usuario) y nadie más puede modificarlo, lo que permite ejecutar la orden de una versión nueva sin instalarla.
 
-### Copias
+#### Copias
 
 - `COPIAS=si|no` (por defecto `si`; las instalaciones anteriores se migran a `si`). Con `no` el instalador no pregunta directorio, retención, destino remoto ni clave GPG; `aulasegura-copia.timer` queda parado y desactivado (instalación y `configurar`); `comprobar` muestra las copias como aviso informativo; `COPIAS_REMOTO` se ignora con aviso; `aulasegura copia` sigue funcionando a mano. La herramienta externa debe copiar la base de datos, `moodledata` y `/etc/aulasegura` (ver `docs/operacion.md`).
 
-### Pruebas
+#### Pruebas
 
 - `pruebas/sistema/probar.sh`: validación de `versiones.conf`, resolución de etiquetas con `git ls-remote` simulado, rechazo de otra rama sin `--otra-rama`, `--simular` sin cambios, vuelta atrás con fallos simulados (en `upgrade.php` se restaura; si falla la propia vuelta atrás queda en mantenimiento), `--deshacer`, retención de dos instantáneas y `COPIAS=no` (temporizador, `comprobar`, preguntas y `COPIAS_REMOTO`).
 
-## Sin publicar — Sesiones, privacidad, SSH y copias firmadas
+### Sesiones, privacidad, SSH y copias firmadas
 
-### Sesiones y privacidad
+#### Sesiones y privacidad
 
 - El botón del aviso de privacidad dice «He leído el Aviso de privacidad» («I have read the…») en lugar de «Doy mi consentimiento a…», porque el tratamiento no se basa en el consentimiento. Se hace con un paquete de idioma local que no sustituye una personalización del administrador.
 - `SESION_MINUTOS` sustituye a `SESION_HORAS`: sesión cerrada tras 30 min, **1 h (por defecto)**, 2 h, 3 h o 4 h de inactividad. El instalador lo pregunta con un menú y el administrador lo cambia en *Administración del sitio > Plugins > Aula Segura > Ajustes*. Los ficheros con `SESION_HORAS` siguen valiendo: se traduce con un máximo de 4 h y se avisa; `aulasegura configurar` y `actualizar` migran `aulasegura.conf`.
@@ -60,7 +64,7 @@
 - Página **Mis dispositivos**: accesos de los últimos 90 días y cierre de sesiones por el propio usuario.
 - Aviso de privacidad obligatorio con el contacto del DPO (`DPO_EMAIL`; vacío: el correo de soporte) y política propia opcional (`POLITICA_PRIVACIDAD`, HTML o Markdown de hasta 200 KB, copiada a `/etc/aulasegura`).
 
-### Servidor
+#### Servidor
 
 - **SSH endurecido** con `/etc/ssh/sshd_config.d/00-aulasegura.conf` (`SSH_ENDURECER`, por defecto `si`): sin reenvíos, `MaxAuthTries 4`, cierre de conexiones inactivas, `LogLevel VERBOSE` y algoritmos sin CBC ni SHA-1. Contraseñas y acceso de root según las claves SSH presentes, para no dejar a nadie fuera; validado con `sshd -t` antes de recargar.
 - `SSH_ORIGEN`: ufw sólo admite SSH desde las IP o redes indicadas (IPv4/IPv6). Vacío: cualquier origen, con aviso en el instalador y en `aulasegura comprobar`. `aulasegura configurar` reaplica SSH y las reglas.
@@ -68,44 +72,44 @@
 - **gzip** desactivado en las respuestas de la aplicación (BREACH); sólo se comprimen CSS, JavaScript, SVG y fuentes, estáticos o servidos por Moodle.
 - `aulasegura comprobar` añade: copia firmada, permisos de la clave de firma, fichero SSH, valores efectivos de `sshd -T` y SSH limitado por origen.
 
-### Repositorio
+#### Repositorio
 
 - `SECURITY.md` (inglés y español) con el procedimiento para informar de vulnerabilidades en privado.
 - Dependabot semanal para las acciones de GitHub; acciones del flujo de calidad fijadas por hash de commit y sin credenciales persistentes.
 - Pruebas nuevas en `pruebas/sistema/probar.sh`: validación de las variables nuevas, traducción de `SESION_HORAS`, decisiones de SSH sobre una raíz simulada, `sshd -t` real con el fichero de endurecimiento, reglas de ufw simuladas, firma y verificación de copias y plantilla de nginx con gzip (`nginx -t`).
 
-## Sin publicar — Interfaz, idiomas, cursos e instalador
+### Interfaz, idiomas, cursos e instalador
 
-### Interfaz
+#### Interfaz
 
 - Tema propio `theme_aulasegura` (hijo de Boost): aspecto en blanco y negro, modo claro, oscuro o automático elegible por cada persona, pantalla de acceso nueva y pie con el nombre de la organización.
 - Imagen corporativa: logotipo, logotipo compacto, icono del navegador, imagen de acceso, color principal y de acento, y textos de bienvenida en español e inglés. Se configura al instalar, en **Panel > Apariencia** o con `aulasegura apariencia`.
 
-### Idiomas
+#### Idiomas
 
 - Plataforma en español e inglés (`IDIOMAS="es,en"`), con selector de idioma en la pantalla de acceso y preferencia por usuario. `aulasegura idioma` admite varios códigos.
 - Cursos bilingües: `curso.en.md` junto a `curso.md`, o la traducción desde el asistente. Los cursos incluidos traen su versión en inglés.
 
-### Cursos
+#### Cursos
 
 - Asistente **Crear curso** en el panel: lecciones con imágenes, vídeo, audio y PDF desde el editor, preguntas con explicación y traducción opcional. El contenido se limpia antes de guardarse.
 - Importación con vista previa antes de crear nada, descarga de la plantilla desde la web y exportación de cualquier curso gestionado como paquete.
 
-### Instalador
+#### Instalador
 
 - Instalador visual en 16 pasos con barra de progreso, comprobación previa de dependencias (`--comprobar`), resumen y confirmación antes de cambiar nada (`--si` para omitirla) y verificación final.
 - **Corregido:** fallaba en sistemas sin systemd (variable `cron` sin definir), con nginx sin IPv6 (el sitio `default` escucha en `[::]:80`) y la ejecución manual del cron se quedaba esperando tareas (`--keep-alive=0`).
 - Para probar sin Entra ID: `AUDIENCIA_AUTH="oidc,manual"` (ver [Probar sin Entra ID](docs/instalacion.md#probar-sin-entra-id)).
 
-### Documentación
+#### Documentación
 
 - README en inglés (`README.md`) y en español (`README.es.md`) con capturas nuevas.
 
-## Sin publicar — Seguridad
+### Seguridad
 
 Revisión completa del código (OWASP ASVS 4.0.3 nivel 2 y política de seguridad de Moodle), del instalador y del servidor, y de la configuración de Moodle.
 
-### Permisos y contenido
+#### Permisos y contenido
 
 - **Corregido:** el rol «Gestor de formación» heredaba los permisos de profesor en todo el sitio (editar actividades sin limpiar el HTML, cambiar notas, leer mensajes). Ahora no tiene arquetipo y sólo tiene una lista cerrada de permisos; al actualizar se limpia.
 - HTML limpiado siempre al mostrarse (`forceclean`); los vídeos de SharePoint/Stream se incrustan desde el navegador.
@@ -116,7 +120,7 @@ Revisión completa del código (OWASP ASVS 4.0.3 nivel 2 y política de segurida
 - Se registran los cambios de configuración de los cursos y de la apariencia.
 - «Modo de edición» sólo para quien puede editar la página.
 
-### Servidor e instalador
+#### Servidor e instalador
 
 - **Corregido:** `aulasegura comprobar` se detenía a mitad y no evaluaba los últimos controles. Ahora los evalúa todos, incluye el informe de seguridad de Moodle y marca como fallo lo que no puede verificar.
 - Sin systemd la instalación se rechaza salvo con `--pruebas`.
@@ -128,7 +132,7 @@ Revisión completa del código (OWASP ASVS 4.0.3 nivel 2 y política de segurida
 - Entra ID con certificado (`aulasegura entra-certificado`) además de secreto; grupos por ID y aviso si el acceso condicional no se aplica.
 - Moodle 5.3.2.
 
-### Calidad
+#### Calidad
 
 - Cabecera GPL y documentación en todos los PHP; moodle-cs sin errores; plurales correctos.
 - Pruebas PHPUnit del plugin y pruebas del instalador (`pruebas/sistema/probar.sh`); integración continua en GitHub.

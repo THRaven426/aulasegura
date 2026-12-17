@@ -131,7 +131,7 @@ sudo ./instalar.sh --comprobar   # opcional: sólo comprueba requisitos, no camb
 sudo ./instalar.sh
 ```
 
-Para una versión concreta, pon su etiqueta (por ejemplo `git clone --branch v1.0.1 --depth 1 ...`). Si la copia no es una release, la comprobación previa lo avisa.
+Para una versión concreta, pon su etiqueta (por ejemplo `git clone --branch v1.1.0 --depth 1 ...`). Si la copia no es una release, la comprobación previa lo avisa.
 
 El sitio usa por defecto los puertos 443 (HTTPS) y 80 (redirige a HTTPS). Si están ocupados, el instalador pregunta otros (`PUERTO_HTTPS` y `PUERTO_HTTP` en el fichero de respuestas); con un puerto HTTPS distinto de 443 la dirección pasa a ser `https://nombre:puerto/`.
 
