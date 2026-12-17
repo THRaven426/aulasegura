@@ -51,4 +51,4 @@ echo $OUTPUT->heading(get_string('revocarcert', 'local_aulasegura', (object) ['c
     'nombre' => s($cert->nombre), 'curso' => s($cert->cursotitulo)]), 4);
 echo $OUTPUT->notification(get_string('revocaraviso', 'local_aulasegura'), 'warning', false);
 $form->display();
-echo $OUTPUT->footer();
+echo vista::pie();

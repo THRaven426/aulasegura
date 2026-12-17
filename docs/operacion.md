@@ -44,7 +44,9 @@ Todas las órdenes se ejecutan como root (`sudo aulasegura ...`) y quedan regist
 
 ## Tareas habituales
 
-**Ver quién tiene formación pendiente**: Panel > Usuarios > filtro «Con formación pendiente» y, si hace falta, por departamento. Exporta a Excel o CSV.
+Guía paso a paso del panel en el [manual de uso](manual/README.md).
+
+**Ver quién tiene formación pendiente**: Panel > Usuarios > filtro de estado «Con formación pendiente» y, si hace falta, por departamento o curso. Exporta a Excel o CSV.
 
 **Una persona solicita un acceso**: le pedís que pulse «Notificar finalización» en *Mi formación*. Recibiréis un correo con el certificado en PDF y un enlace de verificación. También podéis comprobar cualquier código en `https://<fqdn>/local/aulasegura/verificar.php`. Sin iniciar sesión, la página sólo muestra las iniciales del titular (minimización de datos); con sesión iniciada muestra el nombre completo.
 
@@ -52,7 +54,9 @@ Todas las órdenes se ejecutan como root (`sudo aulasegura ...`) y quedan regist
 
 **Un certificado se emitió por error o hubo fraude**: Panel > Certificados > *Revocar*, con motivo. Queda registrado y la verificación lo muestra como revocado.
 
-**Recordar a quien tiene cursos pendientes**: exporta la lista filtrada y envía un recordatorio por vuestros canales.
+**Recordar a quien tiene cursos pendientes**: Panel > Usuarios, marca a las personas y *Enviar recordatorio*, o en el curso, pestaña Personas, *Recordar a todos los pendientes*. Llega como notificación y correo, como mucho uno cada 24 horas por persona.
+
+**Una persona sin Entra ID necesita un curso**: en el curso, pestaña Personas, *Matricular a una persona*; o marca *Cuentas manuales* en *A quién se publica*.
 
 ## Copias de seguridad
 
@@ -241,7 +245,7 @@ Para enviarlo todo a un SIEM: pon `SYSLOG_REMOTO="siem.empresa.local:514"` en `/
 |---|---|---|
 | «No se pudo enviar el correo» al notificar | SMTP | Revisa `SMTP_*` y `aulasegura configurar`; *Administración > Servidor > Correo saliente* tiene prueba de envío |
 | Usuarios no aparecen | Sincronización con Entra ID | Paso 3 de [entra-id.md](entra-id.md); tarea «Sync users with Microsoft Entra ID» |
-| No se matriculan en los cursos | Audiencia | Revisa la audiencia del curso y que el departamento de Entra ID coincida (no distingue mayúsculas) |
+| No se matriculan en los cursos | Audiencia | Revisa *A quién se publica* del curso (departamentos y tipos de cuenta) y que el departamento de Entra ID coincida (no distingue mayúsculas). Panel > Usuarios > estado «No reciben cursos» lista las cuentas afectadas |
 | Subida de vídeo falla | Tamaño | Sube `SUBIDA_MB` en la configuración y `aulasegura configurar`, o publícalo en Stream y enlázalo |
 | La cuenta local no puede entrar | Redirección a Microsoft | Usa `/login/index.php?noredirect=1` |
 | `restaurar` dice que la copia es de versiones más nuevas | La copia se hizo con otras versiones de Moodle o de los plugins de Microsoft (p. ej. antes de un `actualizar --deshacer`) | Instala esas versiones con `aulasegura versiones fijar` y `aulasegura actualizar`, y vuelve a restaurar |

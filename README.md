@@ -48,11 +48,12 @@ It is built on **Moodle 5.3 LTS** (security support until October 2029) with its
 - Each person chooses **Spanish or English** and **light, dark or automatic** mode. Both choices are saved in their profile.
 
 **For administrators and training managers**
-- A dashboard with a summary, users (status per course, department filters, CSV/Excel export), certificates (search, download, revocation with a reason), sent notices and courses.
+- A training panel with a side menu: a home page with what needs attention, a **course catalogue** showing every course, its state (published, hidden, archived, not configured) and who it is published to, and a page per course (pencil icon) for its audience, people, settings, content and history.
+- Users with search, filters (department, status, course, account type), grouping, paging, reminders and manual enrolment in bulk, and CSV/Excel export. Certificates (search, download, revocation with a reason), sent notices and training managers.
 - Four ways to create a course: Moodle's own tools, the **Create course wizard** (no Markdown needed), a simple **package** (`curso.md` + `media/`) uploaded through the web or the command line, or an AI assistant working from a template.
 - **Bilingual courses**: one course can carry Spanish and English content, and each learner sees their own language.
 - Import with a **preview** before anything is created, and **export** of any managed course as a package.
-- Automatic assignment by audience: everyone, voluntary, or by department (taken from Entra ID).
+- Automatic assignment by audience: everyone, voluntary, or by department (taken from Entra ID), and by account type per course. New or changed accounts are enrolled at once.
 - A **Training manager** role kept separate from the system administrator.
 - An **Appearance** page to upload the logo, compact logo, favicon and sign-in image, and to set the main colour, accent colour, default colour mode and texts.
 
@@ -246,6 +247,7 @@ All documents are in Spanish.
 
 | Document | Contents |
 |---|---|
+| [docs/manual/](docs/manual/README.md) | **User manual**: what to prepare before installing, the training panel, courses, people, certificates, settings and FAQ |
 | [docs/instalacion.md](docs/instalacion.md) | Requirements, interactive, unattended and offline installation, what it configures |
 | [docs/entra-id.md](docs/entra-id.md) | Entra ID application, permissions, Conditional Access, sync |
 | [docs/cursos.md](docs/cursos.md) | Creating and maintaining courses (wizard, package, AI), languages, rules and versions |

@@ -40,3 +40,709 @@ html[lang|="pt"] .aulasegura-i18n:has(> [lang="pt"]) > [lang]:not([lang="pt"]) {
 .aulasegura-crear .fitem .form-control[name^="p_opcion"] {
     min-width: 18rem;
 }
+/* Panel de administración: menú lateral y contenido. */
+.aulasegura-panel #page-header .page-header-headings:empty,
+.aulasegura-panel #page-header h1:empty {
+    display: none;
+}
+.aulasegura-admin {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 2rem;
+    align-items: flex-start;
+}
+.aulasegura-menu {
+    flex: 0 0 15rem;
+    max-width: 100%;
+    display: flex;
+    flex-direction: column;
+    gap: .125rem;
+    padding: .75rem;
+    border: 1px solid var(--bs-border-color);
+    border-radius: .75rem;
+    background: var(--bs-body-bg);
+    position: sticky;
+    top: 5rem;
+}
+.aulasegura-menu-grupo {
+    font-size: .6875rem;
+    font-weight: 700;
+    letter-spacing: .08em;
+    text-transform: uppercase;
+    color: var(--bs-secondary-color);
+    padding: .875rem .75rem .25rem;
+}
+.aulasegura-menu-grupo:first-child {
+    padding-top: .25rem;
+}
+.aulasegura-menu .aulasegura-menu-enlace {
+    display: flex;
+    align-items: center;
+    min-height: 2.5rem;
+    padding: .5rem .75rem;
+    border-radius: .5rem;
+    color: var(--bs-body-color);
+    text-decoration: none;
+    font-weight: 500;
+    line-height: 1.25;
+}
+.aulasegura-menu .aulasegura-menu-enlace:hover,
+.aulasegura-menu .aulasegura-menu-enlace:focus-visible {
+    background: var(--bs-tertiary-bg);
+    color: var(--bs-emphasis-color);
+}
+.aulasegura-menu .aulasegura-menu-enlace.active {
+    background: var(--bs-emphasis-color);
+    /* El tema da color propio a los enlaces en modo oscuro; el activo debe contrastar con su fondo. */
+    color: var(--bs-body-bg) !important;
+    font-weight: 600;
+}
+.aulasegura-contenido {
+    flex: 999 1 32rem;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 1.25rem;
+}
+.aulasegura-contenido > * {
+    margin-bottom: 0;
+}
+@media (max-width: 767.98px) {
+    .aulasegura-menu {
+        position: static;
+        flex: 1 1 100%;
+        flex-direction: row;
+        flex-wrap: wrap;
+    }
+    .aulasegura-menu-grupo {
+        display: none;
+    }
+}
+
+/* Cabecera de cada página. */
+.aulasegura-cabecera {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 1rem;
+    align-items: flex-end;
+    justify-content: space-between;
+}
+.aulasegura-cabecera-texto {
+    flex: 1 1 26rem;
+    min-width: 0;
+}
+.aulasegura-cabecera-acciones {
+    flex: 0 0 auto;
+}
+.aulasegura-titulo {
+    font-size: 2rem;
+    font-weight: 700;
+    letter-spacing: -.02em;
+    margin: 0;
+}
+.aulasegura-subtitulo {
+    color: var(--bs-secondary-color);
+    margin-top: .375rem;
+}
+.aulasegura-migas {
+    font-size: .875rem;
+    color: var(--bs-secondary-color);
+    margin-bottom: .25rem;
+}
+.aulasegura-cabecera-acciones,
+.aulasegura-botones {
+    display: flex;
+    flex-wrap: wrap;
+    gap: .5rem;
+    align-items: center;
+}
+.aulasegura-chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: .375rem;
+    align-items: center;
+}
+.aulasegura-form-boton {
+    display: inline-flex;
+    margin: 0;
+}
+.aulasegura-contenido .btn,
+.aulasegura-filtro {
+    min-height: 2.5rem;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: .375rem;
+    padding: .375rem 1rem;
+    font-weight: 600;
+    white-space: nowrap;
+}
+.aulasegura-contenido .btn-link,
+.aulasegura-contenido .btn-sm {
+    min-height: 0;
+    padding: 0;
+}
+
+/* Barras de filtros, chips y búsqueda. */
+.aulasegura-barra {
+    display: flex;
+    flex-wrap: wrap;
+    gap: .75rem;
+    align-items: center;
+    justify-content: space-between;
+}
+.aulasegura-filtros {
+    display: flex;
+    flex-wrap: wrap;
+    gap: .375rem;
+    align-items: center;
+}
+.aulasegura-filtro {
+    border: 1px solid var(--bs-border-color);
+    border-radius: .5rem;
+    background: var(--bs-body-bg);
+    color: var(--bs-body-color);
+    text-decoration: none !important;
+    font-size: .875rem;
+}
+.aulasegura-filtro:hover {
+    border-color: var(--bs-emphasis-color);
+    color: var(--bs-emphasis-color);
+}
+.aulasegura-filtro.active {
+    background: var(--bs-emphasis-color);
+    border-color: var(--bs-emphasis-color);
+    color: var(--bs-body-bg) !important;
+}
+.aulasegura-filtro-n {
+    font-weight: 500;
+    opacity: .7;
+}
+.aulasegura-buscar {
+    display: flex;
+    gap: .5rem;
+    max-width: 30rem;
+    margin: 0;
+}
+.aulasegura-barra .aulasegura-buscar {
+    flex: 1 1 16rem;
+}
+.aulasegura-buscar .form-control {
+    min-height: 2.5rem;
+}
+.aulasegura-modos {
+    margin-left: auto;
+}
+.aulasegura-etiqueta {
+    font-size: .8125rem;
+    color: var(--bs-secondary-color);
+    margin-right: .25rem;
+}
+.aulasegura-filtros-form {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(13.5rem, 1fr));
+    gap: .5rem;
+    align-items: center;
+    margin: 0;
+}
+.aulasegura-filtro-campo {
+    min-width: 0;
+}
+.aulasegura-filtros-botones {
+    display: flex;
+    gap: .5rem;
+    align-items: center;
+}
+.aulasegura-filtros-form .form-control,
+.aulasegura-filtros-form .form-select {
+    min-height: 2.5rem;
+    width: 100%;
+}
+.aulasegura-acciones-masivas,
+.aulasegura-grupo-boton {
+    display: flex;
+    flex-wrap: wrap;
+    gap: .5rem;
+    align-items: center;
+}
+.aulasegura-grupo-boton .form-select {
+    min-height: 2.5rem;
+    width: auto;
+    max-width: 16rem;
+}
+.aulasegura-paginacion .pagination {
+    margin: 0;
+}
+
+/* Tarjetas de cursos. */
+.aulasegura-rejilla {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(18rem, 1fr));
+    gap: 1rem;
+}
+.aulasegura-tarjeta {
+    display: flex;
+    flex-direction: column;
+    gap: .75rem;
+    padding: 1.125rem;
+    border: 1px solid var(--bs-border-color);
+    border-radius: .75rem;
+    background: var(--bs-body-bg);
+    box-shadow: 0 1px 2px rgba(0, 0, 0, .04), 0 2px 8px rgba(0, 0, 0, .05);
+}
+.aulasegura-tarjeta-archivado,
+.aulasegura-tarjeta-sinconfigurar {
+    background: var(--bs-tertiary-bg);
+}
+.aulasegura-tarjeta-cabecera {
+    display: flex;
+    gap: .75rem;
+    align-items: flex-start;
+    justify-content: space-between;
+}
+.aulasegura-tarjeta-titulo {
+    font-size: 1.125rem;
+    font-weight: 600;
+    line-height: 1.3;
+    margin: 0;
+}
+.aulasegura-contenido .aulasegura-lapiz {
+    flex: 0 0 2.5rem;
+    width: 2.5rem;
+    height: 2.5rem;
+    padding: 0;
+}
+.aulasegura-lapiz .icon {
+    margin: 0;
+}
+.aulasegura-tarjeta-estado {
+    display: flex;
+    flex-wrap: wrap;
+    gap: .5rem;
+    align-items: center;
+}
+.aulasegura-avance-celda {
+    display: flex;
+    gap: .625rem;
+    align-items: center;
+}
+/* El avance va siempre al pie de la tarjeta, para que las barras queden alineadas entre tarjetas. */
+.aulasegura-tarjeta-pie {
+    margin-top: auto;
+    padding-top: .75rem;
+    border-top: 1px solid var(--bs-border-color);
+    display: flex;
+    flex-direction: column;
+    gap: .5rem;
+}
+.aulasegura-tarjeta-avance {
+    display: flex;
+    flex-direction: column;
+    gap: .375rem;
+}
+.aulasegura-tarjeta-avance .progress {
+    width: 100%;
+}
+.aulasegura-avance-celda .progress {
+    flex: 0 0 5.5rem;
+}
+.aulasegura-meta {
+    font-size: .8125rem;
+    color: var(--bs-secondary-color);
+}
+.aulasegura-leyenda {
+    display: flex;
+    flex-wrap: wrap;
+    gap: .5rem 1rem;
+    align-items: center;
+    font-size: .875rem;
+    padding: .875rem 1rem;
+    border-radius: .75rem;
+    background: var(--bs-tertiary-bg);
+}
+.aulasegura-vacio {
+    padding: 1.25rem;
+    border: 1px dashed var(--bs-border-color);
+    border-radius: .75rem;
+    color: var(--bs-secondary-color);
+    text-align: center;
+}
+.aulasegura-intro {
+    color: var(--bs-secondary-color);
+    max-width: 48rem;
+}
+
+/* Tablas del panel. */
+.aulasegura-tabla {
+    margin-bottom: 0;
+}
+.aulasegura-tabla td,
+.aulasegura-tabla th {
+    vertical-align: middle;
+}
+.aulasegura-formacion-celda {
+    display: flex;
+    flex-wrap: wrap;
+    gap: .5rem;
+    align-items: center;
+}
+.aulasegura-grupo-cabecera {
+    display: flex;
+    gap: .75rem;
+    align-items: baseline;
+    margin: 1.75rem 0 .5rem;
+}
+.aulasegura-grupo-titulo {
+    font-size: 1rem;
+    font-weight: 700;
+    margin: 0;
+}
+
+/* Inicio: avisos y cifras. */
+.aulasegura-seccion {
+    font-size: 1.125rem;
+    font-weight: 700;
+    margin: 0;
+}
+.aulasegura-seccion-cabecera {
+    display: flex;
+    gap: 1rem;
+    align-items: baseline;
+    justify-content: space-between;
+}
+.aulasegura-avisos {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(20rem, 1fr));
+    gap: .75rem;
+}
+.aulasegura-aviso-tarjeta {
+    display: flex;
+    gap: .875rem;
+    align-items: flex-start;
+    padding: 1rem;
+    border: 1px solid var(--bs-border-color);
+    border-radius: .75rem;
+    color: var(--bs-body-color) !important;
+    text-decoration: none !important;
+    background: var(--bs-body-bg);
+}
+.aulasegura-aviso-tarjeta:hover {
+    border-color: var(--bs-emphasis-color);
+}
+.aulasegura-aviso-titulo {
+    font-weight: 600;
+}
+.aulasegura-aviso-n {
+    flex: 0 0 auto;
+    min-width: 2.25rem;
+    height: 2.25rem;
+    padding: 0 .5rem;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: 999px;
+    font-weight: 700;
+    border: 1px solid var(--bs-border-color);
+    background: var(--bs-secondary-bg);
+}
+.aulasegura-aviso-n.peligro {
+    color: var(--bs-danger-text-emphasis);
+    background: var(--bs-danger-bg-subtle);
+    border-color: var(--bs-danger-border-subtle);
+}
+.aulasegura-aviso-n.alerta {
+    color: var(--bs-warning-text-emphasis);
+    background: var(--bs-warning-bg-subtle);
+    border-color: var(--bs-warning-border-subtle);
+}
+.aulasegura-aviso-n.info {
+    color: var(--bs-info-text-emphasis);
+    background: var(--bs-info-bg-subtle);
+    border-color: var(--bs-info-border-subtle);
+}
+.aulasegura-aviso {
+    color: var(--bs-warning-text-emphasis);
+    font-size: .875rem;
+}
+.aulasegura-cifras {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(11rem, 1fr));
+    gap: .75rem;
+}
+.aulasegura-cifras-mini {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: .75rem 1rem;
+}
+.aulasegura-cifras-mini .aulasegura-cifra {
+    border: 0;
+    padding: 0;
+    box-shadow: none;
+}
+.aulasegura-cifra {
+    padding: 1rem 1.125rem;
+    border: 1px solid var(--bs-border-color);
+    border-radius: .75rem;
+    background: var(--bs-body-bg);
+}
+.aulasegura-cifra-titulo {
+    font-size: .8125rem;
+    color: var(--bs-secondary-color);
+}
+.aulasegura-cifra-valor {
+    font-size: 1.875rem;
+    font-weight: 700;
+    line-height: 1.15;
+    letter-spacing: -.02em;
+}
+.aulasegura-cifra-detalle {
+    font-size: .8125rem;
+    color: var(--bs-secondary-color);
+}
+
+/* Ficha de un curso. */
+.aulasegura-pestanas-curso .nav-tabs {
+    margin-bottom: 0;
+    flex-wrap: wrap;
+}
+.aulasegura-ficha {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(17rem, 1fr));
+    gap: 1rem;
+    align-items: stretch;
+}
+.aulasegura-bloque-ficha {
+    display: flex;
+    flex-direction: column;
+    padding: 1.125rem;
+    border: 1px solid var(--bs-border-color);
+    border-radius: .75rem;
+    background: var(--bs-body-bg);
+}
+/* El botón de cada bloque va al pie, alineado con los de los bloques vecinos. */
+.aulasegura-bloque-pie {
+    margin-top: auto;
+    padding-top: 1rem;
+}
+.aulasegura-bloque-titulo {
+    font-size: .75rem;
+    font-weight: 700;
+    letter-spacing: .06em;
+    text-transform: uppercase;
+    color: var(--bs-secondary-color);
+    margin-bottom: .5rem;
+}
+.aulasegura-bloque-valor {
+    font-size: 1.125rem;
+    font-weight: 600;
+}
+.aulasegura-reglas {
+    margin: 0;
+    padding-left: 1.125rem;
+    line-height: 1.8;
+}
+.aulasegura-candidato {
+    display: flex;
+    gap: 1rem;
+    align-items: center;
+    justify-content: space-between;
+    padding: .75rem 1rem;
+    border: 1px solid var(--bs-border-color);
+    border-radius: .75rem;
+    margin-bottom: .5rem;
+}
+.aulasegura-actividades {
+    padding-left: 0;
+    list-style: none;
+}
+.aulasegura-actividades li {
+    padding: .5rem 0;
+    border-bottom: 1px solid var(--bs-border-color);
+}
+
+/* Ajustes finos: enlaces sin subrayado, cifras legibles y columnas iguales entre grupos. */
+#region-main .aulasegura-menu a,
+#region-main a.aulasegura-filtro,
+#region-main a.aulasegura-aviso-tarjeta,
+#region-main .aulasegura-contenido a.btn {
+    /* El tema subraya los enlaces de #region-main con un selector muy específico. */
+    text-decoration: none !important;
+}
+.aulasegura-avance-celda .aulasegura-meta,
+.aulasegura-matricula {
+    white-space: nowrap;
+}
+.aulasegura-cifra-valor.text-warning {
+    color: var(--bs-warning-text-emphasis) !important;
+}
+.aulasegura-cifra-valor.text-success {
+    color: var(--bs-success-text-emphasis) !important;
+}
+.aulasegura-cifra-valor.text-danger {
+    color: var(--bs-danger-text-emphasis) !important;
+}
+.aulasegura-tabla-fija {
+    table-layout: fixed;
+    width: 100%;
+    min-width: 48rem;
+}
+.aulasegura-tabla-fija .aulasegura-col-check {
+    width: 2.75rem;
+}
+.aulasegura-tabla-fija .aulasegura-col-persona {
+    width: 30%;
+}
+.aulasegura-tabla-fija .aulasegura-col-cuenta {
+    width: 10rem;
+}
+.aulasegura-tabla-fija .aulasegura-col-acceso {
+    width: 10rem;
+}
+.aulasegura-tabla-fija .aulasegura-col-dep {
+    width: 10rem;
+}
+.aulasegura-tabla-fija .aulasegura-col-estado {
+    width: 7rem;
+}
+.aulasegura-tabla-fija .aulasegura-col-progreso {
+    width: 8rem;
+}
+.aulasegura-tabla-fija .aulasegura-col-cert {
+    width: 10rem;
+}
+.aulasegura-tabla-fija .aulasegura-col-matricula {
+    width: 8rem;
+}
+.aulasegura-tabla-curso .aulasegura-col-persona {
+    width: auto;
+}
+/* Corta sólo lo que no cabe (correos, códigos), nunca una palabra normal a mitad. */
+.aulasegura-tabla-fija td {
+    overflow-wrap: break-word;
+}
+.aulasegura-tabla-fija .aulasegura-meta,
+.aulasegura-tabla-fija code {
+    overflow-wrap: anywhere;
+}
+.aulasegura-tabla-fija .aulasegura-avance-celda .progress {
+    flex: 1 1 auto;
+    min-width: 2.5rem;
+}
+/* Casillas de un grupo (tipos de cuenta): separadas y alineadas. */
+.aulasegura-contenido .mform [data-fieldtype="group"] label.form-check-inline.fitem {
+    /* Moodle fija un margen mínimo a los elementos de grupo; aquí necesitamos aire entre casillas. */
+    display: inline-flex !important;
+    align-items: center;
+    gap: .5rem;
+    margin: 0 1.75rem .5rem 0 !important;
+}
+.aulasegura-contenido .mform [data-fieldtype="group"] label.form-check-inline .form-check-input {
+    margin: 0;
+}
+.aulasegura-contenido .fgroup .form-check,
+.aulasegura-contenido .fitem_fgroup .form-check {
+    display: flex;
+    margin-bottom: .375rem;
+}
+.aulasegura-contenido .fitem_fgroup fieldset > div {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+}
+
+/* Mi formación: resumen de la persona y tarjetas con botones iguales. */
+.aulasegura-hola {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 1.25rem 2rem;
+    align-items: center;
+    justify-content: space-between;
+    padding: 1.5rem;
+    border: 1px solid var(--bs-border-color);
+    border-radius: 1rem;
+    background: var(--bs-tertiary-bg);
+}
+.aulasegura-hola-texto {
+    flex: 1 1 22rem;
+    display: flex;
+    flex-direction: column;
+    gap: .5rem;
+}
+.aulasegura-hola-saludo {
+    font-size: .875rem;
+    font-weight: 600;
+    letter-spacing: .04em;
+    text-transform: uppercase;
+    color: var(--bs-secondary-color);
+}
+.aulasegura-hola-mensaje {
+    font-size: 1.375rem;
+    font-weight: 700;
+    letter-spacing: -.01em;
+    line-height: 1.25;
+}
+.aulasegura-hola-cifras {
+    flex: 0 1 auto;
+    display: grid;
+    grid-template-columns: repeat(3, minmax(7.5rem, 1fr));
+    gap: .75rem;
+}
+.aulasegura-hola-cifras .aulasegura-cifra {
+    background: var(--bs-body-bg);
+}
+@media (max-width: 575.98px) {
+    .aulasegura-hola-cifras {
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        width: 100%;
+    }
+    .aulasegura-hola-cifras .aulasegura-cifra {
+        padding: .75rem;
+    }
+}
+.aulasegura-curso .card-title {
+    font-size: 1.125rem;
+    line-height: 1.3;
+}
+/* Botones de cada tarjeta en rejilla: la acción principal ocupa el ancho y el resto va de dos en dos. */
+.aulasegura-tarjeta-acciones {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: .5rem;
+    margin-top: auto;
+    padding-top: 1rem;
+}
+.aulasegura-tarjeta-acciones > :first-child,
+.aulasegura-tarjeta-acciones > :last-child:nth-child(even) {
+    grid-column: 1 / -1;
+}
+.aulasegura-tarjeta-acciones .btn {
+    width: 100%;
+    min-height: 2.5rem;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: .375rem .625rem;
+    line-height: 1.2;
+    font-weight: 600;
+}
+
+/* Selector de exportación de Moodle: etiqueta, lista y botón en una línea y con el mismo alto. */
+.aulasegura-contenido .dataformatselector {
+    margin-top: 1.25rem;
+}
+.aulasegura-contenido .dataformatselector .d-flex,
+.aulasegura-contenido .dataformatselector form > div {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: .5rem;
+}
+.aulasegura-contenido .dataformatselector label {
+    margin: 0;
+}
+.aulasegura-contenido .dataformatselector .btn {
+    border: 1px solid var(--bs-emphasis-color);
+}
+.aulasegura-contenido .dataformatselector .form-select {
+    width: auto;
+}

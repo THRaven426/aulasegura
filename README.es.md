@@ -48,11 +48,12 @@ Está construida sobre **Moodle 5.3 LTS** (soporte de seguridad hasta octubre de
 - Cada persona elige **español o inglés** y modo **claro, oscuro o automático**. Las dos preferencias se guardan en su perfil.
 
 **Para administración y gestores de formación**
-- Panel con resumen, usuarios (estado por curso, filtros por departamento, exportación CSV/Excel), certificados (búsqueda, descarga, revocación con motivo), notificaciones enviadas y cursos.
+- Panel de formación con menú lateral: un inicio con lo que necesita atención, un **catálogo de cursos** con todos los cursos, su estado (publicado, oculto, archivado, sin configurar) y a quién se publican, y una página por curso (lápiz) con su audiencia, personas, ajustes, contenido e historial.
+- Usuarios con búsqueda, filtros (departamento, estado, curso, tipo de cuenta), agrupación, paginación, recordatorios y matrícula manual en bloque, y exportación CSV/Excel. Certificados (búsqueda, descarga, revocación con motivo), avisos de finalización y gestores de formación.
 - Cuatro formas de crear un curso: con las herramientas de Moodle, con el **asistente «Crear curso»** (sin Markdown), con un **paquete** sencillo (`curso.md` + `media/`) subido por la web o por línea de órdenes, o con ayuda de una IA a partir de una plantilla.
 - **Cursos bilingües**: un mismo curso puede llevar contenido en español y en inglés, y cada persona lo ve en su idioma.
 - Importación con **vista previa** antes de crear nada y **exportación** de cualquier curso gestionado como paquete.
-- Asignación automática por audiencia: todos, voluntario o por departamentos (dato de Entra ID).
+- Asignación automática por audiencia: todos, voluntario o por departamentos (dato de Entra ID), y por tipo de cuenta en cada curso. Las cuentas nuevas o modificadas se matriculan al momento.
 - Rol «Gestor de formación» separado del administrador del sistema.
 - Página **Apariencia** para subir el logotipo, el logotipo compacto, el icono del navegador y la imagen de acceso, y para elegir el color principal, el color de acento, el modo de color por defecto y los textos.
 
@@ -244,6 +245,7 @@ Entra ID hace falta en producción, pero no para evaluar la plataforma. En una m
 
 | Documento | Contenido |
 |---|---|
+| [docs/manual/](docs/manual/README.md) | **Manual de uso**: qué preparar antes de instalar, el panel de formación, cursos, personas, certificados, configuración y preguntas frecuentes |
 | [docs/instalacion.md](docs/instalacion.md) | Requisitos, instalación interactiva, desatendida y sin Internet, qué configura |
 | [docs/entra-id.md](docs/entra-id.md) | Aplicación en Entra ID, permisos, acceso condicional, sincronización |
 | [docs/cursos.md](docs/cursos.md) | Cómo crear y mantener cursos (asistente, paquete, IA), idiomas, reglas y versiones |

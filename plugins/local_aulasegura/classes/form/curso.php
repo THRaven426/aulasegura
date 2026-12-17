@@ -68,10 +68,13 @@ class curso extends \moodleform {
         $mform->setDefault('validez', 0);
         $mform->addHelpButton('validez', 'validez', 'local_aulasegura');
 
-        $mform->addElement('text', 'audiencia', get_string('audiencia', 'local_aulasegura'), ['size' => 60]);
-        $mform->setType('audiencia', PARAM_TEXT);
-        $mform->setDefault('audiencia', 'todos');
-        $mform->addHelpButton('audiencia', 'audiencia', 'local_aulasegura');
+        // La audiencia de un curso ya configurado se cambia en su pestaña «A quién se publica».
+        if (!empty($this->_customdata['nuevo'])) {
+            $mform->addElement('text', 'audiencia', get_string('audiencia', 'local_aulasegura'), ['size' => 60]);
+            $mform->setType('audiencia', PARAM_TEXT);
+            $mform->setDefault('audiencia', 'todos');
+            $mform->addHelpButton('audiencia', 'audiencia', 'local_aulasegura');
+        }
 
         $mform->addElement('advcheckbox', 'notificar', get_string('notificarhabilitado', 'local_aulasegura'));
         $mform->addHelpButton('notificar', 'notificarhabilitado', 'local_aulasegura');
@@ -82,6 +85,9 @@ class curso extends \moodleform {
 
         $mform->addElement('advcheckbox', 'activo', get_string('activo', 'local_aulasegura'));
         $mform->setDefault('activo', 1);
+        $mform->addHelpButton('activo', 'activo', 'local_aulasegura');
+        $mform->addElement('hidden', 'tab', 'ajustes');
+        $mform->setType('tab', PARAM_ALPHA);
         $this->add_action_buttons();
     }
 
@@ -111,7 +117,7 @@ class curso extends \moodleform {
         if ((int) $data['version'] < 1) {
             $e['version'] = get_string('imp_version', 'local_aulasegura');
         }
-        $aud = trim((string) $data['audiencia']);
+        $aud = trim((string) ($data['audiencia'] ?? 'todos'));
         if (
             !in_array(\core_text::strtolower($aud), ['todos', 'voluntario'], true)
                 && \local_aulasegura\curso::departamentos($aud) === null

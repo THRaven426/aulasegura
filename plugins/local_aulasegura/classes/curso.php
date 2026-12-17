@@ -36,7 +36,7 @@ class curso {
     const TABLA = 'local_aulasegura_curso';
 
     /** @var array Campos cuyos cambios se auditan. */
-    const AUDITADOS = ['destinatarios', 'notificar', 'notificarresponsable', 'notaminima', 'activo', 'audiencia'];
+    const AUDITADOS = ['destinatarios', 'notificar', 'notificarresponsable', 'notaminima', 'activo', 'audiencia', 'cuentas'];
 
     /**
      * Configuración de un curso de Moodle.
@@ -104,7 +104,7 @@ class curso {
         $ahora = time();
         $actual = self::por_curso($datos->courseid);
         $antes = $actual ? array_intersect_key((array) $actual, array_flip(self::AUDITADOS)) : [];
-        $campos = ['codigo', 'version', 'duracion', 'repetible', 'validez', 'audiencia', 'notificar',
+        $campos = ['codigo', 'version', 'duracion', 'repetible', 'validez', 'audiencia', 'cuentas', 'notificar',
             'destinatarios', 'notificarresponsable', 'notaminima', 'origen', 'activo'];
         if ($actual) {
             foreach ($campos as $campo) {
@@ -124,6 +124,7 @@ class curso {
                 'repetible' => $datos->repetible ?? 0,
                 'validez' => $datos->validez ?? 0,
                 'audiencia' => $datos->audiencia ?? 'todos',
+                'cuentas' => $datos->cuentas ?? '',
                 'notificar' => $datos->notificar ?? 0,
                 'destinatarios' => $datos->destinatarios ?? '',
                 'notificarresponsable' => $datos->notificarresponsable ?? 0,

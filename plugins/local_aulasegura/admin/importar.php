@@ -176,7 +176,7 @@ if ($accion === 'confirmar') {
                     ['class' => 'btn btn-primary me-2']
                 );
                 echo html_writer::link($PAGE->url, get_string('importarotro', 'local_aulasegura'), ['class' => 'btn btn-link']);
-                echo $OUTPUT->footer();
+                echo vista::pie();
                 exit;
             } catch (moodle_exception $e) {
                 echo $OUTPUT->notification($e->getMessage(), 'error', false);
@@ -212,7 +212,7 @@ if ($accion === 'confirmar') {
                 $boton . ' ' . html_writer::link($PAGE->url, get_string('cancel'), ['class' => 'btn btn-secondary']),
                 'd-flex gap-2 mb-4'
             );
-            echo $OUTPUT->footer();
+            echo vista::pie();
             exit;
         }
     } else {
@@ -221,4 +221,4 @@ if ($accion === 'confirmar') {
 }
 echo $ayuda();
 $form->display();
-echo $OUTPUT->footer();
+echo vista::pie();

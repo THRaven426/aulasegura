@@ -54,7 +54,11 @@ if ($codigocurso !== '') {
     $where[] = 'cursocodigo = :curso';
     $sqlparams['curso'] = $codigocurso;
 }
-if (in_array($estado, [certificado::VALIDO, certificado::CADUCADO, certificado::REVOCADO, certificado::SUSTITUIDO], true)) {
+if ($estado === 'caducapronto') {
+    $where[] = 'estado = :estado AND fechacaducidad > :ahora AND fechacaducidad <= :limite';
+    $sqlparams += ['estado' => certificado::VALIDO, 'ahora' => time(),
+        'limite' => time() + \local_aulasegura\catalogo::DIAS_AVISO * DAYSECS];
+} else if (in_array($estado, [certificado::VALIDO, certificado::CADUCADO, certificado::REVOCADO, certificado::SUSTITUIDO], true)) {
     $where[] = 'estado = :estado';
     $sqlparams['estado'] = $estado;
 }
@@ -103,6 +107,9 @@ foreach (curso::todos(false) as $cfg) {
 $estados = [];
 foreach ([certificado::VALIDO, certificado::CADUCADO, certificado::REVOCADO, certificado::SUSTITUIDO] as $e) {
     $estados[$e] = get_string('estado_' . $e, 'local_aulasegura');
+    if ($e === certificado::VALIDO) {
+        $estados['caducapronto'] = get_string('estado_caducapronto', 'local_aulasegura');
+    }
 }
 echo html_writer::start_tag('form', ['method' => 'get', 'class' => 'row g-2 mb-3 align-items-end']);
 echo html_writer::div(html_writer::empty_tag('input', ['type' => 'search', 'name' => 'q', 'value' => $texto,
@@ -163,4 +170,4 @@ echo $OUTPUT->download_dataformat_selector(
     'exportar',
     $params + ['sesskey' => sesskey()]
 );
-echo $OUTPUT->footer();
+echo vista::pie();

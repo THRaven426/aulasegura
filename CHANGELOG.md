@@ -1,5 +1,39 @@
 # Registro de cambios
 
+## Sin publicar — Panel de formación reorganizado y manual de uso
+
+### Panel de formación
+
+- Menú lateral agrupado (General, Cursos, Personas, Certificados, Configuración) igual en todas las páginas, con título, migas y botones de acción en la cabecera. Las opciones de cada curso ya no están en el menú general.
+- **Inicio**: tarjetas con lo que necesita atención (personas con formación caducada, certificados que caducan en 30 días, cuentas que no reciben ningún curso, cursos de Moodle sin configurar), cifras generales y cursos publicados con su avance.
+- **Cursos**: catálogo con todos los cursos de la plataforma, en tarjetas o en lista, con su estado (publicado, oculto, sin configurar, archivado), a quién se publica y su avance. Filtros por estado y búsqueda.
+- **Página de cada curso** (lápiz): resumen, *A quién se publica*, personas (filtros, recordatorios, matrícula manual), ajustes, contenido e historial de cambios. Botones para ver como alumno, ocultar/publicar y archivar/reactivar.
+- **Usuarios**: búsqueda y filtros por departamento, estado, curso, tipo de cuenta y situación de la cuenta; agrupación por departamento o estado; paginación de 25, 50 o 100; recordatorio y matrícula en bloque; la exportación incluye el tipo de cuenta y el estado.
+- **Gestores de formación**: dar y quitar el rol desde el panel (sólo administración del sitio).
+- Recordatorios de formación pendiente por notificación y correo, en el idioma de cada persona y como mucho uno cada 24 horas. Quedan en el registro de eventos.
+- La ficha de una persona y el filtro de certificados «caducan en 30 días».
+
+### Audiencia
+
+- Cada curso puede elegir los **tipos de cuenta** que lo reciben (Entra ID, cuentas manuales…); si no se elige, se usa `AUDIENCIA_AUTH`. Resuelve que una cuenta creada a mano no reciba cursos sin tocar la configuración del servidor.
+- Las cuentas nuevas o modificadas (tipo, departamento, suspensión) se matriculan o se dan de baja **al momento**, sin esperar a la tarea de 15 minutos. Guardar la audiencia de un curso dice cuántas personas lo recibían antes y cuántas ahora.
+- Matrícula manual de personas que no entran en la audiencia, y baja de esa matrícula.
+
+### Aspecto
+
+- La navegación principal y los filtros tienen aspecto de botón; la sección activa queda rellena, también en modo oscuro.
+- *Mi formación* abre con un saludo, el avance general y las cifras de cursos pendientes, completados y certificados válidos. Botones de las tarjetas del mismo tamaño y alineados.
+- Tarjetas, columnas de las tablas y casillas alineadas entre sí.
+
+### Documentación
+
+- Manual de uso en [docs/manual](docs/manual/README.md), con un capítulo de **preparación antes de instalar** (nombre y certificado HTTPS, copias y claves, imagen corporativa, datos de la organización, cuentas y correo) y capturas.
+- Capturas del README actualizadas.
+
+## Sin publicar — Correcciones
+
+- El código QR para registrar el TOTP (MFA) no se veía en modo oscuro: Moodle lo genera como PNG transparente con módulos negros. Ahora tiene siempre fondo blanco y margen, en modo claro y oscuro.
+
 ## 1.1.0 — 2026-12-17
 
 Moodle 5.3.2, instalador nuevo, actualizaciones con vuelta atrás, sesiones configurables, aviso de privacidad, SSH endurecido, copias firmadas y puertos web configurables. Para actualizar desde la 1.0.1, ver [docs/operacion.md](docs/operacion.md#actualizar-desde-la-101).
