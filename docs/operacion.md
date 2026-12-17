@@ -139,6 +139,30 @@ Si la vuelta atrás también falla, el sitio **queda en mantenimiento** con las 
 
 Cada paso queda en `operaciones.log` (y en la auditoría por syslog) y la salida detallada, en `ordenes.log`.
 
+## Actualizar desde la 1.0.1
+
+La 1.1.0 cambia Moodle a la 5.3.2 y trae una orden `actualizar` nueva, con instantánea y vuelta atrás automática. El comando `aulasegura` de la 1.0.1 no la tiene, así que primero se instala el nuevo. Una sola vez, en cada servidor con la 1.0.1, y **antes en preproducción**:
+
+```bash
+# 1. Descargar la versión nueva
+sudo git clone --branch v1.1.0 --depth 1 https://github.com/THRaven426/aulasegura.git /root/aulasegura-1.1.0
+
+# 2. Instalar el comando nuevo y sus funciones comunes
+sudo install -m 0750 /root/aulasegura-1.1.0/sistema/aulasegura /usr/local/sbin/aulasegura
+sudo install -m 0644 /root/aulasegura-1.1.0/sistema/comun.sh /opt/aulasegura/lib/comun.sh
+
+# 3. Revisar el plan sin cambiar nada y actualizar
+sudo aulasegura actualizar --repo /root/aulasegura-1.1.0 --simular
+sudo aulasegura actualizar --repo /root/aulasegura-1.1.0
+
+# 4. Completar la configuración nueva, reaplicarla y comprobar
+sudo aulasegura configurar
+sudo aulasegura comprobar
+sudo aulasegura prueba
+```
+
+`actualizar` hace la copia previa cifrada, comprueba que el sitio responde y pasa la prueba de aceptación antes de tocar nada. Si algo falla después, vuelve solo al estado anterior. `configurar` completa `aulasegura.conf`: traduce `SESION_HORAS` a `SESION_MINUTOS` (con un máximo de 4 horas) y añade `SESIONES_SIMULTANEAS`, `SSH_ENDURECER` y `COPIAS` con sus valores por defecto. Los puertos web siguen en 443 y 80 mientras no se indique otra cosa (`PUERTO_HTTPS`, `PUERTO_HTTP`). Revisa `SSH_ORIGEN` antes de `configurar`: con `SSH_ENDURECER="si"` se endurece sshd, pero las contraseñas solo se desactivan si hay una cuenta de administración con clave SSH (ver [instalacion.md](instalacion.md#ssh)).
+
 ## Actualizar desde la 1.0.0
 
 El comando `aulasegura` de la 1.0.0 no sabe preparar la clave de sellado de certificados ni descargar Moodle
