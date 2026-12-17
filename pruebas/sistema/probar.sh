@@ -118,6 +118,19 @@ cierto "método de Entra: certificado" entra_metodo_valido certificado
 falso "método de Entra no válido" entra_metodo_valido clave
 for v in 1 587 65535; do cierto "puerto válido: $v" puerto_valido "$v"; done
 for v in 0 65536 "" abc 0587 "-1" "1+1" 'a[$(id)]'; do falso "puerto no válido: «$v»" puerto_valido "$v"; done
+cierto "puertos web por defecto" puertos_web_validos 80 443
+cierto "puertos web propios" puertos_web_validos 8080 8443
+for v in "443 443" "0 443" "80 65536" "080 443" "80 " "abc 443" '80 1$(id)'; do
+    # shellcheck disable=SC2086
+    falso "puertos web no válidos: «$v»" puertos_web_validos $v
+done
+igual "url_sitio con 443 no lleva puerto" "$(url_sitio formacion.local 443)" "https://formacion.local"
+igual "url_sitio con otro puerto lo añade" "$(url_sitio formacion.local 8443)" "https://formacion.local:8443"
+igual "url_sitio toma FQDN y PUERTO_HTTPS" "$(FQDN=a.b PUERTO_HTTPS=9443 url_sitio)" "https://a.b:9443"
+igual "url_sitio sin PUERTO_HTTPS usa 443" "$(unset PUERTO_HTTPS; FQDN=a.b url_sitio)" "https://a.b"
+cierto "conf_validar acepta puertos web propios" bash -c 'source "$1"; FQDN=a.b COPIAS_DIR=/var/backups PUERTO_HTTP=8080 PUERTO_HTTPS=8443 conf_validar' _ "$RAIZ/sistema/comun.sh"
+falso "conf_validar rechaza HTTP y HTTPS en el mismo puerto" bash -c 'source "$1"; FQDN=a.b COPIAS_DIR=/var/backups PUERTO_HTTP=8443 PUERTO_HTTPS=8443 conf_validar' _ "$RAIZ/sistema/comun.sh"
+falso "conf_validar rechaza un puerto web no numérico" bash -c 'source "$1"; FQDN=a.b COPIAS_DIR=/var/backups PUERTO_HTTPS="443;id" conf_validar' _ "$RAIZ/sistema/comun.sh"
 for v in 1 1024 99999; do cierto "subida válida: $v MB" subida_valida "$v"; done
 for v in 0 100000 mucho "1024MB" "1e3"; do falso "subida no válida: «$v»" subida_valida "$v"; done
 cierto "días de registros válidos" registros_dias_validos 730
@@ -408,6 +421,35 @@ printf "%s\n" "ufw limit from 10.0.0.0/24 to any port 22 proto tcp" "ufw limit 2
 falso "ufw_ssh_limitado: queda la regla abierta" limitado
 printf "%s\n" "ufw allow 443/tcp" > "$TMP/ufw-anadidas"
 falso "ufw_ssh_limitado: sin reglas de SSH" limitado
+
+seccion "Reglas de ufw para la web (simuladas)"
+ufw_web_simular() {
+    (
+        ufw() {
+            if [[ "$*" == "show added" ]]; then
+                printf 'Added user rules (see '"'"'ufw status'"'"' for running firewall):\n'
+                cat "$TMP/ufw-anadidas"
+                return 0
+            fi
+            printf '%s\n' "$*" >> "$TMP/ufw.log"
+        }
+        ufw_web_aplicar "$1" "$2"
+    )
+}
+printf "%s\n" "ufw limit 22/tcp comment 'SSH'" "ufw allow 80/tcp comment 'HTTP (redirige a HTTPS)'" "ufw allow 443/tcp comment 'HTTPS'" \
+    "ufw allow 443/tcp" "ufw allow 5432/tcp comment 'Otro'" > "$TMP/ufw-anadidas"
+: > "$TMP/ufw.log"
+ufw_web_simular 8080 8443
+igual "ufw web: abre los puertos nuevos y cierra sólo los que abrió Aula Segura" "$(cat "$TMP/ufw.log")" \
+"allow 8080/tcp comment HTTP (redirige a HTTPS)
+allow 8443/tcp comment HTTPS
+--force delete allow 80/tcp
+--force delete allow 443/tcp"
+: > "$TMP/ufw.log"
+ufw_web_simular 80 443
+igual "ufw web con los puertos por defecto no quita nada" "$(cat "$TMP/ufw.log")" \
+"allow 80/tcp comment HTTP (redirige a HTTPS)
+allow 443/tcp comment HTTPS"
 
 seccion "Firma de las copias"
 if command -v openssl >/dev/null 2>&1 && openssl genpkey -algorithm ed25519 -out "$TMP/prueba-ed25519.key" >/dev/null 2>&1; then
@@ -802,7 +844,30 @@ seccion "Plantilla de nginx (gzip)"
 pl="$RAIZ/sistema/plantillas/nginx.conf"
 sitio="$TMP/nginx-sitio.conf"
 sed -e "s|@FQDN@|formacion.ejemplo.es|g" -e "s|@MOODLE@|/opt/aulasegura/moodle|g" -e "s|@TLS@|$TMP/tls|g" -e "s|@DATOS@|/var/lib/aulasegura/moodledata|g" \
+    -e "s|@URL@|https://formacion.ejemplo.es|g" -e "s|@PUERTO_HTTP@|80|g" -e "s|@PUERTO_HTTPS@|443|g" \
     -e "s|@SUBIDA@|1040|g" -e "s|^@OCSP@$||" "$pl" > "$sitio"
+igual "nginx con los puertos por defecto: 80 y 443" "$(grep -E '^    listen' "$sitio" | tr -s ' ')" \
+" listen 80;
+ listen [::]:80;
+ listen 443 ssl http2;
+ listen [::]:443 ssl http2;"
+grep -q '@[A-Z_]*@' "$sitio" && mal "la plantilla de nginx no deja marcadores sin sustituir" "$(grep -o '@[A-Z_]*@' "$sitio" | sort -u | paste -sd' ')" \
+    || bien "la plantilla de nginx no deja marcadores sin sustituir"
+grep -q '@[A-Z_]*@' "$RAIZ/sistema/plantillas/fail2ban-jail.conf" && [[ "$(grep -o '@[A-Z_]*@' "$RAIZ/sistema/plantillas/fail2ban-jail.conf" | sort -u)" == "@PUERTOS_WEB@" ]] \
+    && bien "fail2ban usa los puertos web de la configuración" || mal "fail2ban usa los puertos web de la configuración"
+grep -q "wwwroot = '@URL@'" "$RAIZ/sistema/plantillas/config.php" && bien "config.php toma la dirección con puerto (@URL@)" || mal "config.php toma la dirección con puerto (@URL@)"
+(
+    FQDN=formacion.ejemplo.es PUERTO_HTTP=8080 PUERTO_HTTPS=8443 AS_REPO="$RAIZ" AS_MOODLE=/opt/aulasegura/moodle AS_TLS="$TMP/tls" AS_DATOS=/d
+    sed -e "s|@FQDN@|$FQDN|g" -e "s|@URL@|$(url_sitio)|g" -e "s|@PUERTO_HTTP@|$PUERTO_HTTP|g" -e "s|@PUERTO_HTTPS@|$PUERTO_HTTPS|g" \
+        -e "s|@MOODLE@|/m|g" -e "s|@TLS@|/t|g" -e "s|@DATOS@|/d|g" -e "s|@SUBIDA@|1040|g" -e "s|^@OCSP@$||" "$pl"
+) > "$TMP/nginx-puertos.conf"
+igual "nginx con puertos propios: escucha en 8080 y 8443" "$(grep -E '^    listen' "$TMP/nginx-puertos.conf" | tr -s ' ')" \
+" listen 8080;
+ listen [::]:8080;
+ listen 8443 ssl http2;
+ listen [::]:8443 ssl http2;"
+igual "nginx con puertos propios: la redirección lleva el puerto HTTPS" "$(grep -o 'return 301 [^;]*' "$TMP/nginx-puertos.conf")" \
+    'return 301 https://formacion.ejemplo.es:8443$request_uri'
 gzip_en="$(awk '/^    location / {loc = $0} /^    }/ {loc = ""} /gzip on;/ {sub(/^ +/, "", loc); print loc}' "$sitio")"
 igual "gzip sólo en estáticos, CSS/JS de Moodle y su caché" "$gzip_en" \
 'location ^~ /dataroot/localcache/ {
@@ -878,19 +943,42 @@ interactivo() {
         AS_NO_INTERACTIVO=0; FQDN=formacion.local
         copias_gpg_preparar() { COPIAS_GPG=ABCDEF; return 0; }
         tls_asistente() { :; }; valores_guardables() { :; }; preguntar_politica() { :; }
-        eval "$(sed -n '/^preguntas() {/,/^}/p' "$RAIZ/instalar.sh")"
+        puerto_ocupado_por() { :; }
+        for fn in preguntas preguntas_puertos puerto_web_libre puerto_https_libre puerto_http_libre; do
+            eval "$(sed -n "/^$fn() {/,/^}/p" "$RAIZ/instalar.sh")"
+        done
         preguntas </dev/null >/dev/null 2>&1 || exit 1
-        printf '%s|%s|%s|%s|%s|%s' "$SSH_ENDURECER" "$ANTIVIRUS" "$COPIAS" "$ADMIN_EMAIL" "$NOREPLY" "$ZONA_HORARIA"
+        printf '%s|%s|%s|%s|%s|%s|%s|%s' "$SSH_ENDURECER" "$ANTIVIRUS" "$COPIAS" "$ADMIN_EMAIL" "$NOREPLY" "$ZONA_HORARIA" "$PUERTO_HTTP" "$PUERTO_HTTPS"
     ) 2>/dev/null
 }
 if [[ -f /usr/share/zoneinfo/Europe/Madrid ]]; then
     igual "las preguntas terminan con los valores por defecto" "$(timeout 60 setsid -w bash -c "$(declare -f interactivo); RAIZ='$RAIZ'; source '$RAIZ/sistema/comun.sh'; interactivo" 2>/dev/null </dev/null)" \
-        "si|si|si|seguridad@formacion.local|formacion@formacion.local|Europe/Madrid"
+        "si|si|si|seguridad@formacion.local|formacion@formacion.local|Europe/Madrid|80|443"
 else
     saltar "preguntas en modo interactivo" "sin /usr/share/zoneinfo"
 fi
 
 seccion "Instalador y orden aulasegura"
+if command -v git >/dev/null 2>&1; then
+    version_publicada() {
+        (
+            DIR_REPO="$1"; AS_VERSION=9.9.9
+            comp() { printf '%s|%s|%s' "$1" "$2" "${3:-}"; }
+            eval "$(sed -n '/^comprobar_version_publicada() {/,/^}/p' "$RAIZ/instalar.sh")"
+            comprobar_version_publicada
+        )
+    }
+    r="$TMP/repo-version"; mkdir -p "$r"
+    git -C "$r" init -q && git -C "$r" -c user.name=p -c user.email=p@p commit -q --allow-empty -m uno && git -C "$r" tag v9.9.9
+    igual "copia en una release: se indica la etiqueta" "$(version_publicada "$r")" "ok|Aula Segura|release v9.9.9"
+    git -C "$r" -c user.name=p -c user.email=p@p commit -q --allow-empty -m dos
+    [[ "$(version_publicada "$r")" == "aviso|Aula Segura|versión en desarrollo (commit "* ]] \
+        && bien "copia de main (sin etiqueta): aviso de versión en desarrollo" || mal "copia de main (sin etiqueta): aviso de versión en desarrollo" "$(version_publicada "$r")"
+    mkdir -p "$TMP/sin-git"
+    igual "copia sin .git (tarball de la release): sólo informa" "$(version_publicada "$TMP/sin-git")" "info|Aula Segura|versión 9.9.9"
+else
+    saltar "versión publicada" "no hay git"
+fi
 salida="$(bash "$RAIZ/instalar.sh" --ayuda 2>&1)"; rc=$?
 igual "instalar.sh --ayuda termina bien" "$rc" "0"
 [[ "$salida" == *"--pruebas"* && "$salida" == *"--comprobar"* ]] && bien "la ayuda describe --comprobar y --pruebas" \

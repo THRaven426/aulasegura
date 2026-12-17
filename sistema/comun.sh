@@ -556,6 +556,8 @@ conf_validar() {
         [COPIAS]='^(si|no)$'
         [CORTAFUEGOS]='^(si|no)$'
         [SMTP_PUERTO]='^([0-9]{1,5})?$'
+        [PUERTO_HTTP]='^[1-9][0-9]{0,4}$'
+        [PUERTO_HTTPS]='^[1-9][0-9]{0,4}$'
         [SYSLOG_REMOTO]='^([A-Za-z0-9.-]+:[0-9]{1,5})?$'
         [SYSLOG_CA]='^(/[A-Za-z0-9._/-]+)?$'
         [COPIAS_DIR]='^/[A-Za-z0-9._/-]+$'
@@ -572,6 +574,8 @@ conf_validar() {
         [[ -z "$v" && "$k" != "FQDN" && "$k" != "COPIAS_DIR" ]] && continue
         [[ "$v" =~ ${re[$k]} ]] || error "Valor no válido en la configuración: $k=$v"
     done
+    puertos_web_validos "${PUERTO_HTTP:-80}" "${PUERTO_HTTPS:-443}" \
+        || error "Valor no válido en la configuración: PUERTO_HTTP=${PUERTO_HTTP:-80} PUERTO_HTTPS=${PUERTO_HTTPS:-443} (1-65535 y distintos)."
     [[ -z "${SSH_ORIGEN:-}" ]] || ssh_origen_valido "$SSH_ORIGEN" 2>/dev/null \
         || error "Valor no válido en la configuración: SSH_ORIGEN=$SSH_ORIGEN (IP o redes CIDR separadas por comas)."
 }
@@ -580,9 +584,10 @@ conf_cargar() {
     local k
     for k in FQDN SUBIDA_MB REGISTROS_DIAS COPIAS COPIAS_DIAS COPIAS_DIR COPIAS_REMOTO SESION_HORAS SMTP_PUERTO SYSLOG_REMOTO SYSLOG_CA ANTIVIRUS \
              COLOR COLOR_ACENTO MODO_COLOR IDIOMA IDIOMAS SESION_MINUTOS SESIONES_SIMULTANEAS DPO_EMAIL POLITICA_PRIVACIDAD \
-             SSH_ORIGEN SSH_ENDURECER CORTAFUEGOS; do
+             SSH_ORIGEN SSH_ENDURECER CORTAFUEGOS PUERTO_HTTP PUERTO_HTTPS; do
         printf -v "$k" '%s' "$(conf_valor "$k")"
     done
+    PUERTO_HTTP="${PUERTO_HTTP:-80}"; PUERTO_HTTPS="${PUERTO_HTTPS:-443}"
     SUBIDA_MB="${SUBIDA_MB:-1024}"; REGISTROS_DIAS="${REGISTROS_DIAS:-730}"
     COPIAS="${COPIAS:-si}"; COPIAS_DIAS="${COPIAS_DIAS:-30}"; COPIAS_DIR="${COPIAS_DIR:-/var/backups/aulasegura}"
     sesion_minutos_resolver
@@ -669,6 +674,30 @@ registros_dias_efectivos() {
 }
 copias_dias_validos() { entero_valido "$1" 1 9999; }
 puerto_valido() { entero_valido "$1" 1 65535; }
+
+# Puertos de nginx: HTTP (sólo redirige a HTTPS) y HTTPS. Por defecto 80 y 443.
+puertos_web_validos() {
+    [[ "${1-}" =~ ^[1-9][0-9]{0,4}$ && "${2-}" =~ ^[1-9][0-9]{0,4}$ ]] || return 1
+    (( 10#$1 >= 1 && 10#$1 <= 65535 && 10#$2 >= 1 && 10#$2 <= 65535 && 10#$1 != 10#$2 ))
+}
+
+# Dirección pública del sitio: https://FQDN, con «:puerto» sólo si HTTPS no usa el 443.
+# shellcheck disable=SC2120  # sistema/aulasegura le pasa FQDN y puerto leídos de la configuración
+url_sitio() {
+    local fqdn="${1:-$FQDN}" puerto="${2:-${PUERTO_HTTPS:-443}}"
+    [[ "$puerto" =~ ^[1-9][0-9]{0,4}$ ]] || error "Valor no válido en la configuración: PUERTO_HTTPS=$puerto"
+    if [[ "$puerto" == 443 ]]; then printf 'https://%s' "$fqdn"; else printf 'https://%s:%s' "$fqdn" "$puerto"; fi
+}
+
+# Proceso que escucha en un puerto TCP (vacío si está libre; «?» si está ocupado y no se ve cuál).
+puerto_ocupado_por() {
+    local lineas proc
+    command -v ss >/dev/null 2>&1 || return 0
+    lineas="$(ss -Hltnp "( sport = :$1 )" 2>/dev/null || true)"
+    [[ -n "$lineas" ]] || return 0
+    proc="$(sed -n 's/.*users:(("\([^"]*\)".*/\1/p' <<<"$lineas" | sort -u | paste -sd, -)"
+    printf '%s' "${proc:-?}"
+}
 
 smtp_seguridad_valida() {
     [[ "$1" =~ ^(tls|ssl|ninguna)$ ]] && return 0
@@ -844,6 +873,7 @@ nginx_sitio() {
         ocsp="    ssl_stapling on;\n    ssl_stapling_verify on;\n    ssl_trusted_certificate /etc/ssl/certs/ca-certificates.crt;\n    resolver $(resolutor_dns) valid=300s ipv6=$([[ -s /proc/net/if_inet6 ]] && echo on || echo off);\n    resolver_timeout 5s;\n"
     fi
     sed -e "s|@FQDN@|$FQDN|g" -e "s|@MOODLE@|$AS_MOODLE|g" -e "s|@TLS@|$AS_TLS|g" -e "s|@DATOS@|$AS_DATOS|g" \
+        -e "s|@URL@|$(url_sitio)|g" -e "s|@PUERTO_HTTP@|${PUERTO_HTTP:-80}|g" -e "s|@PUERTO_HTTPS@|${PUERTO_HTTPS:-443}|g" \
         -e "s|@SUBIDA@|$(( ${SUBIDA_MB:-1024} + 16 ))|g" -e "s|^@OCSP@$|$ocsp|" "$pl/nginx.conf" > "$sitio"
     [[ -s /proc/net/if_inet6 ]] || sed -i '/listen \[::\]/d' "$sitio"
     install -m 0644 "$pl/nginx-php.conf" /etc/nginx/snippets/aulasegura-php.conf
@@ -889,7 +919,8 @@ fail2ban_aplicar() {
     local pl="$AS_REPO/sistema/plantillas"
     [[ -d /etc/fail2ban/jail.d && -d /etc/fail2ban/filter.d ]] || return 0
     install -m 0644 "$pl/fail2ban-filtro.conf" /etc/fail2ban/filter.d/aulasegura-acceso.conf
-    install -m 0644 "$pl/fail2ban-jail.conf" /etc/fail2ban/jail.d/aulasegura.conf
+    sed "s|@PUERTOS_WEB@|${PUERTO_HTTP:-80},${PUERTO_HTTPS:-443}|g" "$pl/fail2ban-jail.conf" > /etc/fail2ban/jail.d/aulasegura.conf
+    chmod 0644 /etc/fail2ban/jail.d/aulasegura.conf
     # fail2ban no arranca una cárcel cuyo logpath no existe (y la recarga falla): en una instalación nueva
     # nginx aún no ha creado su registro y rsyslog aún no ha escrito en el de auditoría.
     install -d -m 0750 -o root -g adm /var/log/nginx/aulasegura
@@ -1907,6 +1938,24 @@ ufw_ssh_aplicar() {
         [[ "$regla" == limit* ]] && printf '%s\n' "${quieren[@]}" | grep -qxF -- "$origen" && continue
         sobran+=("$regla")
     done < <(ufw_reglas_anadidas)
+    for regla in "${sobran[@]}"; do
+        # shellcheck disable=SC2086
+        ufw --force delete $regla >/dev/null || return 1
+    done
+}
+
+# Reglas de ufw para la web: abre PUERTO_HTTP y PUERTO_HTTPS y quita las que el instalador abrió en otros puertos.
+ufw_web_aplicar() {
+    local http="$1" https="$2" linea p regla
+    local -a sobran=()
+    ufw allow "$http/tcp" comment 'HTTP (redirige a HTTPS)' >/dev/null || return 1
+    ufw allow "$https/tcp" comment 'HTTPS' >/dev/null || return 1
+    while IFS= read -r linea; do
+        [[ "$linea" =~ ^allow\ ([0-9]+)/tcp\ comment\ \'(HTTP\ \(redirige\ a\ HTTPS\)|HTTPS)\'$ ]] || continue
+        p="${BASH_REMATCH[1]}"
+        [[ "$p" == "$http" || "$p" == "$https" ]] && continue
+        sobran+=("allow $p/tcp")
+    done < <(LC_ALL=C ufw show added 2>/dev/null | sed -n 's/^ufw //p')
     for regla in "${sobran[@]}"; do
         # shellcheck disable=SC2086
         ufw --force delete $regla >/dev/null || return 1

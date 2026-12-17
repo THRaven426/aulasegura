@@ -4,10 +4,10 @@
 
 | | Mínimo | Recomendado |
 |---|---|---|
-| Sistema | Ubuntu Server 24.04 LTS, instalación mínima | — |
+| Sistema | Ubuntu Server 24.04 LTS, instalación mínima (Ubuntu 26.04 no tiene soporte por ahora: sólo trae PHP 8.5, que Moodle 5.3 aún no admite) | — |
 | CPU / RAM | 2 vCPU / 4 GB | 4 vCPU / 8 GB |
 | Disco | 20 GB en `/var` | 50 GB o más si se suben vídeos (más copias) |
-| Red | Salida HTTPS a `github.com`, `download.moodle.org` y `packaging.moodle.org` (paquetes de idioma), `apt.postgresql.org` y `www.postgresql.org` (clave del repositorio), `login.microsoftonline.com`, `graph.microsoft.com` y repositorios de Ubuntu | Entrada 443 desde la red de usuarios |
+| Red | Salida HTTPS a `github.com`, `download.moodle.org` y `packaging.moodle.org` (paquetes de idioma), `apt.postgresql.org` y `www.postgresql.org` (clave del repositorio), `login.microsoftonline.com`, `graph.microsoft.com` y repositorios de Ubuntu | Entrada al puerto HTTPS (443 por defecto) desde la red de usuarios |
 
 Antes de empezar, ten preparado:
 
@@ -34,9 +34,9 @@ Comprueba:
 
 | Grupo | Qué |
 |---|---|
-| Sistema | Ubuntu 24.04 (otra versión de Ubuntu es aviso; otro sistema, fallo), root, arquitectura, systemd (sin él no se configuran ufw, fail2ban, auditd ni temporizadores), memoria (fallo por debajo de 1 GB, aviso por debajo de 4 GB), disco libre en `/var` y `/opt` (fallo por debajo de 5 GB, aviso por debajo de 20 GB), instalación previa y herramientas básicas (`apt-get`, `gpg`, `openssl`...) |
+| Sistema | Versión de Aula Segura (aviso si la copia no es una release publicada, p. ej. `main`), Ubuntu 24.04 (otra versión de Ubuntu es aviso; otro sistema, fallo; si esa versión no ofrece PHP 8.3, como Ubuntu 26.04 con PHP 8.5, fallo), root, arquitectura, systemd (sin él no se configuran ufw, fail2ban, auditd ni temporizadores), memoria (fallo por debajo de 1 GB, aviso por debajo de 4 GB), disco libre en `/var` y `/opt` (fallo por debajo de 5 GB, aviso por debajo de 20 GB), instalación previa y herramientas básicas (`apt-get`, `gpg`, `openssl`...) |
 | Paquetes y versiones | Lista exacta de paquetes apt que faltan frente a los ya instalados, si tienen candidato en apt, si hace falta el repositorio de PostgreSQL, y versiones detectadas de PHP, PostgreSQL (clústeres y puertos) y nginx |
-| Red | Puertos 80 y 443 libres o ya usados por nginx, resolución del nombre DNS y salida HTTPS a `github.com`, `download.moodle.org` y `packaging.moodle.org` (no con `--fuentes`) y a `apt.postgresql.org` y `www.postgresql.org` (sólo si hace falta PostgreSQL 17) |
+| Red | Puertos HTTP y HTTPS (`PUERTO_HTTP` y `PUERTO_HTTPS`, por defecto 80 y 443) libres o ya usados por nginx; sin fichero de respuestas, uno ocupado es aviso porque en las preguntas se puede elegir otro, resolución del nombre DNS y salida HTTPS a `github.com`, `download.moodle.org` y `packaging.moodle.org` (no con `--fuentes`) y a `apt.postgresql.org` y `www.postgresql.org` (sólo si hace falta PostgreSQL 17) |
 
 ## Instalación interactiva
 
@@ -75,7 +75,7 @@ Pasos que realiza:
 11. **Moodle**: instalación por línea de órdenes y aplicación de la configuración de seguridad, apariencia e idiomas (ver [seguridad.md](seguridad.md)).
 12. **Servidor web**: nginx con TLS 1.2/1.3, HSTS, cabeceras de seguridad, límites de peticiones en el inicio de sesión y en la verificación, y bloqueo de rutas internas.
 13. **Tareas**: cron cada minuto y, con `COPIAS=si`, copia diaria (systemd), clave Ed25519 con la que se firman las copias (`/etc/aulasegura/copias-firma.key`, sólo root; la pública en `copias-firma.pub`), auditoría a `/var/log/aulasegura/auditoria.log` (y a un SIEM si se indica), reglas de auditd, logrotate con la retención elegida.
-14. **SSH y cortafuegos**: endurecimiento de SSH (ver [SSH](#ssh)) y ufw con entrada sólo a SSH (puerto detectado, con límite de conexiones y, si se indica `SSH_ORIGEN`, sólo desde esos orígenes), 80 (redirige) y 443.
+14. **SSH y cortafuegos**: endurecimiento de SSH (ver [SSH](#ssh)) y ufw con entrada sólo a SSH (puerto detectado, con límite de conexiones y, si se indica `SSH_ORIGEN`, sólo desde esos orígenes), `PUERTO_HTTP` (redirige; 80 por defecto) y `PUERTO_HTTPS` (443 por defecto).
 15. **Cursos incluidos**: importa los de `cursos/`.
 16. **Verificación final**: extensiones PHP cargadas, servicios activos, PostgreSQL 17 o superior respondiendo, `nginx -t` y que la URL responde (se consulta en local, aunque el DNS aún no exista). Después ejecuta la comprobación de controles de seguridad (es normal que fallen Entra ID, si aún no se ha configurado, y el TOTP del administrador, que se registra en el primer inicio de sesión).
 
@@ -170,6 +170,10 @@ Con `COPIAS_REMOTO="usuario@servidor:/ruta"` cada copia cifrada se envía tambi�
 | `SSH_ENDURECER` | `si` o `no` | `si` | Endurecimiento de SSH |
 | `SSH_ORIGEN` | IP o redes CIDR IPv4/IPv6 separadas por comas | vacío (cualquier origen, con aviso) | Orígenes permitidos para SSH en ufw |
 | `COPIAS` | `si` o `no` | `si` | Copias de Aula Segura o herramienta externa de la organización |
+| `PUERTO_HTTPS` | 1-65535 | 443 | Puerto del sitio. Con otro distinto de 443 la dirección es `https://FQDN:PUERTO/` (también la URI de redirección de Entra ID) |
+| `PUERTO_HTTP` | 1-65535, distinto de `PUERTO_HTTPS` | 80 | Puerto que sólo redirige a HTTPS |
+
+Los puertos se pueden cambiar después en `aulasegura.conf` y aplicar con `sudo aulasegura configurar`: comprueba que estén libres y no sean el de SSH, regenera nginx y fail2ban, ajusta ufw (cierra los puertos web anteriores) y la dirección de Moodle (`$CFG->wwwroot`). Si cambia el puerto HTTPS, actualiza también la URI de redirección en Entra ID.
 
 `aulasegura configurar` completa un `aulasegura.conf` anterior: traduce `SESION_HORAS` a `SESION_MINUTOS` (y la quita) y añade `SESIONES_SIMULTANEAS="2"`, `SSH_ENDURECER="si"` y `COPIAS="si"` si faltan.
 

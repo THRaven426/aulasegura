@@ -4,6 +4,8 @@
 [CmdletBinding()]
 param(
     [Parameter(Mandatory)] [string] $Fqdn,
+    [ValidateRange(1, 65535)]
+    [int] $Puerto = 443,
     [string] $NombreAplicacion = "Aula Segura - Formación",
     [int] $MesesSecreto = 12,
     [ValidateSet("Secreto", "Certificado")]
@@ -81,7 +83,8 @@ $acceso = @{
     )
 }
 
-$redireccion = "https://$Fqdn/auth/oidc/"
+$base = if ($Puerto -eq 443) { "https://$Fqdn" } else { "https://${Fqdn}:$Puerto" }
+$redireccion = "$base/auth/oidc/"
 if ($AppId) {
     $app = Get-MgApplication -Filter "appId eq '$(Escapar-OData $AppId)'" | Select-Object -First 1
     if (-not $app) { throw "No existe ninguna aplicación con AppId $AppId" }
@@ -92,7 +95,7 @@ if ($AppId) {
 }
 if (-not $app) {
     $app = New-MgApplication -DisplayName $NombreAplicacion -SignInAudience "AzureADMyOrg" `
-        -Web @{ RedirectUris = @($redireccion); LogoutUrl = "https://$Fqdn/auth/oidc/logout.php"; ImplicitGrantSettings = @{ EnableIdTokenIssuance = $false; EnableAccessTokenIssuance = $false } } `
+        -Web @{ RedirectUris = @($redireccion); LogoutUrl = "$base/auth/oidc/logout.php"; ImplicitGrantSettings = @{ EnableIdTokenIssuance = $false; EnableAccessTokenIssuance = $false } } `
         -RequiredResourceAccess @($acceso) `
         -Notes "Plataforma de formación en ciberseguridad (Moodle + Aula Segura)."
     Write-Host "Aplicación creada: $($app.AppId)"

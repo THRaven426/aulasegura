@@ -11,6 +11,10 @@
 # comillas dobles: el instalador lo rechaza antes de cambiar nada.
 
 FQDN="formacion.ejemplo.local"
+# Puertos web (por defecto 443 y 80). Con un HTTPS distinto de 443 la dirección es https://FQDN:PUERTO/.
+PUERTO_HTTPS="443"
+# Sólo redirige a HTTPS; debe ser distinto de PUERTO_HTTPS.
+PUERTO_HTTP="80"
 ORGANIZACION="Organización de Ejemplo"
 NOMBRE_CORTO="Formacion"
 FIRMANTE_NOMBRE="Nombre Apellido"

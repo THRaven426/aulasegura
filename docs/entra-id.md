@@ -43,7 +43,7 @@ Install-Module Microsoft.Graph -Scope CurrentUser
 
 El script:
 
-- Crea la aplicación «Aula Segura - Formación» (sólo cuentas de la organización) con la URI de redirección `https://<fqdn>/auth/oidc/`.
+- Crea la aplicación «Aula Segura - Formación» (sólo cuentas de la organización) con la URI de redirección `https://<fqdn>/auth/oidc/` (con un `PUERTO_HTTPS` distinto de 443, añade `-Puerto <puerto>` y la URI será `https://<fqdn>:<puerto>/auth/oidc/`).
 - Concede los permisos mínimos y el consentimiento de administrador:
   - Delegados: `openid`, `profile`, `email`, `offline_access`, `User.Read` (inicio de sesión).
   - De aplicación: sólo `User.Read.All` (sincronizar usuarios, departamento y responsable; sólo lectura). Si la aplicación tenía otros permisos de aplicación de Graph (por ejemplo `Directory.Read.All` de versiones anteriores), se retiran.

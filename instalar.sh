@@ -147,6 +147,22 @@ paquetes_pendientes() {
     fi
 }
 
+# Una copia clonada de main (o de cualquier commit sin etiqueta) es código aún no publicado: se avisa.
+comprobar_version_publicada() {
+    local etiqueta commit
+    if [[ ! -e "$DIR_REPO/.git" ]] || ! command -v git >/dev/null 2>&1; then
+        comp info "Aula Segura" "versión $AS_VERSION"
+        return 0
+    fi
+    etiqueta="$(git -c safe.directory="$DIR_REPO" -C "$DIR_REPO" describe --tags --exact-match HEAD 2>/dev/null || true)"
+    if [[ -n "$etiqueta" ]]; then
+        comp ok "Aula Segura" "release $etiqueta"
+    else
+        commit="$(git -c safe.directory="$DIR_REPO" -C "$DIR_REPO" rev-parse --short=12 HEAD 2>/dev/null || echo desconocido)"
+        comp aviso "Aula Segura" "versión en desarrollo (commit $commit, sin release publicada): para producción clona una release (git clone --branch vX.Y.Z)"
+    fi
+}
+
 comprobar_sistema() {
     local id version nombre arq mem cpus herr c faltan=() opcionales=()
     id="$(so_dato ID)"; version="$(so_dato VERSION_ID)"; nombre="$(so_dato PRETTY_NAME)"
@@ -157,6 +173,7 @@ comprobar_sistema() {
     else
         comp fallo "Sistema" "${nombre:-desconocido}: se requiere Ubuntu Server 24.04 LTS"
     fi
+    comprobar_version_publicada
     if (( EUID == 0 )); then
         comp ok "Usuario" "root"
     else
@@ -245,7 +262,12 @@ comprobar_paquetes() {
             fi
         done
         comp info "Paquetes apt" "$(( ${#PAQUETES[@]} - ${#PAQUETES_FALTAN[@]} )) presentes, ${#PAQUETES_FALTAN[@]} por instalar: ${PAQUETES_FALTAN[*]}"
-        if (( ${#sin[@]} )); then
+        if (( ${#sin[@]} )) && [[ " ${sin[*]} " == *" php$AS_PHPV-fpm "* && "$(so_dato VERSION_ID)" != "24.04" ]]; then
+            # Otras versiones de Ubuntu traen otro PHP (26.04: 8.5, que Moodle aún no admite): apt-get update no lo arregla.
+            local otro
+            otro="$(LC_ALL=C apt-cache policy php 2>/dev/null | awk '/^  Candidate:/ {print $2; exit}' | sed -n 's/^\([0-9]*:\)\{0,1\}\([0-9]\+\.[0-9]\+\).*/\2/p')"
+            comp fallo "PHP $AS_PHPV" "$(so_dato PRETTY_NAME) no lo ofrece${otro:+ (trae PHP $otro)} y no tiene soporte por ahora: instala en Ubuntu Server 24.04 LTS"
+        elif (( ${#sin[@]} )); then
             comp aviso "Sin candidato en apt" "${sin[*]} (se ejecutará apt-get update; si sigue, revisa los repositorios)"
         fi
     fi
@@ -285,25 +307,32 @@ comprobar_versiones() {
     fi
 }
 
+# Con fichero de respuestas los puertos ya están decididos: uno ocupado impide instalar. Sin él, el puerto por
+# defecto ocupado es un aviso: en las preguntas se puede elegir otro (PUERTO_HTTP / PUERTO_HTTPS).
 comprobar_puertos() {
-    local p lineas proc
-    if ! command -v ss >/dev/null 2>&1; then
-        comp aviso "Puertos 80 y 443" "no se pueden comprobar (falta ss)"
+    local p proc nombre http="${PUERTO_HTTP:-80}" https="${PUERTO_HTTPS:-443}"
+    if ! puertos_web_validos "$http" "$https"; then
+        comp fallo "Puertos web" "PUERTO_HTTP=$http PUERTO_HTTPS=$https: deben ser 1-65535 y distintos"
         return 0
     fi
-    for p in 80 443; do
-        lineas="$(ss -Hltnp "( sport = :$p )" 2>/dev/null || true)"
-        if [[ -z "$lineas" ]]; then
-            comp ok "Puerto $p" "libre"
-            continue
-        fi
-        proc="$(sed -n 's/.*users:(("\([^"]*\)".*/\1/p' <<<"$lineas" | sort -u | paste -sd, -)"
-        if [[ "$proc" == "nginx" ]]; then
-            comp ok "Puerto $p" "en uso por nginx (se reutiliza)"
-        elif [[ -z "$proc" ]] && (( EUID != 0 )); then
-            comp aviso "Puerto $p" "en uso (ejecuta como root para ver qué proceso)"
+    if ! command -v ss >/dev/null 2>&1; then
+        comp aviso "Puertos $http y $https" "no se pueden comprobar (falta ss)"
+        return 0
+    fi
+    for p in "$http" "$https"; do
+        nombre="Puerto $p"
+        [[ "$p" == "$http" ]] && nombre+=" (HTTP)" || nombre+=" (HTTPS)"
+        proc="$(puerto_ocupado_por "$p")"
+        if [[ -z "$proc" ]]; then
+            comp ok "$nombre" "libre"
+        elif [[ "$proc" == "nginx" ]]; then
+            comp ok "$nombre" "en uso por nginx (se reutiliza)"
+        elif [[ "$proc" == "?" ]] && (( EUID != 0 )); then
+            comp aviso "$nombre" "en uso (ejecuta como root para ver qué proceso)"
+        elif [[ "${AS_NO_INTERACTIVO:-0}" != "1" ]]; then
+            comp aviso "$nombre" "ocupado por ${proc/#\?/otro proceso}: libéralo o elige otro puerto en las preguntas"
         else
-            comp fallo "Puerto $p" "ocupado por ${proc:-otro proceso}: libéralo antes de instalar"
+            comp fallo "$nombre" "ocupado por ${proc/#\?/otro proceso}: libéralo o cambia PUERTO_HTTP/PUERTO_HTTPS"
         fi
     done
 }
@@ -411,6 +440,7 @@ preguntas() {
     # (con «formacion.local» se proponía «seguridad@local», que no es un correo válido).
     local dominio="${FQDN#*.}"
     [[ "$dominio" == *.* ]] || dominio="$FQDN"
+    preguntas_puertos
     preguntar ORGANIZACION "Nombre de la organización" "Mi organización"
     preguntar NOMBRE_CORTO "Nombre corto de la plataforma" "Formacion"
     preguntar FIRMANTE_NOMBRE "Nombre de quien firma los certificados (vacío para ninguno)" ""
@@ -449,7 +479,7 @@ preguntas() {
 
     titulo "Microsoft Entra ID"
     explicar "Registra antes la aplicación (docs/entra-id.md o entra/registrar-aplicacion.ps1)."
-    explicar "URI de redirección: https://${FQDN}/auth/oidc/"
+    explicar "URI de redirección: $(url_sitio)/auth/oidc/"
     preguntar ENTRA_TENANT "ID del inquilino (tenant) (vacío para configurarlo después)" ""
     if [[ -n "$ENTRA_TENANT" ]]; then
         preguntar ENTRA_CLIENTE "ID de la aplicación (cliente)"
@@ -495,6 +525,41 @@ preguntas() {
     tls_asistente "$FQDN"
 }
 
+# Puertos de nginx. Se rechaza uno ocupado por otro programa, el de SSH o el mismo para HTTP y HTTPS.
+puerto_web_libre() {
+    local proc
+    puerto_valido "$1" || return 1
+    if [[ "$1" == "${PREG_SSH_PUERTO:-}" ]]; then
+        aviso "El puerto $1 es el de SSH: elige otro."
+        return 1
+    fi
+    proc="$(puerto_ocupado_por "$1")"
+    if [[ -n "$proc" && "$proc" != "nginx" ]]; then
+        aviso "El puerto $1 está ocupado por ${proc/#\?/otro proceso}: libéralo o elige otro."
+        return 1
+    fi
+}
+
+puerto_https_libre() { puerto_web_libre "$1"; }
+puerto_http_libre() {
+    puerto_valido "$1" || return 1
+    if [[ "$1" == "$PUERTO_HTTPS" ]]; then
+        aviso "HTTP y HTTPS no pueden usar el mismo puerto ($1)."
+        return 1
+    fi
+    puerto_web_libre "$1"
+}
+
+preguntas_puertos() {
+    local https_defecto="${PUERTO_HTTPS:-443}" http_defecto="${PUERTO_HTTP:-80}"
+    PREG_SSH_PUERTO="$(ssh_puerto 2>/dev/null || true)"
+    explicar "Puertos web: HTTPS para el sitio y HTTP sólo para redirigir a HTTPS. Por defecto 443 y 80;"
+    explicar "con otro puerto HTTPS la dirección será https://${FQDN}:PUERTO/."
+    preguntar_valido PUERTO_HTTPS "Puerto HTTPS" "$https_defecto" puerto_https_libre
+    [[ "$http_defecto" != "$PUERTO_HTTPS" ]] || http_defecto=""
+    preguntar_valido PUERTO_HTTP "Puerto HTTP (redirige a HTTPS)" "$http_defecto" puerto_http_libre
+}
+
 si_no() {
     if [[ -n "$1" ]]; then printf '%s' "$2"; else printf '%s' "$3"; fi
 }
@@ -506,7 +571,7 @@ plan_mostrar() {
         *) tls="de la organización" ;;
     esac
     titulo "Configuración elegida"
-    ui_fila info "Dirección" "https://$FQDN/"
+    ui_fila info "Dirección" "$(url_sitio)/"
     ui_fila info "Organización" "$ORGANIZACION ($NOMBRE_CORTO)"
     ui_fila info "Cuenta local" "$ADMIN_USUARIO <$ADMIN_EMAIL>"
     ui_fila info "Apariencia" "color $COLOR${COLOR_ACENTO:+, acento $COLOR_ACENTO}, modo $MODO_COLOR"
@@ -566,7 +631,7 @@ plan_mostrar() {
     if (( SIN_CORTAFUEGOS )); then
         ui_fila info "Cortafuegos" "no se toca (--sin-cortafuegos)"
     elif con_systemd; then
-        ui_fila info "Cortafuegos" "ufw: entrada denegada salvo SSH (${SSH_ORIGEN:-cualquier origen}), 80 y 443"
+        ui_fila info "Cortafuegos" "ufw: entrada denegada salvo SSH (${SSH_ORIGEN:-cualquier origen}), $PUERTO_HTTP y $PUERTO_HTTPS"
     else
         ui_fila info "Cortafuegos" "no se configura (sin systemd)"
     fi
@@ -599,7 +664,7 @@ preparar_registro() {
 
 CLAVES_CONF=(FQDN ORGANIZACION NOMBRE_CORTO FIRMANTE_NOMBRE FIRMANTE_CARGO ADMIN_USUARIO ADMIN_EMAIL
     EMAIL_SOPORTE NOREPLY SMTP_HOST SMTP_PUERTO SMTP_SEGURIDAD SMTP_USUARIO ENTRA_TENANT ENTRA_CLIENTE
-    SESION_MINUTOS SESIONES_SIMULTANEAS DPO_EMAIL POLITICA_PRIVACIDAD SSH_ORIGEN SSH_ENDURECER REGISTROS_DIAS SYSLOG_REMOTO SYSLOG_CA COPIAS COPIAS_DIR COPIAS_DIAS COPIAS_REMOTO COPIAS_GPG SUBIDA_MB ANTIVIRUS
+    PUERTO_HTTP PUERTO_HTTPS SESION_MINUTOS SESIONES_SIMULTANEAS DPO_EMAIL POLITICA_PRIVACIDAD SSH_ORIGEN SSH_ENDURECER REGISTROS_DIAS SYSLOG_REMOTO SYSLOG_CA COPIAS COPIAS_DIR COPIAS_DIAS COPIAS_REMOTO COPIAS_GPG SUBIDA_MB ANTIVIRUS
     IDIOMA IDIOMAS ZONA_HORARIA)
 CLAVES_SECRETOS=(SMTP_CLAVE ENTRA_SECRETO)
 
@@ -807,7 +872,7 @@ datos_y_config() {
     local clave_act
     clave_act="$(clave_aleatoria 32 alfanumerica)"
     (umask 077; sed -e "s|@BD_NOMBRE@|$BD_NOMBRE|" -e "s|@BD_USUARIO@|$BD_USUARIO|" -e "s|@BD_CLAVE@|$BD_CLAVE|" -e "s|@BD_PUERTO@|$BD_PUERTO|" \
-        -e "s|@FQDN@|$FQDN|" -e "s|@DATOS@|$AS_DATOS|" -e "s|@CLAVE_ACTUALIZACION@|$clave_act|" \
+        -e "s|@URL@|$(url_sitio)|" -e "s|@DATOS@|$AS_DATOS|" -e "s|@CLAVE_ACTUALIZACION@|$clave_act|" \
         "$AS_REPO/sistema/plantillas/config.php" > "$AS_MOODLE/config.php")
     chown root:"$AS_USUARIO_WEB" "$AS_MOODLE/config.php"
     chmod 0440 "$AS_MOODLE/config.php"
@@ -953,13 +1018,12 @@ cortafuegos() {
     ufw default deny incoming >/dev/null
     ufw default allow outgoing >/dev/null
     ufw_ssh_aplicar "$ssh_puerto" || error "No se pudieron crear las reglas de ufw para SSH."
-    ufw allow 80/tcp comment 'HTTP (redirige a HTTPS)' >/dev/null
-    ufw allow 443/tcp comment 'HTTPS' >/dev/null
+    ufw_web_aplicar "$PUERTO_HTTP" "$PUERTO_HTTPS" || error "No se pudieron crear las reglas de ufw para la web."
     ufw --force enable >/dev/null
     if [[ -n "$SSH_ORIGEN" ]]; then
-        ok "ufw: entrada denegada salvo SSH ($ssh_puerto, sólo desde $SSH_ORIGEN), 80 y 443"
+        ok "ufw: entrada denegada salvo SSH ($ssh_puerto, sólo desde $SSH_ORIGEN), $PUERTO_HTTP y $PUERTO_HTTPS"
     else
-        ok "ufw: entrada denegada salvo SSH ($ssh_puerto), 80 y 443"
+        ok "ufw: entrada denegada salvo SSH ($ssh_puerto), $PUERTO_HTTP y $PUERTO_HTTPS"
         aviso "SSH admite conexiones desde cualquier origen: limita SSH_ORIGEN a la red de administración y ejecuta «aulasegura configurar»."
     fi
 }
@@ -991,14 +1055,14 @@ credenciales() {
     cat > "$f" <<EOF
 Aula Segura $AS_VERSION - credenciales iniciales ($(date '+%Y-%m-%d %H:%M'))
 
-URL:                 https://$FQDN/
+URL:                 $(url_sitio)/
 Cuenta local:        $ADMIN_USUARIO
 Contraseña:          $ADMIN_CLAVE
 
 Guarda esta contraseña en el gestor de contraseñas de la organización y borra este fichero:
     sudo aulasegura credenciales-borrar
 En el primer inicio de sesión se pedirá registrar una app TOTP (MFA).
-Para entrar con la cuenta local cuando Entra ID está activo: https://$FQDN/login/index.php?noredirect=1
+Para entrar con la cuenta local cuando Entra ID está activo: $(url_sitio)/login/index.php?noredirect=1
 EOF
     )
     chmod 0600 "$f"
@@ -1045,12 +1109,12 @@ verificacion_final() {
     else
         verif fallo "nginx -t" "configuración no válida (ejecuta nginx -t)"
     fi
-    codigo="$(curl -sk --noproxy '*' --max-time 30 --resolve "$FQDN:443:127.0.0.1" -o /dev/null -w '%{http_code}' \
-        "https://$FQDN/login/index.php" 2>/dev/null || true)"
+    codigo="$(curl -sk --noproxy '*' --max-time 30 --resolve "$FQDN:$PUERTO_HTTPS:127.0.0.1" -o /dev/null -w '%{http_code}' \
+        "$(url_sitio)/login/index.php" 2>/dev/null || true)"
     if [[ "$codigo" =~ ^(200|30[0-9])$ ]]; then
-        verif ok "https://$FQDN/" "responde (HTTP $codigo)"
+        verif ok "$(url_sitio)/" "responde (HTTP $codigo)"
     else
-        verif fallo "https://$FQDN/" "no responde correctamente (HTTP ${codigo:-sin respuesta})"
+        verif fallo "$(url_sitio)/" "no responde correctamente (HTTP ${codigo:-sin respuesta})"
     fi
     if (( VERIF_FALLOS )); then
         fallo "La verificación encontró $(plural "$VERIF_FALLOS" problema problemas)."
@@ -1065,7 +1129,7 @@ verificacion_final() {
 resumen() {
     echo
     ui_cabecera "Instalación completada"
-    ui_fila info "Dirección" "https://$FQDN/"
+    ui_fila info "Dirección" "$(url_sitio)/"
     ui_fila info "Cuenta local" "$ADMIN_USUARIO"
     ui_fila info "Contraseña" "$ADMIN_CLAVE"
     ui_fila info "" "(también en $AS_CREDENCIALES, sólo root)"
