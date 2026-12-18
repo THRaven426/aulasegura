@@ -74,7 +74,7 @@ foreach ($admins as $id) {
     }
 }
 $comprobar('op.acc.6', 'Administradores locales con TOTP registrado', !$sintotp, implode(', ', $sintotp));
-$comprobar('op.acc.6', 'Política de contraseñas (mín. 14, complejidad)', !empty($CFG->passwordpolicy) && $CFG->minpasswordlength >= 14);
+$comprobar('op.acc.6', 'Política de contraseñas (mín. 8, complejidad)', !empty($CFG->passwordpolicy) && $CFG->minpasswordlength >= 8);
 $comprobar('op.acc.6', 'Bloqueo por intentos fallidos', (int) $CFG->lockoutthreshold > 0 && (int) $CFG->lockoutthreshold <= 10);
 $comprobar(
     'op.acc.6',
@@ -206,7 +206,9 @@ $motivoconexion = function () use ($host, &$autoconexion): string {
         if (gethostbyname($host) === $host && !filter_var($host, FILTER_VALIDATE_IP)) {
             $autoconexion = 'el servidor no resuelve su propio nombre (' . $host . ')';
         } else {
-            $curl = new curl();
+            // Conexión del servidor consigo mismo: la lista de bloqueo de Moodle (127.0.0.0/8, redes privadas)
+            // impediría la prueba con un nombre que resuelve a 127.0.1.1 o a una IP interna.
+            $curl = new curl(['ignoresecurity' => true]);
             $curl->head($CFG->wwwroot . '/login/index.php', ['CURLOPT_TIMEOUT' => 10, 'CURLOPT_CONNECTTIMEOUT' => 5]);
             $autoconexion = (int) ($curl->get_info()['http_code'] ?? 0) > 0 ? ''
                 : 'el servidor no puede conectarse a ' . $CFG->wwwroot;

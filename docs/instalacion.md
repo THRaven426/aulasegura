@@ -11,7 +11,7 @@
 
 Antes de empezar, ten preparado:
 
-- **Nombre DNS** del servidor (p. ej. `formacion.empresa.local`) resolviendo a su IP.
+- **Nombre DNS** del servidor (p. ej. `formacion.empresa.local`) resolviendo a su IP. Para una instalación de prueba se admite `localhost` o una dirección IPv4 (el instalador avisa de que no es para producción: Entra ID, el correo y los certificados necesitan un nombre de la organización).
 - **Certificado HTTPS** para ese nombre si la organización lo tiene (PEM con clave y cadena, o PFX exportado de Windows con su contraseña). Puede ser de una CA interna.
 - **Relé SMTP** para enviar avisos y notificaciones de finalización.
 - **Aplicación en Entra ID** (puede hacerse después): ver [entra-id.md](entra-id.md).
@@ -34,7 +34,7 @@ Comprueba:
 
 | Grupo | Qué |
 |---|---|
-| Sistema | Versión de Aula Segura (aviso si la copia no es una release publicada, p. ej. `main`), Ubuntu 24.04 (otra versión de Ubuntu es aviso; otro sistema, fallo; si esa versión no ofrece PHP 8.3, como Ubuntu 26.04 con PHP 8.5, fallo), root, arquitectura, systemd (sin él no se configuran ufw, fail2ban, auditd ni temporizadores), memoria (fallo por debajo de 1 GB, aviso por debajo de 4 GB), disco libre en `/var` y `/opt` (fallo por debajo de 5 GB, aviso por debajo de 20 GB), instalación previa y herramientas básicas (`apt-get`, `gpg`, `openssl`...) |
+| Sistema | Versión de Aula Segura (aviso si la copia no es una release publicada, p. ej. `main`), Ubuntu 24.04 (otra versión de Ubuntu es aviso; otro sistema, fallo; si esa versión no ofrece PHP 8.3, como Ubuntu 26.04 con PHP 8.5, fallo), root, arquitectura, systemd (sin él no se configuran ufw, fail2ban, auditd ni temporizadores), núcleo sin auditoría (aviso: auditd no puede arrancar, como en WSL o en contenedores; la verificación final lo muestra como aviso con la causa y `aulasegura comprobar` como fallo de op.exp.8 con la causa), memoria (fallo por debajo de 1 GB, aviso por debajo de 4 GB), disco libre en `/var` y `/opt` (fallo por debajo de 5 GB, aviso por debajo de 20 GB), instalación previa y herramientas básicas (`apt-get`, `gpg`, `openssl`...) |
 | Paquetes y versiones | Lista exacta de paquetes apt que faltan frente a los ya instalados, si tienen candidato en apt, si hace falta el repositorio de PostgreSQL, y versiones detectadas de PHP, PostgreSQL (clústeres y puertos) y nginx |
 | Red | Puertos HTTP y HTTPS (`PUERTO_HTTP` y `PUERTO_HTTPS`, por defecto 80 y 443) libres o ya usados por nginx; sin fichero de respuestas, uno ocupado es aviso porque en las preguntas se puede elegir otro, resolución del nombre DNS y salida HTTPS a `github.com`, `download.moodle.org` y `packaging.moodle.org` (no con `--fuentes`) y a `apt.postgresql.org` y `www.postgresql.org` (sólo si hace falta PostgreSQL 17) |
 
@@ -75,9 +75,9 @@ Pasos que realiza:
 11. **Moodle**: instalación por línea de órdenes y aplicación de la configuración de seguridad, apariencia e idiomas (ver [seguridad.md](seguridad.md)).
 12. **Servidor web**: nginx con TLS 1.2/1.3, HSTS, cabeceras de seguridad, límites de peticiones en el inicio de sesión y en la verificación, y bloqueo de rutas internas.
 13. **Tareas**: cron cada minuto y, con `COPIAS=si`, copia diaria (systemd), clave Ed25519 con la que se firman las copias (`/etc/aulasegura/copias-firma.key`, sólo root; la pública en `copias-firma.pub`), auditoría a `/var/log/aulasegura/auditoria.log` (y a un SIEM si se indica), reglas de auditd, logrotate con la retención elegida.
-14. **SSH y cortafuegos**: endurecimiento de SSH (ver [SSH](#ssh)) y ufw con entrada sólo a SSH (puerto detectado, con límite de conexiones y, si se indica `SSH_ORIGEN`, sólo desde esos orígenes), `PUERTO_HTTP` (redirige; 80 por defecto) y `PUERTO_HTTPS` (443 por defecto).
-15. **Cursos incluidos**: importa los de `cursos/`.
-16. **Verificación final**: extensiones PHP cargadas, servicios activos, PostgreSQL 17 o superior respondiendo, `nginx -t` y que la URL responde (se consulta en local, aunque el DNS aún no exista). Después ejecuta la comprobación de controles de seguridad (es normal que fallen Entra ID, si aún no se ha configurado, y el TOTP del administrador, que se registra en el primer inicio de sesión).
+14. **SSH y cortafuegos**: endurecimiento de SSH (ver [SSH](#ssh)) y ufw con entrada sólo a SSH (puerto detectado, con límite de conexiones y, si se indica `SSH_ORIGEN`, sólo desde esos orígenes), `PUERTO_HTTP` (redirige; 80 por defecto) y `PUERTO_HTTPS` (443 por defecto). La entrada por la interfaz local (`lo`) se admite siempre (`ufw allow in on lo`): el servidor se conecta a sí mismo (PHP a PostgreSQL en 127.0.0.1, comprobaciones a su propio nombre). Tras activar ufw se comprueba que PostgreSQL y el HTTPS del propio nombre siguen respondiendo; si no es así, se avisa de qué falla.
+15. **Cursos incluidos**: importa los de `cursos/`. Si PostgreSQL no responde en 127.0.0.1, lo avisa y explica cómo importarlos después (`aulasegura importar-curso`).
+16. **Verificación final**: extensiones PHP cargadas, servicios activos, PostgreSQL 17 o superior respondiendo, `nginx -t`, que el servidor llega a sí mismo (PostgreSQL en 127.0.0.1 y HTTPS en la IP de su nombre) y que la URL responde (se consulta en local, aunque el DNS aún no exista). Después ejecuta la comprobación de controles de seguridad (es normal que fallen Entra ID, si aún no se ha configurado, y el TOTP del administrador, que se registra en el primer inicio de sesión).
 
 Al final muestra un resumen con la URL, la cuenta local, su contraseña (guardada también en `/root/aulasegura-credenciales.txt`, sólo root: guárdala en el gestor de secretos y **borra el fichero**) y los siguientes pasos. Si la verificación final encuentra problemas, lo indica y termina con código 1.
 

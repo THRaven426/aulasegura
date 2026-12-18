@@ -25,6 +25,15 @@
 - *Mi formación* abre con un saludo, el avance general y las cifras de cursos pendientes, completados y certificados válidos. Botones de las tarjetas del mismo tamaño y alineados.
 - Tarjetas, columnas de las tablas y casillas alineadas entre sí.
 
+### Instalador y política de contraseñas
+
+- Contraseñas de las cuentas que se crean en Moodle: mínimo de **8 caracteres** (antes 14), con mayúscula, minúscula, número y símbolo. La cuenta local de seguridad sigue generándose con 32 caracteres aleatorios.
+- ufw admite siempre la entrada por la interfaz local (`ufw allow in on lo`), también al ejecutar `aulasegura configurar`. Tras activarlo, el instalador comprueba que PostgreSQL (127.0.0.1) y el HTTPS del propio nombre siguen respondiendo; si no, dice qué falla.
+- La importación de cursos avisa si PostgreSQL no responde y explica cómo importarlos después; la verificación final incluye la comprobación «Red local».
+- Para instalaciones de prueba se acepta `localhost` o una dirección IPv4 como nombre del servidor, con un aviso de que no es para producción. El certificado autofirmado incluye la IP en su nombre alternativo.
+- Si el núcleo no admite auditoría (como el de WSL), el instalador lo avisa desde la comprobación previa y la verificación final muestra auditd como aviso con la causa en lugar de como fallo.
+- La comprobación de conexión del servidor consigo mismo (`aulasegura comprobar`) ya no la bloquea la lista de direcciones internas de Moodle.
+
 ### Documentación
 
 - Manual de uso en [docs/manual](docs/manual/README.md), con un capítulo de **preparación antes de instalar** (nombre y certificado HTTPS, copias y claves, imagen corporativa, datos de la organización, cuentas y correo) y capturas.

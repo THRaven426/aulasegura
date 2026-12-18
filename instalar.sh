@@ -191,6 +191,9 @@ comprobar_sistema() {
     else
         comp fallo "systemd" "no disponible: sin él no hay cortafuegos, fail2ban, auditd ni tareas programadas (sólo para pruebas: --pruebas)"
     fi
+    if con_systemd && ! nucleo_con_auditoria; then
+        comp aviso "Auditoría del núcleo" "$(nucleo_sin_auditoria_texto)"
+    fi
     mem="$(awk '/MemTotal/ {print int($2/1024)}' /proc/meminfo)"
     cpus="$(nproc 2>/dev/null || echo 1)"
     if (( mem >= 3800 )); then
@@ -344,7 +347,9 @@ comprobar_fqdn() {
         return 0
     fi
     ips="$( (getent ahosts "$fqdn" 2>/dev/null || true) | awk '{print $1}' | sort -u | head -n 3 | paste -sd' ' -)"
-    if [[ -n "$ips" ]]; then
+    if fqdn_de_prueba "$fqdn"; then
+        comp aviso "Nombre DNS" "$fqdn${origen:+ ($origen)}: sólo para pruebas, NO para producción"
+    elif [[ -n "$ips" ]]; then
         comp ok "Nombre DNS" "$fqdn → $ips${origen:+ ($origen)}"
     else
         comp aviso "Nombre DNS" "$fqdn no resuelve${origen:+ ($origen)}: dalo de alta en el DNS"
@@ -434,12 +439,16 @@ comprobacion_previa() {
 preguntas() {
     titulo "Datos de la organización"
     explicar "Pulsa Intro para aceptar el valor entre corchetes."
+    explicar "Para una instalación de prueba se admite «localhost» o una dirección IPv4 (NO para producción)."
     preguntar_valido FQDN "Nombre DNS del servidor (p. ej. formacion.empresa.local)" \
         "${FQDN:-$(hostname -f 2>/dev/null || hostname)}" fqdn_valido
+    fqdn_aviso_prueba "$FQDN"
     # Dominio de los correos propuestos: el del nombre DNS, o el nombre entero si sólo tiene dos partes
-    # (con «formacion.local» se proponía «seguridad@local», que no es un correo válido).
+    # (con «formacion.local» se proponía «seguridad@local», que no es un correo válido). Con «localhost» o
+    # una IP no hay dominio: se propone uno de ejemplo que hay que cambiar.
     local dominio="${FQDN#*.}"
     [[ "$dominio" == *.* ]] || dominio="$FQDN"
+    fqdn_de_prueba "$FQDN" && dominio="empresa.local"
     preguntas_puertos
     preguntar ORGANIZACION "Nombre de la organización" "Mi organización"
     preguntar NOMBRE_CORTO "Nombre corto de la plataforma" "Formacion"
@@ -603,7 +612,8 @@ plan_mostrar() {
     paquetes_pendientes
     servicios=(nginx "php$AS_PHPV-fpm" "postgresql (clúster $AS_PG)" rsyslog)
     [[ "${ANTIVIRUS,,}" =~ ^(si|sí|yes)$ ]] && servicios+=(clamav-daemon clamav-freshclam)
-    con_systemd && servicios+=(fail2ban auditd chrony aulasegura-cron.timer)
+    con_systemd && servicios+=(fail2ban chrony aulasegura-cron.timer)
+    con_systemd && nucleo_con_auditoria && servicios+=(auditd)
     con_systemd && [[ "$COPIAS" != "no" ]] && servicios+=(aulasegura-copia.timer)
     ficheros=("$AS_ETC/" "/etc/nginx/sites-available/aulasegura (quita default)"
         "/etc/php/$AS_PHPV/fpm/pool.d/aulasegura.conf (sin www)" "/etc/php/$AS_PHPV/cli/conf.d/90-aulasegura.ini"
@@ -976,7 +986,9 @@ tareas() {
         else
             ok "Cron cada minuto y copia diaria (02:40) con systemd"
         fi
-        if auditctl -l 2>/dev/null | grep -q aulasegura_codigo; then
+        if ! nucleo_con_auditoria; then
+            aviso "auditd sin arrancar: $(nucleo_sin_auditoria_texto)."
+        elif auditctl -l 2>/dev/null | grep -q aulasegura_codigo; then
             ok "auditd vigila configuración, código, sistema y ejecuciones del servidor web"
         elif command -v auditctl >/dev/null; then
             aviso "auditd no tiene cargadas las reglas de Aula Segura (¿núcleo sin auditoría?): revisa «systemctl status auditd»."
@@ -1017,9 +1029,11 @@ cortafuegos() {
     ssh_puerto="$(ssh_puerto)"
     ufw default deny incoming >/dev/null
     ufw default allow outgoing >/dev/null
+    ufw_local_aplicar || error "No se pudo crear la regla de ufw para el tráfico local (lo)."
     ufw_ssh_aplicar "$ssh_puerto" || error "No se pudieron crear las reglas de ufw para SSH."
     ufw_web_aplicar "$PUERTO_HTTP" "$PUERTO_HTTPS" || error "No se pudieron crear las reglas de ufw para la web."
     ufw --force enable >/dev/null
+    cortafuegos_red_local
     if [[ -n "$SSH_ORIGEN" ]]; then
         ok "ufw: entrada denegada salvo SSH ($ssh_puerto, sólo desde $SSH_ORIGEN), $PUERTO_HTTP y $PUERTO_HTTPS"
     else
@@ -1028,12 +1042,24 @@ cortafuegos() {
     fi
 }
 
+# Tras activar ufw, el servidor debe seguir llegando a sí mismo (PostgreSQL y su propio HTTPS).
+cortafuegos_red_local() {
+    local fallos
+    fallos="$(red_local_fallos)"
+    [[ -z "$fallos" ]] && return 0
+    aviso "Con ufw activo no responde desde el propio servidor: $(lista_coma "$fallos"). Revisa «ufw status verbose» e «iptables -S»: debe admitirse la entrada por la interfaz lo."
+}
+
 cursos() {
     if (( SIN_CURSOS )); then
         nota "Omitido (--sin-cursos)."
         return 0
     fi
     local d registro
+    if ! tcp_responde 127.0.0.1 "${BD_PUERTO:-5432}"; then
+        aviso "PostgreSQL no responde en 127.0.0.1:${BD_PUERTO:-5432}: no se importan los cursos. Cuando responda: sudo aulasegura importar-curso $AS_REPO/cursos/NOMBRE"
+        return 0
+    fi
     registro="$(mktemp)"
     for d in "$AS_REPO"/cursos/*/; do
         [[ -f "$d/curso.md" ]] || continue
@@ -1089,7 +1115,14 @@ verificacion_final() {
         verif ok "Extensiones PHP" "$("$AS_PHP" -r 'echo PHP_VERSION;' 2>/dev/null): todas las necesarias cargadas"
     fi
     [[ "${ANTIVIRUS:-no}" =~ ^([Ss][IiÍí]|[Yy][Ee][Ss])$ ]] && servicios+=(clamav-daemon)
-    con_systemd && servicios+=(rsyslog aulasegura-cron.timer fail2ban auditd)
+    con_systemd && servicios+=(rsyslog aulasegura-cron.timer fail2ban)
+    if con_systemd; then
+        if nucleo_con_auditoria; then
+            servicios+=(auditd)
+        else
+            verif aviso "auditd" "$(nucleo_sin_auditoria_texto)"
+        fi
+    fi
     con_systemd && [[ "${COPIAS:-si}" != "no" ]] && servicios+=(aulasegura-copia.timer)
     for s in "${servicios[@]}"; do
         if servicio_activo "$s"; then
@@ -1108,6 +1141,13 @@ verificacion_final() {
         verif ok "nginx -t" "configuración válida"
     else
         verif fallo "nginx -t" "configuración no válida (ejecuta nginx -t)"
+    fi
+    local local_fallos
+    local_fallos="$(red_local_fallos)"
+    if [[ -z "$local_fallos" ]]; then
+        verif ok "Red local" "PostgreSQL en 127.0.0.1 y HTTPS en $FQDN accesibles desde el propio servidor"
+    else
+        verif fallo "Red local" "no responde: $(lista_coma "$local_fallos")"
     fi
     codigo="$(curl -sk --noproxy '*' --max-time 30 --resolve "$FQDN:$PUERTO_HTTPS:127.0.0.1" -o /dev/null -w '%{http_code}' \
         "$(url_sitio)/login/index.php" 2>/dev/null || true)"

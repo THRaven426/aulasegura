@@ -240,6 +240,17 @@ es_root() { [[ $EUID -eq 0 ]] || error "Ejecuta como root (sudo)."; }
 
 con_systemd() { [[ "$(ps -p 1 -o comm= 2>/dev/null)" == "systemd" ]]; }
 
+# El núcleo admite auditoría (CONFIG_AUDIT). Sin ella auditd no arranca (núcleos de contenedores o de WSL).
+nucleo_con_auditoria() {
+    [[ -e /proc/self/loginuid ]] || return 1
+    (( EUID == 0 )) && command -v auditctl >/dev/null 2>&1 || return 0
+    ! auditctl -s 2>&1 | grep -qi -e 'protocol not supported' -e 'cannot open netlink audit socket'
+}
+
+nucleo_sin_auditoria_texto() {
+    printf 'el núcleo no admite auditoría (CONFIG_AUDIT), así que auditd no puede arrancar: en producción usa Ubuntu Server con su núcleo'
+}
+
 servicio() {
     local accion="$1" nombre="$2"
     if con_systemd; then
@@ -442,7 +453,9 @@ tls_validar() {
     pub_cert="$(openssl x509 -in "$cert" -noout -pubkey | openssl sha256)"
     pub_clave="$(openssl pkey -in "$clave" -pubout | openssl sha256)"
     [[ "$pub_cert" == "$pub_clave" ]] || { aviso "La clave privada no corresponde al certificado."; return 1; }
-    if ! openssl x509 -in "$cert" -noout -checkhost "$fqdn" 2>/dev/null | grep -q "does match"; then
+    local comprobar=(-checkhost "$fqdn")
+    ipv4_valida "$fqdn" && comprobar=(-checkip "$fqdn")
+    if ! openssl x509 -in "$cert" -noout "${comprobar[@]}" 2>/dev/null | grep -q "does match"; then
         aviso "El certificado no cubre el nombre $fqdn (revisa CN/SAN o comodín)."
         return 1
     fi
@@ -946,6 +959,7 @@ auditd_conf_poner() {
 auditd_aplicar() {
     local pl="$AS_REPO/sistema/plantillas" reglas=/etc/audit/rules.d/aulasegura.rules tmp marca="" priv ejecutable
     command -v auditctl >/dev/null && [[ -d /etc/audit/rules.d ]] || return 0
+    nucleo_con_auditoria || return 0
     [[ "$(uname -m)" == "x86_64" ]] && marca="x86"
     tmp="$(mktemp)"
     {
@@ -1153,12 +1167,23 @@ tls_desde_pfx() {
     return 0
 }
 
+# Nombre alternativo del certificado: IP:… para una dirección IPv4; DNS:… para un nombre (localhost también por 127.0.0.1).
+tls_san() {
+    if ipv4_valida "$1"; then
+        printf 'IP:%s' "$1"
+    elif [[ "${1,,}" == "localhost" ]]; then
+        printf 'DNS:localhost,IP:127.0.0.1'
+    else
+        printf 'DNS:%s' "$1"
+    fi
+}
+
 tls_autofirmado() {
     local fqdn="$1"
     install -d -m 0750 "$AS_TLS"
     openssl req -x509 -newkey rsa:3072 -sha256 -days 90 -nodes \
         -keyout "$AS_TLS/clave.pem" -out "$AS_TLS/fullchain.pem" \
-        -subj "/CN=$fqdn" -addext "subjectAltName=DNS:$fqdn" >/dev/null 2>&1
+        -subj "/CN=$fqdn" -addext "subjectAltName=$(tls_san "$fqdn")" >/dev/null 2>&1
     chmod 0600 "$AS_TLS/clave.pem"
     chmod 0644 "$AS_TLS/fullchain.pem"
 }
@@ -1283,9 +1308,30 @@ tls_asistente() {
     done
 }
 
+# IPv4 en notación decimal con puntos (sin ceros a la izquierda).
+ipv4_valida() {
+    local o
+    local -a octetos=()
+    [[ "$1" =~ ^[0-9]{1,3}(\.[0-9]{1,3}){3}$ ]] || return 1
+    IFS=. read -r -a octetos <<<"$1"
+    for o in "${octetos[@]}"; do
+        [[ "$o" =~ ^(0|[1-9][0-9]*)$ ]] && (( o <= 255 )) || return 1
+    done
+}
+
+# «localhost» o una IPv4 en lugar del nombre DNS: sólo para instalaciones de prueba.
+fqdn_de_prueba() {
+    [[ "${1,,}" == "localhost" ]] || ipv4_valida "$1"
+}
+
 fqdn_valido() {
     local f="$1" etiqueta="" valida=0
     local -a etiquetas=()
+    if fqdn_de_prueba "$f"; then
+        [[ "$f" != "0.0.0.0" ]] && return 0
+        aviso "0.0.0.0 no es una dirección válida para el servidor."
+        return 1
+    fi
     if (( ${#f} <= 253 )) && [[ "$f" == *.* && "$f" != *..* && "$f" != .* && "$f" != *. ]]; then
         IFS=. read -r -a etiquetas <<<"$f"
         valida=1
@@ -1295,8 +1341,13 @@ fqdn_valido() {
         [[ "${etiquetas[-1]}" =~ ^[0-9]+$ ]] && valida=0
     fi
     (( valida )) && return 0
-    aviso "Nombre DNS no válido: «$1» (nombre completo con dominio; letras, números y guiones, sin guion al principio ni al final de cada parte)."
+    aviso "Nombre DNS no válido: «$1» (nombre completo con dominio; letras, números y guiones, sin guion al principio ni al final de cada parte). Para pruebas se admite «localhost» o una dirección IPv4."
     return 1
+}
+
+fqdn_aviso_prueba() {
+    fqdn_de_prueba "$1" || return 0
+    aviso "«$1» sólo sirve para pruebas, NO para producción: Entra ID, los correos y los certificados necesitan un nombre DNS de la organización."
 }
 
 usuario_valido() {
@@ -1942,6 +1993,37 @@ ufw_ssh_aplicar() {
         # shellcheck disable=SC2086
         ufw --force delete $regla >/dev/null || return 1
     done
+}
+
+# Tráfico local: el servidor se conecta a sí mismo (PHP a PostgreSQL en 127.0.0.1, comprobaciones a su propio
+# nombre, que puede resolver a 127.0.1.1). ufw ya lo admite en before.rules, pero se fija también como regla propia.
+ufw_local_aplicar() {
+    ufw allow in on lo comment 'Local (loopback)' >/dev/null
+}
+
+# Conexión TCP con límite de tiempo (sin depender de nc).
+tcp_responde() {
+    timeout "${3:-5}" bash -c 'exec 3<>"/dev/tcp/$1/$2"' _ "$1" "$2" >/dev/null 2>&1
+}
+
+# Líneas como lista separada por comas.
+lista_coma() {
+    sed '/^$/d' <<<"$1" | paste -sd',' - | sed 's/,/, /g'
+}
+
+# Primera IPv4 a la que resuelve un nombre (la propia IP si ya lo es).
+ipv4_de() {
+    if ipv4_valida "$1"; then printf '%s' "$1"; return 0; fi
+    getent ahostsv4 "$1" 2>/dev/null | awk 'NR == 1 {print $1}'
+}
+
+# Lista lo que no responde por la red local: PostgreSQL en 127.0.0.1 y HTTPS en la IP del nombre del servidor.
+red_local_fallos() {
+    local ip
+    tcp_responde 127.0.0.1 "${BD_PUERTO:-5432}" || printf 'PostgreSQL (127.0.0.1:%s)\n' "${BD_PUERTO:-5432}"
+    ip="$(ipv4_de "$FQDN")"
+    [[ -z "$ip" ]] && ip=127.0.0.1
+    tcp_responde "$ip" "${PUERTO_HTTPS:-443}" || printf 'HTTPS (%s → %s:%s)\n' "$FQDN" "$ip" "${PUERTO_HTTPS:-443}"
 }
 
 # Reglas de ufw para la web: abre PUERTO_HTTP y PUERTO_HTTPS y quita las que el instalador abrió en otros puertos.

@@ -149,6 +149,7 @@ cortafuegos_ssh() {
 cortafuegos_web() {
     [[ "${CORTAFUEGOS:-si}" != "no" ]] || return 0
     con_systemd && command -v ufw >/dev/null 2>&1 && ufw_activo || return 0
+    ufw_local_aplicar || aviso "No se pudo crear la regla de ufw para el tráfico local (lo)."
     ufw_web_aplicar "$PUERTO_HTTP" "$PUERTO_HTTPS" || { aviso "No se pudieron actualizar las reglas de ufw para la web."; return 0; }
     ok "ufw: web en los puertos $PUERTO_HTTP (HTTP) y $PUERTO_HTTPS (HTTPS)"
 }
@@ -658,7 +659,12 @@ orden_comprobar() {
     fi
     comprobar_si mp.com.1 "Cortafuegos activo$sin" ufw_activo
     comprobar_ssh
-    comprobar_si op.exp.8 "auditd activo con las reglas de Aula Segura, inmutables (-e 2)$sin" auditd_reglas
+    if con_systemd && ! nucleo_con_auditoria; then
+        # El control no se cumple: sigue siendo un fallo, pero con la causa en lugar de «auditd no activo».
+        comprobar_linea op.exp.8 "auditd: $(nucleo_sin_auditoria_texto)" 1
+    else
+        comprobar_si op.exp.8 "auditd activo con las reglas de Aula Segura, inmutables (-e 2)$sin" auditd_reglas
+    fi
     comprobar_si op.acc.5 "fail2ban activo con las jaulas de Aula Segura$sin" fail2ban_activo
     comprobar_si op.exp.3 "Tareas programadas$(copias_activas && printf ' y copias diarias') activas$sin" temporizadores_activos
     if [[ "$(conf_valor ANTIVIRUS)" =~ ^([Ss][IiÍí]|[Yy][Ee][Ss])$ ]]; then
