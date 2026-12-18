@@ -1048,6 +1048,10 @@ cortafuegos_red_local() {
     fallos="$(red_local_fallos)"
     [[ -z "$fallos" ]] && return 0
     aviso "Con ufw activo no responde desde el propio servidor: $(lista_coma "$fallos"). Revisa «ufw status verbose» e «iptables -S»: debe admitirse la entrada por la interfaz lo."
+    # Reglas de nftables que no son de ufw (otro programa o el propio sistema) pueden bloquear lo aunque ufw lo admita.
+    if iptables -S 2>&1 | grep -qi 'incompatible'; then
+        aviso "Hay reglas de nftables ajenas a ufw en la tabla filter («iptables -S» las da por incompatibles): revísalas con «nft list ruleset». ufw no puede corregirlas."
+    fi
 }
 
 cursos() {
