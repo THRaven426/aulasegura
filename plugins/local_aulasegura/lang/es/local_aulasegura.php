@@ -677,3 +677,5 @@ $string['hola'] = 'Hola, {$a}';
 $string['hola_avance'] = '{$a->hechos} de {$a->total} cursos completados';
 $string['persona_sincertificados'] = 'Todavía no tiene certificados.';
 $string['persona_sincursos_ficha'] = 'No tiene cursos asignados. Revisa su tipo de cuenta y su departamento en la audiencia de cada curso.';
+$string['ajustes_panel_ayuda'] = 'Organización, firmante de los certificados, sesiones, avisos y auditoría. El nombre, el correo y Entra ID se configuran en el servidor con «aulasegura configurar».';
+$string['nochangestosave'] = 'No había cambios que guardar.';

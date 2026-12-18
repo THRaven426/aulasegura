@@ -25,6 +25,13 @@
 - *Mi formación* abre con un saludo, el avance general y las cifras de cursos pendientes, completados y certificados válidos. Botones de las tarjetas del mismo tamaño y alineados.
 - Tarjetas, columnas de las tablas y casillas alineadas entre sí.
 
+### Apariencia, ajustes y fallos de interfaz
+
+- **Apariencia** y **Ajustes** son páginas del panel, con su menú lateral. Antes eran páginas de la administración de Moodle: al pulsar las pestañas de arriba se salía del panel, y la pestaña *Apariencia* de Moodle (otra cosa) parecía la misma. La página de ajustes del tema queda como un enlace a *Apariencia*, para no tener dos formularios para los mismos valores.
+- La barra superior ya no desaparece y vuelve a aparecer en cada cambio de página o de ventana: Moodle la ocultaba hasta medirla; ahora se ve desde el principio con el mismo aspecto.
+- Participantes y otros formularios con autocompletar (roles, categoría, matricular usuarios): la lista ya no queda recortada dentro de la tabla y no aparecen bordes grises gruesos en las opciones y etiquetas, sobre todo en modo oscuro.
+- Las pestañas de cursos y de la administración (Curso, Configuración, Participantes…) usan las mismas píldoras que la barra superior, sin el punto.
+
 ### Instalador y política de contraseñas
 
 - Contraseñas de las cuentas que se crean en Moodle: mínimo de **8 caracteres** (antes 14), con mayúscula, minúscula, número y símbolo. La cuenta local de seguridad sigue generándose con 32 caracteres aleatorios.

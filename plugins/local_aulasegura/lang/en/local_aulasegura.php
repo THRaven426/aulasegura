@@ -677,3 +677,5 @@ $string['hola'] = 'Hello, {$a}';
 $string['hola_avance'] = '{$a->hechos} of {$a->total} courses completed';
 $string['persona_sincertificados'] = 'No certificates yet.';
 $string['persona_sincursos_ficha'] = 'No courses assigned. Check their account type and department against each course\'s audience.';
+$string['ajustes_panel_ayuda'] = 'Organisation, certificate signatory, sessions, notices and auditing. The site name, email and Entra ID are configured on the server with "aulasegura configurar".';
+$string['nochangestosave'] = 'There were no changes to save.';
