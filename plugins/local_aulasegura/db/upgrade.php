@@ -133,5 +133,21 @@ function xmldb_local_aulasegura_upgrade($oldversion) {
         upgrade_plugin_savepoint(true, 2026121800, 'local', 'aulasegura');
     }
 
+    if ($oldversion < 2026121900) {
+        // Los cursos importados dejaban vacía la sección General: se copia en ella la introducción del curso.
+        // Sólo los creados por el importador o el asistente (idnumber aulasegura:...), no los hechos a mano en Moodle.
+        $ids = $DB->get_fieldset_sql("SELECT DISTINCT c.id
+                                        FROM {course} c
+                                        JOIN {local_aulasegura_curso} a ON a.courseid = c.id
+                                       WHERE " . $DB->sql_like('c.idnumber', ':marca'), ['marca' => 'aulasegura:%']);
+        foreach ($ids as $courseid) {
+            \local_aulasegura\importador\constructor::introduccion_en_general((int) $courseid);
+        }
+        // La portada no tiene calificaciones: su «Total del curso» salía como «Error» en el perfil.
+        $DB->set_field('course', 'showgrades', 0, ['id' => SITEID]);
+        rebuild_course_cache(SITEID, true);
+        upgrade_plugin_savepoint(true, 2026121900, 'local', 'aulasegura');
+    }
+
     return true;
 }

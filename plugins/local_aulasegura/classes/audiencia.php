@@ -113,24 +113,40 @@ class audiencia {
      * @return bool
      */
     public static function es_objetivo(\stdClass $usuario, \stdClass $cfg): bool {
+        return self::motivos_exclusion($usuario, $cfg) === [];
+    }
+
+    /**
+     * Motivos por los que un usuario no recibe automáticamente un curso; vacío si lo recibe.
+     *
+     * @param \stdClass $usuario Con id, auth, department, deleted, suspended y confirmed.
+     * @param \stdClass $cfg
+     * @return array Claves: archivado, voluntario, cuenta, administrador, tipo, departamento.
+     */
+    public static function motivos_exclusion(\stdClass $usuario, \stdClass $cfg): array {
         global $CFG;
-        if (empty($cfg->activo) || curso::es_voluntario($cfg)) {
-            return false;
+        $motivos = [];
+        if (empty($cfg->activo)) {
+            $motivos[] = 'archivado';
+        }
+        if (curso::es_voluntario($cfg)) {
+            $motivos[] = 'voluntario';
         }
         if (!empty($usuario->deleted) || !empty($usuario->suspended) || empty($usuario->confirmed)) {
-            return false;
+            $motivos[] = 'cuenta';
         }
         if ((int) $usuario->id === (int) $CFG->siteguest || is_siteadmin((int) $usuario->id)) {
-            return false;
+            $motivos[] = 'administrador';
         }
         if (!in_array((string) $usuario->auth, self::metodos_curso($cfg), true)) {
-            return false;
+            $motivos[] = 'tipo';
         }
         $departamentos = curso::departamentos((string) $cfg->audiencia);
-        if ($departamentos !== null) {
-            return in_array(\core_text::strtolower(trim((string) $usuario->department)), $departamentos, true);
+        $departamento = \core_text::strtolower(trim((string) $usuario->department));
+        if ($departamentos !== null && !in_array($departamento, $departamentos, true)) {
+            $motivos[] = 'departamento';
         }
-        return true;
+        return $motivos;
     }
 
     /**

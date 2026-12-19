@@ -421,11 +421,7 @@ class certificado {
         $mensaje->contexturl = $url->out(false);
         $mensaje->contexturlname = get_string('miformacion', 'local_aulasegura');
         $mensaje->courseid = $c->courseid;
-        try {
-            message_send($mensaje);
-        } catch (\Throwable $e) {
-            debugging($e->getMessage(), DEBUG_DEVELOPER);
-        }
+        mensaje::enviar($mensaje);
     }
 
     /**
@@ -527,11 +523,7 @@ class certificado {
         $mensaje->notification = 1;
         $mensaje->contexturl = $url->out(false);
         $mensaje->contexturlname = get_string('miformacion', 'local_aulasegura');
-        try {
-            message_send($mensaje);
-        } catch (\Throwable $e) {
-            debugging($e->getMessage(), DEBUG_DEVELOPER);
-        }
+        mensaje::enviar($mensaje);
     }
 
     /**

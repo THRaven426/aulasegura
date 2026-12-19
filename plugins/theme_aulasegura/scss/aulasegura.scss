@@ -641,6 +641,32 @@ h3, .h3, h4, .h4 {
         border-color: $as-primario-oscuro;
         color: color-contrast($as-primario-oscuro);
     }
+
+    // Informe de calificaciones de la persona (Calificaciones, y el de su perfil): Moodle fija en su CSS fondos
+    // claros (#f8f9fa y white) que en modo oscuro dejaban la tabla blanca con el texto casi invisible.
+    .path-grade-report-user,
+    .grade-report-user {
+        .user-report-container,
+        .user-grade thead th,
+        .user-grade td,
+        .user-grade tbody tr,
+        .user-grade tbody tr:hover,
+        .user-grade .baggt,
+        .user-grade .baggb {
+            background-color: var(--#{$prefix}tertiary-bg);
+        }
+
+        .user-grade td.item,
+        .user-grade th.column-itemname:not(.header):not(.category):not(.baggt):not(.baggb),
+        .user-grade th.category {
+            background-color: var(--#{$prefix}body-bg);
+            border-color: var(--#{$prefix}border-color);
+        }
+
+        .user-grade th.category a.toggle-category i {
+            color: var(--#{$prefix}emphasis-color);
+        }
+    }
 }
 
 // Código QR del TOTP (MFA): Moodle lo genera como PNG transparente con módulos negros, que en modo oscuro

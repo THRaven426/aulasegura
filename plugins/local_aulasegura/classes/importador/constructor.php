@@ -235,6 +235,7 @@ class constructor {
         } else {
             self::guardar_ficheros($contextocurso, 'course', 'summary', 0, $conversor->usados);
         }
+        self::introduccion_en_general($course->id);
         if ($p->portadaborrador) {
             file_save_draft_area_files(
                 $p->portadaborrador,
@@ -577,6 +578,41 @@ class constructor {
                 'filename' => $nombre,
             ], $ruta);
         }
+    }
+
+    /**
+     * Copia la introducción del curso (resumen y sus ficheros) en la sección General si está vacía.
+     *
+     * Moodle no muestra el resumen del curso en la página del curso, así que sin esto la primera sección
+     * aparece vacía. Si alguien ya escribió algo en General, no se toca.
+     *
+     * @param int $courseid
+     * @return bool Si se ha copiado.
+     */
+    public static function introduccion_en_general(int $courseid): bool {
+        global $DB, $CFG;
+        require_once($CFG->dirroot . '/course/lib.php');
+        $course = $DB->get_record('course', ['id' => $courseid], '*', MUST_EXIST);
+        if (trim(strip_tags((string) $course->summary, '<img><video><audio>')) === '') {
+            return false;
+        }
+        // Sin funciones de modinfo: también se usa desde db/upgrade.php, donde Moodle no las permite.
+        $seccion = $DB->get_record('course_sections', ['course' => $courseid, 'section' => 0]);
+        if (!$seccion || trim(strip_tags((string) $seccion->summary, '<img><video><audio>')) !== '') {
+            return false;
+        }
+        $contexto = \context_course::instance($courseid);
+        $fs = get_file_storage();
+        foreach ($fs->get_area_files($contexto->id, 'course', 'summary', 0, 'filepath, filename', false) as $fichero) {
+            $ruta = [$fichero->get_filepath(), $fichero->get_filename()];
+            if (!$fs->file_exists($contexto->id, 'course', 'section', $seccion->id, ...$ruta)) {
+                $fs->create_file_from_storedfile(['filearea' => 'section', 'itemid' => $seccion->id], $fichero);
+            }
+        }
+        $DB->update_record('course_sections', (object) ['id' => $seccion->id, 'summary' => $course->summary,
+            'summaryformat' => $course->summaryformat, 'timemodified' => time()]);
+        rebuild_course_cache($courseid, true);
+        return true;
     }
 
     /**
