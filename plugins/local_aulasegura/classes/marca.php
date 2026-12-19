@@ -64,7 +64,11 @@ class marca {
     }
 
     /**
-     * Ruta del logotipo, si existe.
+     * Ruta del logotipo, si existe, como PNG o JPG que TCPDF pueda leer.
+     *
+     * Moodle deduce el tipo del fichero por su extensión, así que se comprueba el contenido: un fichero que no es una
+     * imagen (un SVG o un fichero vacío renombrado a .jpg, por ejemplo) se omite en lugar de impedir emitir el
+     * certificado. WebP y otros formatos que GD sabe leer se convierten a PNG.
      *
      * @return string|null
      */
@@ -74,15 +78,47 @@ class marca {
         foreach (['logo', 'logocompact'] as $area) {
             $ficheros = $fs->get_area_files($contexto->id, 'core_admin', $area, 0, 'sortorder,filepath,filename', false);
             foreach ($ficheros as $f) {
-                $mime = $f->get_mimetype();
-                if (in_array($mime, ['image/png', 'image/jpeg'], true)) {
-                    $ruta = make_request_directory() . '/logo' . ($mime === 'image/png' ? '.png' : '.jpg');
-                    $f->copy_content_to($ruta);
+                $ruta = self::imagen_pdf($f->get_content());
+                if ($ruta !== null) {
                     return $ruta;
                 }
+                debugging('Logotipo ' . $area . '/' . $f->get_filename() . ' no válido: no se incluye en el certificado.', DEBUG_NORMAL);
             }
         }
         return null;
+    }
+
+    /**
+     * Guarda una imagen en un fichero temporal PNG o JPG que TCPDF pueda leer.
+     *
+     * @param string $contenido Bytes de la imagen.
+     * @return string|null Ruta del fichero, o null si no es una imagen válida.
+     */
+    public static function imagen_pdf(string $contenido): ?string {
+        if ($contenido === '') {
+            return null;
+        }
+        $info = @getimagesizefromstring($contenido);
+        if (!$info || empty($info[0]) || empty($info[1])) {
+            return null;
+        }
+        if ($info[2] === IMAGETYPE_JPEG || $info[2] === IMAGETYPE_PNG) {
+            $ruta = make_request_directory() . '/logo' . ($info[2] === IMAGETYPE_PNG ? '.png' : '.jpg');
+            file_put_contents($ruta, $contenido);
+            return $ruta;
+        }
+        if (!function_exists('imagecreatefromstring')) {
+            return null;
+        }
+        $imagen = @imagecreatefromstring($contenido);
+        if (!$imagen) {
+            return null;
+        }
+        imagesavealpha($imagen, true);
+        $ruta = make_request_directory() . '/logo.png';
+        $ok = imagepng($imagen, $ruta);
+        imagedestroy($imagen);
+        return $ok ? $ruta : null;
     }
 
     /**

@@ -576,7 +576,12 @@ class certificado {
 
         $logo = marca::logo_fichero();
         if ($logo) {
-            $pdf->Image($logo, 18, 28, 0, 20, '', '', '', true, 300, '', false, false, 0, 'LT');
+            try {
+                $pdf->Image($logo, 18, 28, 0, 20, '', '', '', true, 300, '', false, false, 0, 'LT');
+            } catch (\Throwable $e) {
+                // Un logotipo que TCPDF no sabe leer no debe impedir emitir el certificado.
+                debugging('Logotipo no incluido en el certificado: ' . $e->getMessage(), DEBUG_NORMAL);
+            }
         }
 
         $pdf->SetTextColor(90, 90, 90);

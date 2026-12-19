@@ -134,6 +134,8 @@ class apariencia extends \moodleform {
                 $extension = '.' . \core_text::strtolower(pathinfo($f->get_filename(), PATHINFO_EXTENSION));
                 if ($f->get_filesize() > THEME_AULASEGURA_MAX_IMAGEN || !in_array($extension, THEME_AULASEGURA_TIPOS_IMAGEN, true)) {
                     $errores[$campo] = get_string('imagenes_desc', 'theme_aulasegura');
+                } else if (!theme_aulasegura_imagen_valida($f->get_content(), $extension)) {
+                    $errores[$campo] = get_string('imagennovalida', 'theme_aulasegura');
                 }
             }
         }

@@ -45,6 +45,25 @@ function theme_aulasegura_color(?string $valor, string $defecto = ''): string {
 }
 
 /**
+ * Comprueba que el contenido de una imagen subida es realmente del tipo que indica su extensión.
+ *
+ * Moodle sólo mira la extensión: un SVG, un fichero vacío o dañado renombrado a .jpg se aceptaría y fallaría después
+ * (por ejemplo, al dibujar el logotipo en el certificado PDF).
+ *
+ * @param string $contenido Bytes del fichero.
+ * @param string $extension Extensión con punto, en minúsculas (.png, .jpg, .jpeg o .webp).
+ * @return bool
+ */
+function theme_aulasegura_imagen_valida(string $contenido, string $extension): bool {
+    $tipos = ['.png' => IMAGETYPE_PNG, '.jpg' => IMAGETYPE_JPEG, '.jpeg' => IMAGETYPE_JPEG, '.webp' => IMAGETYPE_WEBP];
+    if ($contenido === '' || !isset($tipos[$extension])) {
+        return false;
+    }
+    $info = @getimagesizefromstring($contenido);
+    return $info && !empty($info[0]) && !empty($info[1]) && $info[2] === $tipos[$extension];
+}
+
+/**
  * SCSS principal.
  *
  * @param \theme_config $theme

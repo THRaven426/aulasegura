@@ -46,6 +46,7 @@ $string['imagenacceso'] = 'Imagen de la pantalla de acceso';
 $string['imagenacceso_desc'] = 'Imagen para la mitad izquierda de la pantalla de acceso (horizontal, al menos 1600 px de ancho). Sin imagen se usa un fondo negro sobrio.';
 $string['imagenes'] = 'Logotipos e imágenes';
 $string['imagenes_desc'] = 'Formatos permitidos: PNG, JPG y WebP, hasta 5 MB cada uno.';
+$string['imagennovalida'] = 'El fichero no es una imagen válida o su contenido no coincide con la extensión (PNG, JPG o WebP).';
 $string['logo'] = 'Logotipo';
 $string['logo_desc'] = 'Logotipo completo, que aparece en la pantalla de acceso y en los certificados (usa PNG o JPG para los certificados).';
 $string['logocompacto'] = 'Logotipo compacto';

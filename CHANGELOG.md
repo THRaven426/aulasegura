@@ -1,5 +1,9 @@
 # Registro de cambios
 
+## Sin publicar — Correcciones
+
+- Un logotipo que no es una imagen válida (por ejemplo, un SVG o un fichero dañado con extensión `.jpg`) impedía emitir el certificado al aprobar un curso: TCPDF fallaba con «Unable to get the size of the image» y también fallaba la prueba de aceptación, que detiene `aulasegura actualizar`. Ahora el certificado comprueba el contenido del logotipo: si no es una imagen, se emite sin él; si es WebP u otro formato, se convierte a PNG. *Apariencia* rechaza al subirla una imagen cuyo contenido no es PNG, JPG o WebP o no coincide con su extensión.
+
 ## 1.1.1 — 2026-12-19
 
 Panel de formación reorganizado, audiencia por tipo de cuenta, manual de uso, contraseñas de 8 caracteres y correcciones (evaluación final sin correo, sección General de los cursos, modo oscuro). Moodle sigue en la 5.3.2. Para actualizar desde la 1.1.0, ver [docs/operacion.md](docs/operacion.md#actualizar-desde-la-110).
