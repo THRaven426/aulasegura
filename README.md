@@ -132,7 +132,7 @@ sudo ./instalar.sh --comprobar   # optional: check requirements only, changes no
 sudo ./instalar.sh
 ```
 
-To install a specific version, put its tag instead (for example `git clone --branch v1.1.0 --depth 1 ...`). If the copy is not a release, the pre-flight check warns about it.
+To install a specific version, put its tag instead (for example `git clone --branch v1.1.1 --depth 1 ...`). If the copy is not a release, the pre-flight check warns about it.
 
 The site uses ports 443 (HTTPS) and 80 (redirects to HTTPS) by default. If they are taken, the installer asks for others (`PUERTO_HTTPS` and `PUERTO_HTTP` in an answer file); with an HTTPS port other than 443 the address becomes `https://name:port/`.
 

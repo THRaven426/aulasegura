@@ -1,6 +1,9 @@
 # Registro de cambios
 
-## Sin publicar — Panel de formación reorganizado y manual de uso
+## 1.1.1 — 2026-12-19
+
+Panel de formación reorganizado, audiencia por tipo de cuenta, manual de uso, contraseñas de 8 caracteres y correcciones (evaluación final sin correo, sección General de los cursos, modo oscuro). Moodle sigue en la 5.3.2. Para actualizar desde la 1.1.0, ver [docs/operacion.md](docs/operacion.md#actualizar-desde-la-110).
+
 
 ### Panel de formación
 
@@ -46,7 +49,7 @@
 - Manual de uso en [docs/manual](docs/manual/README.md), con un capítulo de **preparación antes de instalar** (nombre y certificado HTTPS, copias y claves, imagen corporativa, datos de la organización, cuentas y correo) y capturas.
 - Capturas del README actualizadas.
 
-## Sin publicar — Correcciones
+### Correcciones
 
 - El código QR para registrar el TOTP (MFA) no se veía en modo oscuro: Moodle lo genera como PNG transparente con módulos negros. Ahora tiene siempre fondo blanco y margen, en modo claro y oscuro.
 - Al enviar la evaluación final salía «error/Message was not sent.» si el correo no se podía entregar (sin SMTP, como en una máquina de pruebas, o con el servidor caído). El certificado se emite dentro de la transacción del intento y Moodle manda los mensajes al confirmarla, fuera de cualquier control. Ahora el aviso del certificado (y los de caducidad y recordatorio, si se generan dentro de una transacción) lo envía una tarea en segundo plano un minuto después; si el correo falla queda en el registro del servidor, y la notificación en Moodle llega igual.
