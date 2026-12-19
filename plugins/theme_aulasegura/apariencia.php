@@ -26,14 +26,20 @@ require(__DIR__ . '/../../config.php');
 require_once($CFG->libdir . '/adminlib.php');
 require_once(__DIR__ . '/lib.php');
 
-admin_externalpage_setup('theme_aulasegura_apariencia');
-$contexto = context_system::instance();
-require_capability('moodle/site:config', $contexto);
-
 $url = new moodle_url('/theme/aulasegura/apariencia.php');
-$PAGE->set_url($url);
-$PAGE->set_title(get_string('apariencia', 'theme_aulasegura'));
-$PAGE->set_heading(get_string('apariencia', 'theme_aulasegura'));
+$contexto = context_system::instance();
+// Con el plugin local es una página más del panel de formación: su menú, sin la barra de la administración de Moodle.
+$panel = class_exists('\local_aulasegura\vista');
+if ($panel) {
+    \local_aulasegura\vista::pagina_panel($url, get_string('apariencia', 'theme_aulasegura'), 'moodle/site:config');
+    \local_aulasegura\vista::cabecera_datos(s(get_string('apariencia_ayuda', 'theme_aulasegura')));
+} else {
+    admin_externalpage_setup('theme_aulasegura_apariencia');
+    require_capability('moodle/site:config', $contexto);
+    $PAGE->set_url($url);
+    $PAGE->set_title(get_string('apariencia', 'theme_aulasegura'));
+    $PAGE->set_heading(get_string('apariencia', 'theme_aulasegura'));
+}
 
 $areas = [
     'logo' => ['core_admin', 'logo', 'core_admin'],
@@ -108,11 +114,11 @@ document.querySelectorAll('input[data-as-color]').forEach(function(texto) {
     texto.parentNode.insertBefore(selector, texto);
 });");
 
-$panel = class_exists('\local_aulasegura\vista') && has_capability('local/aulasegura:ver', $contexto);
 echo $OUTPUT->header();
 if ($panel) {
     echo \local_aulasegura\vista::pestanas('apariencia');
+} else {
+    echo html_writer::tag('p', get_string('apariencia_ayuda', 'theme_aulasegura'), ['class' => 'lead text-muted']);
 }
-echo html_writer::tag('p', get_string('apariencia_ayuda', 'theme_aulasegura'), ['class' => 'lead text-muted']);
 $formulario->display();
 echo $panel ? \local_aulasegura\vista::pie() : $OUTPUT->footer();

@@ -127,17 +127,39 @@ h3, .h3, h4, .h4 {
     }
 }
 
+// Pestañas de curso y de la administración (Curso, Configuración, Participantes…): mismas píldoras que la barra principal,
+// sin el punto del sistema de diseño.
+.secondary-navigation {
+    .mds-nav-pill__indicator {
+        display: none;
+    }
+
+    .mds-nav-pill--selected,
+    .mds-nav-pill--selected:visited {
+        background-color: var(--#{$prefix}emphasis-color);
+        color: var(--#{$prefix}body-bg) !important; // stylelint-disable-line declaration-no-important
+    }
+}
+
+// Moodle oculta la navegación principal hasta que su componente termina de medirla, y lo repite en cada página: la barra
+// desaparecía y volvía a aparecer al cambiar de página o de ventana. Mientras tanto se ve la versión sin JavaScript, que
+// tiene el mismo aspecto (reglas de .nav-link de abajo), así que no hay parpadeo.
+.jsenabled .primary-navigation .navigation.primarynav-navbar:not(.primarynav-measured) {
+    opacity: 1;
+}
+
 // Navegación principal con aspecto de botón: cada sección es una píldora y la activa queda rellena.
 .primary-navigation .navigation {
     .nav-link {
         height: auto;
         min-height: 2.5rem;
-        margin: 0 .2rem;
+        margin: 0;
         padding: .45rem 1rem;
         display: flex;
         align-items: center;
         border: 1px solid transparent;
         border-radius: $border-radius-lg;
+        font-size: .9375rem;
         font-weight: 600;
         color: var(--#{$prefix}body-color);
         transition: background-color .15s ease, border-color .15s ease;
@@ -441,6 +463,57 @@ h3, .h3, h4, .h4 {
     width: 4rem;
     height: 2.5rem;
     padding: .25rem;
+}
+
+// Autocompletar de Moodle (roles en Participantes, etiquetas, filtros): lista con el aspecto de un menú desplegable.
+// El aro de foco de Boost (4px gris) en cada opción y en cada etiqueta elegida se veía como bordes gruesos, sobre todo en
+// modo oscuro; la opción activa se marca con fondo y un borde interior, que sigue siendo visible con el teclado.
+.form-autocomplete-suggestions {
+    background-color: var(--#{$prefix}body-bg);
+    border: 1px solid var(--#{$prefix}border-color);
+    border-radius: $border-radius;
+    box-shadow: 0 8px 24px rgba(0, 0, 0, .18);
+    padding: .25rem;
+    z-index: 1060;
+
+    li {
+        padding: .4rem .75rem;
+        border-radius: $border-radius-sm;
+        color: var(--#{$prefix}body-color);
+        background-color: transparent;
+
+        &:hover {
+            background-color: var(--#{$prefix}tertiary-bg);
+            color: var(--#{$prefix}emphasis-color);
+        }
+    }
+
+    li[aria-selected=true] {
+        box-shadow: none;
+        background-color: var(--#{$prefix}tertiary-bg);
+        color: var(--#{$prefix}emphasis-color);
+        outline: 2px solid var(--#{$prefix}emphasis-color);
+        outline-offset: -2px;
+    }
+}
+
+// Etiquetas elegidas (rol «Estudiante», categoría…): Moodle pinta la primera siempre con el aro de foco, aunque nadie la esté
+// usando, y con gris claro sobre texto oscuro también en modo oscuro. Aro sólo al navegar con el teclado y colores del tema.
+.form-autocomplete-selection [role=option].badge {
+    background-color: var(--#{$prefix}secondary-bg) !important; // stylelint-disable-line declaration-no-important
+    color: var(--#{$prefix}emphasis-color) !important; // stylelint-disable-line declaration-no-important
+    border: 1px solid var(--#{$prefix}border-color);
+    font-weight: 600;
+}
+
+.form-autocomplete-selection:not(:focus) [role=option] {
+    box-shadow: none;
+}
+
+// En una tabla con desplazamiento horizontal (Participantes), la lista del editor en línea quedaba recortada por el
+// contenedor: mientras se edita, se deja ver por fuera.
+.table-responsive:has(.inplaceeditingon .form-autocomplete-suggestions) {
+    overflow: visible;
 }
 
 // Modo oscuro.

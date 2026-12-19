@@ -23,7 +23,7 @@ La columna «Organización» indica lo que corresponde decidir o aportar fuera d
 | op.acc.2 | Rol «Gestor de formación» sin arquetipo y con una lista cerrada de permisos: panel, importación y asistente de cursos, vista de cursos y vista previa de evaluaciones. No puede editar actividades, cambiar notas, leer mensajes de otros, cambiar configuración, roles o usuarios, ni hacer copias con datos de usuarios. Los cursos se crean con el importador, que sanea el contenido | *Administración > Usuarios > Permisos > Definir roles*; `aulasegura comprobar` (ningún rol de no administradores con permisos de riesgo XSS no justificados) | Designar gestores |
 | op.acc.3 | Administrador del sitio, gestor de formación y usuario separados | `aulasegura gestor --listar` | |
 | op.acc.4 | Altas, cambios y suspensiones automáticas desde Entra ID; nombre, apellidos, correo y departamento bloqueados también en las cuentas locales | Tarea de sincronización y registros | |
-| op.acc.6 | Usuarios: OpenID Connect contra Entra ID con MFA por acceso condicional; la aplicación se autentica con certificado (recomendado) o secreto. Cuenta local: contraseña aleatoria de 32 caracteres, política de 14 caracteres con complejidad, bloqueo tras 5 fallos, TOTP obligatorio desde el primer acceso y llave de seguridad (WebAuthn) opcional | `aulasegura comprobar`; auditoría de inicios de sesión y MFA | Crear y activar las directivas de acceso condicional; custodiar la contraseña local |
+| op.acc.6 | Usuarios: OpenID Connect contra Entra ID con MFA por acceso condicional; la aplicación se autentica con certificado (recomendado) o secreto. Cuenta local: contraseña aleatoria de 32 caracteres, política de 8 caracteres como mínimo con complejidad (mayúscula, minúscula, número y símbolo) para las cuentas que se creen en Moodle, bloqueo tras 5 fallos, TOTP obligatorio desde el primer acceso y llave de seguridad (WebAuthn) opcional | `aulasegura comprobar`; auditoría de inicios de sesión y MFA | Crear y activar las directivas de acceso condicional; custodiar la contraseña local |
 | op.acc.6 | Sesión cerrada por inactividad entre 30 min y 4 h, **1 h por defecto** (`SESION_MINUTOS`); el administrador lo configura en la web (*Administración del sitio > Plugins > Aula Segura > Ajustes*) y en `aulasegura.conf`, siempre dentro de esos límites | `aulasegura comprobar` | Elegir el tiempo según el uso |
 | op.acc.6 | Límite de sesiones simultáneas por usuario (`SESIONES_SIMULTANEAS`: 1, 2 o 3; 2 por defecto); al superarlo se cierra la más antigua | Ajustes de Aula Segura | |
 | op.acc.6 | Panel **Mis dispositivos**: cada persona ve sus accesos de los últimos 90 días y sus sesiones abiertas, y puede cerrarlas | Panel del usuario; auditoría | Indicar al personal que lo revise si sospecha de un acceso |
@@ -115,7 +115,7 @@ Además, nginx no ejecuta por URL ningún fichero PHP de esas librerías de terc
   [ OK ] op.acc.6   Inicio de sesión corporativo con Entra ID (MFA por acceso condicional)
   [ OK ] op.acc.6   MFA de Moodle activo para cuentas locales (TOTP)
   [ OK ] op.acc.6   Administradores locales con TOTP registrado
-  [ OK ] op.acc.6   Política de contraseñas (mín. 14, complejidad)
+  [ OK ] op.acc.6   Política de contraseñas (mín. 8, complejidad)
   [ OK ] op.acc.6   Bloqueo por intentos fallidos
   [ OK ] op.acc.6   Caducidad de sesión por inactividad <= 4 h
   [ OK ] op.acc.1   Acceso sólo autenticado (forcelogin) y sin invitados

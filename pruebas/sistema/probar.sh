@@ -96,9 +96,32 @@ cierto "las claves aleatorias se pueden guardar siempre" conf_valor_admisible "$
 
 seccion "Validadores"
 for v in formacion.empresa.local a.b sub-dominio.ejemplo.es; do cierto "FQDN válido: $v" fqdn_valido "$v"; done
-for v in formacion "" formacion..local -a.com a-.com 1.2.3.4 formacion.local. sub_dom.es "a b.com"; do
+for v in formacion "" formacion..local -a.com a-.com 1.2.3 formacion.local. sub_dom.es "a b.com" 0.0.0.0 256.1.1.1 \
+    01.2.3.4 1.2.3.4.5 "localhost.local." ::1; do
     falso "FQDN no válido: «$v»" fqdn_valido "$v"
 done
+for v in localhost LocalHost 127.0.0.1 192.168.1.20 1.2.3.4; do
+    cierto "nombre de prueba admitido: $v" fqdn_valido "$v"
+    cierto "nombre de prueba detectado: $v" fqdn_de_prueba "$v"
+done
+falso "un FQDN no es de prueba" fqdn_de_prueba formacion.empresa.local
+igual "aviso de nombre de prueba" "$(fqdn_aviso_prueba localhost 2>&1 | grep -c 'NO para producción')" "1"
+igual "sin aviso para un FQDN" "$(fqdn_aviso_prueba formacion.empresa.local 2>&1)" ""
+igual "SAN para IP" "$(tls_san 10.0.0.5)" "IP:10.0.0.5"
+igual "SAN para localhost" "$(tls_san localhost)" "DNS:localhost,IP:127.0.0.1"
+igual "SAN para FQDN" "$(tls_san formacion.empresa.local)" "DNS:formacion.empresa.local"
+igual "lista_coma" "$(lista_coma $'a\nb\n')" "a, b"
+if command -v openssl >/dev/null 2>&1; then
+    for v in localhost 10.0.0.5; do
+        (
+            AS_TLS="$TMP/tls-$v"
+            tls_autofirmado "$v" || exit 1
+            # 2: el nombre coincide, pero un autofirmado no tiene cadena.
+            r=0; tls_validar "$AS_TLS/fullchain.pem" "$AS_TLS/clave.pem" "$v" >/dev/null 2>&1 || r=$?
+            (( r == 0 || r == 2 ))
+        ) && bien "certificado autofirmado válido para $v" || mal "certificado autofirmado válido para $v" "tls_validar falla"
+    done
+fi
 for v in "#111111" "#A1b2C3"; do cierto "color válido: $v" color_valido "$v"; done
 for v in "111111" "#1111" "#GGGGGG" "#1111111" "red"; do falso "color no válido: $v" color_valido "$v"; done
 for v in claro oscuro auto; do cierto "modo de color: $v" modo_color_valido "$v"; done
@@ -421,6 +444,15 @@ printf "%s\n" "ufw limit from 10.0.0.0/24 to any port 22 proto tcp" "ufw limit 2
 falso "ufw_ssh_limitado: queda la regla abierta" limitado
 printf "%s\n" "ufw allow 443/tcp" > "$TMP/ufw-anadidas"
 falso "ufw_ssh_limitado: sin reglas de SSH" limitado
+
+seccion "Tráfico local con ufw (simulado)"
+igual "ufw_local_aplicar admite la entrada por lo" "$( ( ufw() { printf '%s\n' "$*" >> "$TMP/ufw-lo.log"; }; ufw_local_aplicar ); cat "$TMP/ufw-lo.log" )" \
+    "allow in on lo comment Local (loopback)"
+printf "%s\n" "ufw allow in on lo comment 'Local (loopback)'" "ufw limit 22/tcp comment 'SSH'" > "$TMP/ufw-anadidas"
+: > "$TMP/ufw.log"
+ufw_simular ""
+igual "ufw_ssh_aplicar no toca la regla de lo" "$(grep -c 'delete' "$TMP/ufw.log")" "0"
+( tcp_responde 127.0.0.1 1 1 ) && mal "tcp_responde: puerto cerrado" "responde" || bien "tcp_responde: puerto cerrado"
 
 seccion "Reglas de ufw para la web (simuladas)"
 ufw_web_simular() {

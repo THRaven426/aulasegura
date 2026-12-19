@@ -194,7 +194,7 @@ class vista {
             $grupos['configuracion']['apariencia'] = $u('/theme/aulasegura/apariencia.php');
         }
         if ($admin) {
-            $grupos['configuracion']['ajustes'] = $u('/admin/settings.php', ['section' => 'local_aulasegura']);
+            $grupos['configuracion']['ajustes'] = $u('/local/aulasegura/admin/ajustes.php');
         }
         $grupos['configuracion']['ayuda'] = new \moodle_url(self::MANUAL);
         return array_filter($grupos);
@@ -384,12 +384,26 @@ class vista {
      * @param array $params
      */
     public static function pagina_admin(string $pagina, string $titulo, array $params = []): void {
+        self::pagina_panel(new \moodle_url('/local/aulasegura/admin/' . $pagina, $params), $titulo);
+    }
+
+    /**
+     * Prepara como página del panel cualquier dirección (por ejemplo, la Apariencia del tema).
+     *
+     * @param \moodle_url $url
+     * @param string $titulo
+     * @param string $capacidad Permiso que exige, además de ver el panel.
+     */
+    public static function pagina_panel(\moodle_url $url, string $titulo, string $capacidad = ''): void {
         global $PAGE;
         require_login(null, false);
         $contexto = \context_system::instance();
         require_capability('local/aulasegura:ver', $contexto);
+        if ($capacidad !== '') {
+            require_capability($capacidad, $contexto);
+        }
         $PAGE->set_context($contexto);
-        $PAGE->set_url(new \moodle_url('/local/aulasegura/admin/' . $pagina, $params));
+        $PAGE->set_url($url);
         $PAGE->set_pagelayout('standard');
         $PAGE->set_title($titulo . ' · ' . get_string('panel', 'local_aulasegura'));
         $PAGE->set_heading('');
