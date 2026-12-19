@@ -46,6 +46,7 @@ $string['imagenacceso'] = 'Sign-in screen image';
 $string['imagenacceso_desc'] = 'Image for the left half of the sign-in screen (landscape, at least 1600 px wide). Without an image a plain black background is used.';
 $string['imagenes'] = 'Logos and images';
 $string['imagenes_desc'] = 'Allowed formats: PNG, JPG and WebP, up to 5 MB each.';
+$string['imagennovalida'] = 'The file is not a valid image or its content does not match its extension (PNG, JPG or WebP).';
 $string['logo'] = 'Logo';
 $string['logo_desc'] = 'Full logo, shown on the sign-in screen and in certificates (use PNG or JPG for certificates).';
 $string['logocompacto'] = 'Compact logo';
