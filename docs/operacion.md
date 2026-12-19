@@ -143,6 +143,25 @@ Si la vuelta atrás también falla, el sitio **queda en mantenimiento** con las 
 
 Cada paso queda en `operaciones.log` (y en la auditoría por syslog) y la salida detallada, en `ordenes.log`.
 
+## Actualizar desde la 1.1.0
+
+La 1.1.1 no cambia Moodle (sigue en la 5.3.2) y se actualiza con la orden `actualizar` de la 1.1.0, con instantánea y vuelta atrás automática. En cada servidor, **antes en preproducción**:
+
+```bash
+# 1. Descargar la versión nueva
+sudo git clone --branch v1.1.1 --depth 1 https://github.com/THRaven426/aulasegura.git /root/aulasegura-1.1.1
+
+# 2. Revisar el plan sin cambiar nada y actualizar
+sudo aulasegura actualizar --repo /root/aulasegura-1.1.1 --simular
+sudo aulasegura actualizar --repo /root/aulasegura-1.1.1
+
+# 3. Reaplicar la configuración y comprobar
+sudo aulasegura configurar
+sudo aulasegura comprobar
+```
+
+`actualizar` instala también el comando `aulasegura` nuevo, rellena la sección General de los cursos ya importados que la tengan vacía y desactiva *Mostrar calificaciones* en la portada. `configurar` añade la regla de ufw para la interfaz local (`ufw allow in on lo`). La nueva política de contraseñas (mínimo de 8 caracteres) sólo se aplica a las contraseñas que se pongan a partir de ahora.
+
 ## Actualizar desde la 1.0.1
 
 La 1.1.0 cambia Moodle a la 5.3.2 y trae una orden `actualizar` nueva, con instantánea y vuelta atrás automática. El comando `aulasegura` de la 1.0.1 no la tiene, así que primero se instala el nuevo. Una sola vez, en cada servidor con la 1.0.1, y **antes en preproducción**:
