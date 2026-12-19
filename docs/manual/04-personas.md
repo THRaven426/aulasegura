@@ -39,7 +39,7 @@ Marca las casillas (o la de la cabecera para toda la página) y elige:
 
 ## Ficha de una persona
 
-Al pulsar un nombre se abre su ficha: datos de la cuenta, cada curso con su estado, progreso, certificado y caducidad, y el historial. Desde ahí:
+Al pulsar un nombre se abre su ficha: datos de la cuenta, cada curso con su estado, progreso, certificado y caducidad, y el historial. Debajo, **Cursos que no recibe** dice el motivo de cada curso del catálogo que no tiene asignado (tipo de cuenta, departamento, curso voluntario o cuenta suspendida) y enlaza a *A quién se publica* para cambiarlo. Si la cuenta es de un administrador del sitio, la ficha lo avisa: los administradores nunca se matriculan. Desde ahí:
 
 - **Reiniciar progreso** de un curso (por ejemplo, si agotó los intentos). Pide confirmación y queda registrado.
 - Descargar o revocar sus certificados.

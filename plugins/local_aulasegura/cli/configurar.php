@@ -67,6 +67,8 @@ $sitio = $DB->get_record('course', ['id' => SITEID]);
 $sitio->fullname = $v('ORGANIZACION', 'Aula Segura') . ' · ' . get_string('pluginname', 'local_aulasegura');
 $sitio->shortname = $v('NOMBRE_CORTO', 'AulaSegura');
 $sitio->summary = '';
+// La portada no tiene calificaciones: sin esto, el perfil enseña su «Total del curso» como «Error».
+$sitio->showgrades = 0;
 $DB->update_record('course', $sitio);
 
 $ajustes = [

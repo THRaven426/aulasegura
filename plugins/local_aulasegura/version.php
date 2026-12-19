@@ -25,7 +25,7 @@
 defined('MOODLE_INTERNAL') || die();
 
 $plugin->component = 'local_aulasegura';
-$plugin->version = 2026121800;
+$plugin->version = 2026121900;
 $plugin->requires = 2026100500;
 $plugin->maturity = MATURITY_STABLE;
 $plugin->release = '1.4.0';

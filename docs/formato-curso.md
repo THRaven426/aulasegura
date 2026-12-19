@@ -59,7 +59,7 @@ Contenido...
 
 ### Presentación
 
-El texto entre la cabecera y la primera lección es la descripción del curso.
+El texto entre la cabecera y la primera lección es la descripción del curso: se muestra al principio de la página del curso (sección *General*) y en la ficha del curso en Moodle.
 
 ### Lecciones
 

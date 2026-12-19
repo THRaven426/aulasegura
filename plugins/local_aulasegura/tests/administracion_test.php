@@ -68,6 +68,29 @@ final class administracion_test extends \advanced_testcase {
         $this->assertFalse(audiencia::es_objetivo($manual, (object) ['activo' => 0, 'audiencia' => 'todos', 'cuentas' => 'manual']));
     }
 
+    public function test_motivos_de_exclusion(): void {
+        $this->resetAfterTest();
+        set_config('audiencia_auth', 'oidc', 'local_aulasegura');
+        $gen = $this->getDataGenerator();
+        $manual = $gen->create_user(['auth' => 'manual', 'department' => 'Ventas']);
+        $todos = (object) ['activo' => 1, 'audiencia' => 'todos', 'cuentas' => ''];
+
+        $this->assertSame(['tipo'], audiencia::motivos_exclusion($manual, $todos));
+        $this->assertSame([], audiencia::motivos_exclusion($manual, (object) ['activo' => 1, 'audiencia' => 'todos',
+            'cuentas' => 'manual']));
+        $this->assertSame(['administrador'], audiencia::motivos_exclusion(get_admin(), (object) ['activo' => 1,
+            'audiencia' => 'todos', 'cuentas' => 'manual']));
+        $this->assertSame(['departamento'], audiencia::motivos_exclusion($manual, (object) ['activo' => 1,
+            'audiencia' => 'departamentos: Sistemas', 'cuentas' => 'manual']));
+        $this->assertSame(['archivado', 'voluntario', 'tipo'], audiencia::motivos_exclusion($manual, (object) ['activo' => 0,
+            'audiencia' => 'voluntario', 'cuentas' => '']));
+        $suspendida = $gen->create_user(['auth' => 'manual', 'suspended' => 1]);
+        $this->assertSame(['cuenta'], audiencia::motivos_exclusion($suspendida, (object) ['activo' => 1,
+            'audiencia' => 'todos', 'cuentas' => 'manual']));
+        // es_objetivo es lo mismo que no tener motivos.
+        $this->assertTrue(audiencia::es_objetivo($manual, (object) ['activo' => 1, 'audiencia' => 'todos', 'cuentas' => 'manual']));
+    }
+
     public function test_matricula_inmediata_al_crear_y_cambiar(): void {
         $this->resetAfterTest();
         set_config('audiencia_auth', 'manual', 'local_aulasegura');
@@ -115,6 +138,8 @@ final class administracion_test extends \advanced_testcase {
 
     public function test_recordatorio(): void {
         $this->resetAfterTest();
+        // Fuera de una transacción el aviso sale en el momento (dentro, lo envía una tarea: ver mensaje_test).
+        $this->preventResetByRollback();
         set_config('audiencia_auth', 'manual', 'local_aulasegura');
         $gen = $this->getDataGenerator();
         $pendiente = $gen->create_user();

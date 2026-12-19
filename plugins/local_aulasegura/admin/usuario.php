@@ -25,6 +25,7 @@
 require_once(__DIR__ . '/../../../config.php');
 require_once($CFG->dirroot . '/user/profile/lib.php');
 
+use local_aulasegura\audiencia;
 use local_aulasegura\certificado;
 use local_aulasegura\curso;
 use local_aulasegura\notificador;
@@ -69,11 +70,16 @@ echo $OUTPUT->heading(get_string('cursos', 'local_aulasegura'), 2, 'aulasegura-s
 $tabla = new html_table();
 $tabla->head = [get_string('curso', 'local_aulasegura'), get_string('estado', 'local_aulasegura'), '%', ''];
 $puedegestionar = has_capability('local/aulasegura:gestionar', $contexto);
+$norecibe = [];
 foreach (curso::todos(true) as $cfg) {
-    if (
-        !is_enrolled(context_course::instance($cfg->courseid), $usuario, '', true)
-            && !certificado::ultimo($id, $cfg->codigo)
-    ) {
+    $matriculado = is_enrolled(context_course::instance($cfg->courseid), $usuario, '', true);
+    if (!$matriculado) {
+        $motivos = audiencia::motivos_exclusion($usuario, $cfg);
+        if ($motivos) {
+            $norecibe[] = [$cfg, $motivos];
+        }
+    }
+    if (!$matriculado && !certificado::ultimo($id, $cfg->codigo)) {
         continue;
     }
     $e = progreso::estado($id, $cfg);
@@ -90,6 +96,35 @@ foreach (curso::todos(true) as $cfg) {
     $tabla->data[] = [format_string($cfg->fullname), vista::estado($e['estado']), $e['porcentaje'] . ' %', $accion];
 }
 echo $tabla->data ? html_writer::table($tabla) : html_writer::div(get_string('persona_sincursos_ficha', 'local_aulasegura'), 'aulasegura-vacio');
+
+// Por qué no recibe los demás cursos del catálogo: el motivo más habitual es el tipo de cuenta o ser administrador.
+if (is_siteadmin($usuario)) {
+    echo $OUTPUT->notification(get_string('norecibe_administrador_ficha', 'local_aulasegura'), 'info', false);
+} else if ($norecibe) {
+    echo $OUTPUT->heading(get_string('norecibe', 'local_aulasegura'), 3, 'aulasegura-seccion');
+    $tabla = new html_table();
+    $tabla->attributes['class'] = 'generaltable aulasegura-norecibe';
+    $tabla->head = [get_string('curso', 'local_aulasegura'), get_string('norecibe_motivo', 'local_aulasegura'), ''];
+    foreach ($norecibe as [$cfg, $motivos]) {
+        $textos = [];
+        foreach ($motivos as $motivo) {
+            $a = (object) [
+                'tipo' => audiencia::nombre_metodo((string) $usuario->auth),
+                'tipos' => implode(', ', array_map([audiencia::class, 'nombre_metodo'], audiencia::metodos_curso($cfg))),
+                'departamento' => trim((string) $usuario->department) !== '' ? $usuario->department
+                    : get_string('norecibe_sindepartamento', 'local_aulasegura'),
+                'departamentos' => implode(', ', curso::departamentos((string) $cfg->audiencia) ?? []),
+            ];
+            $textos[] = s(get_string('norecibe_' . $motivo, 'local_aulasegura', $a));
+        }
+        $enlace = $puedegestionar ? html_writer::link(
+            new moodle_url('/local/aulasegura/admin/curso.php', ['courseid' => $cfg->courseid, 'tab' => 'audiencia']),
+            get_string('norecibe_cambiar', 'local_aulasegura')
+        ) : '';
+        $tabla->data[] = [format_string($cfg->fullname), implode('<br>', $textos), $enlace];
+    }
+    echo html_writer::table($tabla);
+}
 
 echo $OUTPUT->heading(get_string('certificados', 'local_aulasegura'), 2, 'aulasegura-seccion');
 $tabla = new html_table();

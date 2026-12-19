@@ -49,6 +49,11 @@
 ## Sin publicar — Correcciones
 
 - El código QR para registrar el TOTP (MFA) no se veía en modo oscuro: Moodle lo genera como PNG transparente con módulos negros. Ahora tiene siempre fondo blanco y margen, en modo claro y oscuro.
+- Al enviar la evaluación final salía «error/Message was not sent.» si el correo no se podía entregar (sin SMTP, como en una máquina de pruebas, o con el servidor caído). El certificado se emite dentro de la transacción del intento y Moodle manda los mensajes al confirmarla, fuera de cualquier control. Ahora el aviso del certificado (y los de caducidad y recordatorio, si se generan dentro de una transacción) lo envía una tarea en segundo plano un minuto después; si el correo falla queda en el registro del servidor, y la notificación en Moodle llega igual.
+- La sección **General** de los cursos importados o creados con el asistente estaba vacía: la introducción sólo iba al resumen del curso, que Moodle no muestra en la página del curso. Ahora la introducción, con sus imágenes, aparece también en General. Al actualizar se rellena en los cursos ya importados cuya sección General esté vacía; no se toca si alguien ya escribió en ella.
+- La ficha de una persona en el panel explica **por qué no recibe** cada curso: su tipo de cuenta no está en *A quién se publica* (con enlace para cambiarlo), su departamento no está entre los del curso, el curso es voluntario o la cuenta está suspendida. En una cuenta de administrador del sitio avisa de que los administradores nunca se matriculan. Así se ve enseguida, por ejemplo, que una cuenta local de pruebas no recibe un curso porque `AUDIENCIA_AUTH` sólo incluye Entra ID.
+- *Calificaciones* en modo oscuro: la tabla del informe de calificaciones de la persona salía con fondo blanco y el texto casi no se leía, porque Moodle fija esos colores en su CSS. Ahora usa los colores del modo oscuro.
+- El informe de calificaciones de la portada del sitio (perfil › Calificaciones de una cuenta de administración) mostraba «Error» en el total del curso. La portada no tiene calificaciones: se desactiva *Mostrar calificaciones* en ella, al configurar y al actualizar.
 
 ## 1.1.0 — 2026-12-17
 
