@@ -10,7 +10,7 @@
 ### Segundo factor de las cuentas locales
 
 - El aviso de que falta registrar el TOTP es fijo: sale en todas las páginas, en el idioma elegido, con el tiempo que queda y sin botón de cerrar. Antes salía una sola vez, al entrar, y se perdía al cambiar de idioma o de página.
-- Las cuentas locales que no registran un segundo factor en una hora desde su primer acceso **se suspenden solas** y se cierran sus sesiones (evento «Cuenta suspendida por no registrar el segundo factor»). Un administrador puede reactivarlas y empieza un plazo nuevo en el siguiente acceso. Los administradores del sitio no se suspenden, para no perder el acceso, pero siguen obligados a registrarlo. Al actualizar, las cuentas con el plazo vencido reciben uno nuevo.
+- Las cuentas locales que no registran un segundo factor en 24 horas desde su primer acceso (antes el plazo era de una hora y no se suspendían) **se suspenden solas** y se cierran sus sesiones (evento «Cuenta suspendida por no registrar el segundo factor»). Un administrador puede reactivarlas y empieza un plazo nuevo en el siguiente acceso. Los administradores del sitio no se suspenden, para no perder el acceso, pero siguen obligados a registrarlo. Al actualizar, las cuentas con el plazo vencido reciben uno nuevo.
 
 ### Correcciones
 

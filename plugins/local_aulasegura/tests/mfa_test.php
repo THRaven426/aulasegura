@@ -133,6 +133,8 @@ final class mfa_test extends \advanced_testcase {
             $this->assertStringContainsString('59 min', $html);
             $this->assertStringNotContainsString('btn-close', $html);
         }
+        set_config('graceperiod', DAYSECS, 'factor_grace');
+        $this->assertStringContainsString('23 h 59 min', $this->aviso());
         $this->factor($usuario->id, 'totp', time());
         unset($SESSION->local_aulasegura_totp_ok);
         $this->assertSame('', $this->aviso());

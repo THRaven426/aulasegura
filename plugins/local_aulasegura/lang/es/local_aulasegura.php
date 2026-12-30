@@ -708,7 +708,7 @@ Lo más sencillo es recuperar la IP {$a->nombre}: resérvala en el router o serv
 2. Ejecuta «sudo aulasegura configurar».
 3. Ejecuta «sudo aulasegura certificado»: el certificado HTTPS debe ser para la IP nueva.
 4. Si usas Entra ID, cambia la URI de redirección de la aplicación.';
-$string['mfa_plazo'] = 'Si no lo haces antes del {$a->hora} (quedan {$a->minutos} min), la cuenta se suspenderá.';
+$string['mfa_plazo'] = 'Si no lo haces antes del {$a->hora} (quedan {$a->queda}), la cuenta se suspenderá.';
 $string['mfa_registrar'] = 'Registrar ahora';
 $string['mfa_suspendida'] = 'Tu cuenta se ha suspendido porque no se registró una aplicación de autenticación (TOTP) a tiempo. Pide a un administrador que la reactive.';
 $string['evento_cuenta_suspendida_mfa'] = 'Cuenta suspendida por no registrar el segundo factor';

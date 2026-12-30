@@ -126,9 +126,10 @@ class mfa {
         $limite = self::limite((int) $USER->id);
         $texto = get_string('mfa_obligatorio', 'local_aulasegura');
         if ($limite !== null) {
+            $minutos = max(1, (int) ceil(($limite - time()) / MINSECS));
             $texto .= ' ' . get_string('mfa_plazo', 'local_aulasegura', (object) [
                 'hora' => userdate($limite, get_string('strftimedatetimeshort', 'core_langconfig')),
-                'minutos' => max(1, (int) ceil(($limite - time()) / MINSECS)),
+                'queda' => ($minutos >= 60 ? intdiv($minutos, 60) . ' h ' : '') . ($minutos % 60) . ' min',
             ]);
         }
         $url = new \moodle_url(self::REGISTRO, ['action' => 'setup', 'factor' => 'totp']);

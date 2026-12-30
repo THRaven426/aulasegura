@@ -261,7 +261,7 @@ Para enviarlo todo a un SIEM: pon `SYSLOG_REMOTO="siem.empresa.local:514"` en `/
 
 ## Cuentas locales sin segundo factor
 
-Una cuenta local tiene **una hora desde su primer acceso** para registrar el TOTP. Mientras tanto ve un aviso fijo con el tiempo que queda y no puede usar el resto de la plataforma. Si no lo registra, una tarea que se ejecuta cada cinco minutos la suspende, cierra sus sesiones y lo deja en la auditoría.
+Una cuenta local tiene **24 horas desde su primer acceso** para registrar el TOTP. Mientras tanto ve un aviso fijo con el tiempo que queda y no puede usar el resto de la plataforma. Si no lo registra, una tarea que se ejecuta cada cinco minutos la suspende, cierra sus sesiones y lo deja en la auditoría.
 
 - **Reactivarla**: *Administración del sitio > Usuarios > Examinar lista de usuarios*, icono del ojo. El plazo empieza de nuevo en su siguiente acceso.
 - `aulasegura mfa-restablecer` también da un plazo nuevo.

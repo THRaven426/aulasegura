@@ -266,6 +266,6 @@ Entra ID no es necesario para instalar ni para revisar la plataforma: sin él s�
 
 1. Crea cuentas locales en Administración del sitio > Usuarios > Añadir usuario (rellena el departamento si usas audiencias por departamento).
 2. Añade a `/etc/aulasegura/aulasegura.conf` la línea `AUDIENCIA_AUTH="oidc,manual"` y ejecuta `sudo aulasegura configurar`: las cuentas locales pasan a recibir los cursos obligatorios.
-3. Cada cuenta local registra su TOTP en el primer inicio de sesión, igual que la de seguridad. Si no lo hace en una hora, se suspende.
+3. Cada cuenta local registra su TOTP en el primer inicio de sesión, igual que la de seguridad. Si no lo hace en 24 horas, se suspende.
 
 En producción deja `AUDIENCIA_AUTH="oidc"` para que sólo la plantilla sincronizada desde Entra ID reciba los cursos.
