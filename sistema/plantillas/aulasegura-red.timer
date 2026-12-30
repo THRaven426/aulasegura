@@ -1,0 +1,10 @@
+[Unit]
+Description=Aula Segura - comprobación de la IP del servidor cada dos minutos
+
+[Timer]
+OnBootSec=3min
+OnUnitActiveSec=2min
+AccuracySec=15s
+
+[Install]
+WantedBy=timers.target

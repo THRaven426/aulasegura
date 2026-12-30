@@ -387,7 +387,7 @@ set_config('goodauth', 'oidc', 'factor_auth');
 set_config('enabled', 1, 'factor_grace');
 set_config('weight', 100, 'factor_grace');
 set_config('forcesetup', 1, 'factor_grace');
-set_config('graceperiod', 3600, 'factor_grace');
+set_config('graceperiod', DAYSECS, 'factor_grace');
 foreach (['nosetup', 'iprange', 'email', 'token', 'cohort', 'role', 'admin', 'capability', 'sms'] as $f) {
     set_config('enabled', 0, 'factor_' . $f);
 }

@@ -32,6 +32,7 @@ Todas las órdenes se ejecutan como root (`sudo aulasegura ...`) y quedan regist
 | `versiones restablecer [moodle\|o365] [--si]` | Vuelve a las versiones de esta versión de Aula Segura |
 | `mantenimiento on/off` | Modo mantenimiento |
 | `cron` | Ejecuta las tareas programadas ahora |
+| `vigilar-ip` | Comprueba si ha cambiado la IP del servidor y avisa. La ejecuta un temporizador cada dos minutos (ver [Cambio de IP](#cambio-de-ip-del-servidor)) |
 | `prueba` | Prueba de aceptación: crea dos usuarios temporales, simula aprobar, suspender, notificar, caducar, repetir y revocar, y los borra |
 
 ## Roles
@@ -258,6 +259,30 @@ Para enviarlo todo a un SIEM: pon `SYSLOG_REMOTO="siem.empresa.local:514"` en `/
 
 `aulasegura estado` muestra su caducidad. Para renovarlo: `sudo aulasegura certificado`, con el PEM o PFX nuevo. Si nginx rechazara el nuevo, el anterior queda en `/etc/aulasegura/tls/*.pem.<fecha>`.
 
+## Cuentas locales sin segundo factor
+
+Una cuenta local tiene **24 horas desde su primer acceso** para registrar el TOTP. Mientras tanto ve un aviso fijo con el tiempo que queda y no puede usar el resto de la plataforma. Si no lo registra, una tarea que se ejecuta cada cinco minutos la suspende, cierra sus sesiones y lo deja en la auditoría.
+
+- **Reactivarla**: *Administración del sitio > Usuarios > Examinar lista de usuarios*, icono del ojo. El plazo empieza de nuevo en su siguiente acceso.
+- `aulasegura mfa-restablecer` también da un plazo nuevo.
+- No se suspenden las cuentas de Entra ID, las que nunca han entrado, las que tienen una llave de seguridad ni los administradores del sitio.
+
+## Cambio de IP del servidor
+
+`aulasegura-red.timer` ejecuta `aulasegura vigilar-ip` cada dos minutos y compara la IP con la que tenía el servidor al instalar o en el último `configurar`. Si el sitio usa una IP como dirección, vigila esa IP. Si ya no la tiene:
+
+1. Lo registra en `operaciones.log` y en la auditoría (y en el syslog remoto, si lo hay).
+2. Muestra un mensaje al iniciar sesión en el servidor, por consola o SSH.
+3. Si el cambio sigue en la comprobación siguiente, avisa a los administradores del sitio por notificación y correo (necesita SMTP), como mucho una vez por hora. Si el correo falla no se reintenta; la notificación queda en la plataforma.
+4. `aulasegura comprobar` y `aulasegura estado` lo marcan como fallo.
+
+Cómo resolverlo:
+
+- **El sitio usa un nombre DNS**: cambia el registro DNS a la IP nueva y ejecuta `sudo aulasegura configurar` para darla por buena.
+- **El sitio usa una IP**: recupera la anterior (reserva DHCP o IP fija). Para usar la nueva, ponla en `FQDN` en `/etc/aulasegura/aulasegura.conf` y ejecuta `sudo aulasegura configurar` y `sudo aulasegura certificado`. Cambia también la URI de redirección en Entra ID si lo usas.
+
+Si el servidor recupera su IP, el aviso se retira solo. No se vigila una IP que nunca ha sido del equipo (NAT) ni `localhost`.
+
 ## Incidencias frecuentes
 
 | Síntoma | Causa probable | Solución |
@@ -271,4 +296,5 @@ Para enviarlo todo a un SIEM: pon `SYSLOG_REMOTO="siem.empresa.local:514"` en `/
 | `restaurar` dice que la firma no es válida | Copia de otro servidor o manipulada | Con la pública del servidor de origen: `--clave-publica RUTA`. Si la copia es anterior a la firma: `--sin-firma` |
 | `actualizar` se detiene en las comprobaciones previas | Prueba de aceptación que ya fallaba, sitio que no responde o falta de espacio | Corrige la causa (no se ha cambiado nada) o usa `--sin-prueba` si la instalación no tiene los cursos incluidos |
 | El sitio sigue en mantenimiento tras una actualización fallida | Falló también la vuelta atrás | Sigue las instrucciones que mostró la orden ([Vuelta atrás](#vuelta-atrás)) |
+| El sitio deja de abrirse tras reiniciar el servidor o el router | IP por DHCP | [Cambio de IP del servidor](#cambio-de-ip-del-servidor) |
 | No puedo entrar por SSH desde una IP nueva | `SSH_ORIGEN` | Desde la consola del servidor, añade la red a `SSH_ORIGEN` y `sudo aulasegura configurar` |

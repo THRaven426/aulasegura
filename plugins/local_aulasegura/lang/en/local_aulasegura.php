@@ -690,3 +690,26 @@ $string['norecibe_tipo'] = 'Their account type ({$a->tipo}) is not one of those 
 $string['norecibe_voluntario'] = 'Voluntary: people enrol themselves from My training, under "Available optional training".';
 $string['ajustes_panel_ayuda'] = 'Organisation, certificate signatory, sessions, notices and auditing. The site name, email and Entra ID are configured on the server with "aulasegura configurar".';
 $string['nochangestosave'] = 'There were no changes to save.';
+$string['messageprovider:servidor'] = 'Server notices (administrators)';
+$string['msg_ip_asunto'] = 'The server IP address has changed: {$a->actual}';
+$string['msg_ip_cuerpo_dns'] = 'The IP address of the training server has changed from {$a->anterior} to {$a->actual}.
+
+If the DNS record of {$a->nombre} still points to the old one, nobody will be able to sign in. What to do:
+
+1. Check that the DNS record of {$a->nombre} points to {$a->actual}.
+2. On the server, run "sudo aulasegura configurar" to accept the new address.
+
+To prevent it from happening again, reserve the address in the router or DHCP server, or set a static one on the server.';
+$string['msg_ip_cuerpo_ip'] = 'The IP address of the training server has changed from {$a->anterior} to {$a->actual}. The site is configured with {$a->nombre}, so nobody can sign in.
+
+The simplest fix is to get {$a->nombre} back: reserve it in the router or DHCP server, or set it as static on the server. If you prefer to use the new one:
+
+1. In /etc/aulasegura/aulasegura.conf, set FQDN="{$a->actual}".
+2. Run "sudo aulasegura configurar".
+3. Run "sudo aulasegura certificado": the HTTPS certificate must be for the new address.
+4. If you use Entra ID, change the redirect URI of the application.';
+$string['mfa_plazo'] = 'If you do not do it before {$a->hora} ({$a->queda} left), the account will be suspended.';
+$string['mfa_registrar'] = 'Register now';
+$string['mfa_suspendida'] = 'Your account has been suspended because no authenticator app (TOTP) was registered in time. Ask an administrator to reactivate it.';
+$string['evento_cuenta_suspendida_mfa'] = 'Account suspended for not registering the second factor';
+$string['tarea_suspender_sin_mfa'] = 'Suspend local accounts without a second factor';

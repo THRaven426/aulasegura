@@ -746,3 +746,27 @@ html[lang|="pt"] .aulasegura-i18n:has(> [lang="pt"]) > [lang]:not([lang="pt"]) {
 .aulasegura-contenido .dataformatselector .form-select {
     width: auto;
 }
+
+/* Aviso fijo de segundo factor sin registrar: siempre visible bajo la barra superior y sin botón de cerrar. */
+.aulasegura-mfa-aviso {
+    position: sticky;
+    top: 0;
+    z-index: 1020;
+    padding: .75rem 1rem;
+    background: #a4161a;
+    color: #fff;
+    font-weight: 600;
+    text-align: center;
+}
+.aulasegura-mfa-aviso:has(~ .navbar.fixed-top) {
+    top: 60px;
+    margin-top: 60px;
+}
+.aulasegura-mfa-aviso ~ #page.drawers {
+    margin-top: 0;
+}
+.aulasegura-mfa-aviso a.aulasegura-mfa-enlace {
+    color: #fff;
+    text-decoration: underline;
+    white-space: nowrap;
+}

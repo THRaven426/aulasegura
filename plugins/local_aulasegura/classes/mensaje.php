@@ -102,7 +102,7 @@ class mensaje {
                 $mensaje->$campo = $datos->$campo;
             }
         }
-        if (!in_array($mensaje->name, ['certificado', 'caducidad', 'recordatorio'], true)) {
+        if (!in_array($mensaje->name, ['certificado', 'caducidad', 'recordatorio', 'servidor'], true)) {
             return false;
         }
         // Ya fuera de la petición de la persona: se envía aquí aunque la tarea corra dentro de una transacción.

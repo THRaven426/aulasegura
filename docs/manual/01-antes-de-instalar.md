@@ -13,6 +13,7 @@ Al final hay una [lista de comprobación](#lista-de-comprobación) para imprimir
 
 **Qué pedir**
 
+- Una **IP que no cambie** para el servidor: fija o reservada en el DHCP. El instalador avisa si la recibe por DHCP.
 - Que el equipo de red cree el registro DNS que apunte a la IP del servidor.
 - Un **certificado HTTPS** para ese nombre, emitido por una CA pública o por la CA interna de la organización (los equipos del personal deben confiar en ella). Vale en cualquiera de estos formatos:
   - **PEM**: tres ficheros, el certificado, su **clave privada** (sin contraseña) y la **cadena** de certificados intermedios.

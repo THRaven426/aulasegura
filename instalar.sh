@@ -118,7 +118,7 @@ lista_paquetes() {
     PAQUETES=(nginx "php$AS_PHPV-fpm" "php$AS_PHPV-cli" "php$AS_PHPV-pgsql" "php$AS_PHPV-curl" "php$AS_PHPV-gd"
         "php$AS_PHPV-intl" "php$AS_PHPV-mbstring" "php$AS_PHPV-xml" "php$AS_PHPV-zip" "php$AS_PHPV-soap"
         "php$AS_PHPV-bcmath" "php$AS_PHPV-readline" "php$AS_PHPV-opcache" "postgresql-$AS_PG" "postgresql-client-$AS_PG" git unzip
-        composer ghostscript openssl ca-certificates sudo rsyslog logrotate unattended-upgrades file curl gnupg)
+        composer ghostscript openssl ca-certificates sudo iproute2 rsyslog logrotate unattended-upgrades file curl gnupg)
     if [[ "${ANTIVIRUS:-si}" =~ ^([Ss][IiÍí]|[Yy][Ee][Ss])$ ]]; then
         PAQUETES+=(clamav clamav-daemon)
     fi
@@ -356,6 +356,17 @@ comprobar_fqdn() {
     fi
 }
 
+# IP fija o por DHCP. Con una IP como dirección del sitio se comprueba ésa; si no, la principal del equipo.
+comprobar_ip() {
+    local linea
+    linea="$(red_diagnostico "${1:-}")"
+    case "$linea" in
+        '') ;;
+        ok*) comp ok "Dirección IP" "${linea#*|}" ;;
+        *) comp aviso "Dirección IP" "${linea#*|}" ;;
+    esac
+}
+
 probar_hosts() {
     local dir="$1" h
     shift
@@ -423,6 +434,7 @@ comprobacion_previa() {
     else
         comprobar_fqdn "$(hostname -f 2>/dev/null || hostname)" "nombre del equipo"
     fi
+    comprobar_ip "${FQDN:-}"
     comprobar_conexiones
     echo
     if (( COMP_FALLOS )); then
@@ -608,11 +620,12 @@ plan_mostrar() {
         ui_fila aviso "Origen SSH" "CUALQUIERA: SSH queda abierto a todo Internet o a toda la red. Indica SSH_ORIGEN con la red de administración."
     fi
     comprobar_fqdn "$FQDN"
+    comprobar_ip "$FQDN"
 
     paquetes_pendientes
     servicios=(nginx "php$AS_PHPV-fpm" "postgresql (clúster $AS_PG)" rsyslog)
     [[ "${ANTIVIRUS,,}" =~ ^(si|sí|yes)$ ]] && servicios+=(clamav-daemon clamav-freshclam)
-    con_systemd && servicios+=(fail2ban chrony aulasegura-cron.timer)
+    con_systemd && servicios+=(fail2ban chrony aulasegura-cron.timer aulasegura-red.timer)
     con_systemd && nucleo_con_auditoria && servicios+=(auditd)
     con_systemd && [[ "$COPIAS" != "no" ]] && servicios+=(aulasegura-copia.timer)
     ficheros=("$AS_ETC/" "/etc/nginx/sites-available/aulasegura (quita default)"
@@ -981,6 +994,7 @@ tareas() {
     if con_systemd; then
         systemctl enable --now aulasegura-cron.timer >/dev/null 2>&1
         copias_temporizador_aplicar || aviso "No se pudo activar aulasegura-copia.timer."
+        red_temporizador_aplicar || aviso "No se pudo activar aulasegura-red.timer."
         if [[ "$COPIAS" == "no" ]]; then
             ok "Cron cada minuto con systemd (copias de Aula Segura desactivadas: COPIAS=no)"
         else
@@ -1119,7 +1133,7 @@ verificacion_final() {
         verif ok "Extensiones PHP" "$("$AS_PHP" -r 'echo PHP_VERSION;' 2>/dev/null): todas las necesarias cargadas"
     fi
     [[ "${ANTIVIRUS:-no}" =~ ^([Ss][IiÍí]|[Yy][Ee][Ss])$ ]] && servicios+=(clamav-daemon)
-    con_systemd && servicios+=(rsyslog aulasegura-cron.timer fail2ban)
+    con_systemd && servicios+=(rsyslog aulasegura-cron.timer aulasegura-red.timer fail2ban)
     if con_systemd; then
         if nucleo_con_auditoria; then
             servicios+=(auditd)
@@ -1171,6 +1185,7 @@ verificacion_final() {
 }
 
 resumen() {
+    local red
     echo
     ui_cabecera "Instalación completada"
     ui_fila info "Dirección" "$(url_sitio)/"
@@ -1198,6 +1213,10 @@ resumen() {
     fi
     if [[ -z "${SSH_ORIGEN:-}" ]]; then
         aviso "SSH admite conexiones desde cualquier origen: fija SSH_ORIGEN en $AS_CONF y ejecuta «aulasegura configurar»."
+    fi
+    red="$(red_diagnostico "$FQDN")"
+    if [[ "$red" == dhcp* ]]; then
+        aviso "IP del servidor: ${red#*|}. Si cambia, se avisará a los administradores."
     fi
     echo
     nota "Comprobación de los controles de seguridad en cualquier momento: aulasegura comprobar"

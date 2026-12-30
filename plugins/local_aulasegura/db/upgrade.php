@@ -149,5 +149,12 @@ function xmldb_local_aulasegura_upgrade($oldversion) {
         upgrade_plugin_savepoint(true, 2026121900, 'local', 'aulasegura');
     }
 
+    if ($oldversion < 2026123001) {
+        // Las cuentas locales sin segundo factor se suspenden al acabar el plazo: las que ya lo tenían vencido
+        // empiezan uno nuevo en su siguiente acceso, para que vean el aviso antes.
+        $DB->delete_records_select('tool_mfa', "factor = 'grace'");
+        upgrade_plugin_savepoint(true, 2026123001, 'local', 'aulasegura');
+    }
+
     return true;
 }

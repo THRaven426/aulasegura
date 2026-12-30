@@ -207,6 +207,15 @@ Antes de recargar, la configuración se valida con `sshd -t`; si no es válida, 
 
 Si el nombre (`FQDN`) no resuelve desde el propio servidor, `configurar` lo añade a `/etc/hosts` y lo avisa. Moodle lo necesita para sus comprobaciones internas de seguridad.
 
+## IP del servidor
+
+La IP debe ser siempre la misma: si cambia, el DNS (o la propia dirección, si el sitio usa una IP) deja de llevar al servidor. El instalador comprueba si la ha dado un servidor DHCP y lo avisa. No la cambia, porque un error en la red del servidor puede dejarlo sin conexión. Para fijarla, elige una:
+
+- **Reserva en el router o servidor DHCP** (recomendada): asocia la IP actual a la MAC que muestra el instalador. No hay que tocar el servidor. El aviso seguirá apareciendo, porque desde el servidor no se puede saber si hay una reserva.
+- **IP fija en el servidor** con netplan (`/etc/netplan/`). Usa `sudo netplan try`, que deshace el cambio si pierdes la conexión, y una IP fuera del rango que reparte el DHCP.
+
+Después de instalar, `aulasegura-red.timer` comprueba la IP cada dos minutos. Qué ocurre si cambia, en [operacion.md](operacion.md#cambio-de-ip-del-servidor).
+
 ## Dónde queda cada cosa
 
 | Ruta | Contenido |
@@ -257,6 +266,6 @@ Entra ID no es necesario para instalar ni para revisar la plataforma: sin él s�
 
 1. Crea cuentas locales en Administración del sitio > Usuarios > Añadir usuario (rellena el departamento si usas audiencias por departamento).
 2. Añade a `/etc/aulasegura/aulasegura.conf` la línea `AUDIENCIA_AUTH="oidc,manual"` y ejecuta `sudo aulasegura configurar`: las cuentas locales pasan a recibir los cursos obligatorios.
-3. Cada cuenta local registra su TOTP en el primer inicio de sesión, igual que la de seguridad.
+3. Cada cuenta local registra su TOTP en el primer inicio de sesión, igual que la de seguridad. Si no lo hace en 24 horas, se suspende.
 
 En producción deja `AUDIENCIA_AUTH="oidc"` para que sólo la plantilla sincronizada desde Entra ID reciba los cursos.
