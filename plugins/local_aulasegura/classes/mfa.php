@@ -184,14 +184,13 @@ class mfa {
      * @return bool Si se ha suspendido.
      */
     public static function suspender(int $userid): bool {
-        global $CFG, $DB, $USER;
-        require_once($CFG->dirroot . '/user/lib.php');
+        global $DB, $USER;
         $limite = self::limite($userid);
         $usuario = $DB->get_record('user', ['id' => $userid, 'deleted' => 0, 'suspended' => 0], 'id, auth');
         if (!$usuario || $limite === null || $limite > time() || in_array($usuario->auth, self::accesos_exentos(), true)) {
             return false;
         }
-        user_update_user((object) ['id' => $userid, 'suspended' => 1], false);
+        \core\user::update_user((object) ['id' => $userid, 'suspended' => 1], false);
         self::reiniciar_plazo($userid);
         event\cuenta_suspendida_mfa::create([
             'context' => \context_system::instance(),
