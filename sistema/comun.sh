@@ -865,8 +865,8 @@ plantillas_aplicar() {
     [[ -f "$cron" ]] || cron="$AS_MOODLE/public/admin/cli/cron.php"
     if con_systemd; then
         local u
-        for u in aulasegura-cron.service aulasegura-cron.timer aulasegura-copia.service aulasegura-copia.timer aulasegura-aviso@.service; do
-            sed -e "s|@CRON@|$cron|g" -e "s|@USUARIO_WEB@|$AS_USUARIO_WEB|g" -e "s|@PHP@|$AS_PHP|g" "$pl/$u" > "/etc/systemd/system/$u"
+        for u in aulasegura-cron.service aulasegura-cron.timer aulasegura-copia.service aulasegura-copia.timer aulasegura-red.service aulasegura-red.timer aulasegura-aviso@.service; do
+            sed -e "s|@CRON@|$cron|g" -e "s|@USUARIO_WEB@|$AS_USUARIO_WEB|g" -e "s|@PHP@|$AS_PHP|g" -e "s|@REPO@|$AS_REPO|g" "$pl/$u" > "/etc/systemd/system/$u"
         done
         systemctl daemon-reload
     fi
@@ -1599,6 +1599,120 @@ fqdn_local_asegurar() {
     [[ -z "$(getent ahosts "$fqdn" 2>/dev/null)" ]] || return 0
     printf '127.0.1.1\t%s\t# Aula Segura: el servidor debe poder llegar a su propio nombre\n' "$fqdn" >> /etc/hosts
     aviso "$fqdn no resolvía desde el servidor: añadido a /etc/hosts (127.0.1.1). Dalo de alta también en el DNS."
+}
+
+# Vigilancia de la IP del servidor (aulasegura-red.timer): estado y aviso que muestra Ubuntu al iniciar sesión.
+AS_RED_ESTADO="${AS_RED_ESTADO:-/var/lib/aulasegura/ip-servidor.conf}"
+AS_RED_MOTD="${AS_RED_MOTD:-/run/motd.d/90-aulasegura-ip}"
+
+# IPv4 de las interfaces, una por línea: «IP INTERFAZ dhcp|fija». El núcleo marca «dynamic» las que caducan (DHCP).
+red_direcciones() {
+    LC_ALL=C ip -4 -o addr show 2>/dev/null | awk '{
+        split($4, ip, "/"); tipo = "fija"
+        for (i = 5; i <= NF; i++) if ($i == "dynamic") tipo = "dhcp"
+        print ip[1], $2, tipo}'
+}
+
+red_ip_local() {
+    red_direcciones | awk -v ip="$1" '$1 == ip {e = 1} END {exit !e}'
+}
+
+# IP principal del servidor e interfaz («IP INTERFAZ»): la de la ruta por defecto con menor métrica. Sin ruta por
+# defecto, la primera que no sea local, de contenedores, de máquinas virtuales ni de una VPN. Vacío si no hay red.
+red_principal() {
+    local ruta interfaz="" ip=""
+    ruta="$(LC_ALL=C ip -4 -o route show default 2>/dev/null | awk '{
+        dev = ""; src = "-"; m = 0
+        for (i = 1; i < NF; i++) {
+            if ($i == "dev") dev = $(i + 1)
+            if ($i == "src") src = $(i + 1)
+            if ($i == "metric") m = $(i + 1)
+        }
+        if (dev != "" && (mejor == "" || m + 0 < min)) {mejor = dev " " src; min = m + 0}
+    } END {print mejor}')"
+    if [[ -n "$ruta" ]]; then
+        interfaz="${ruta%% *}"; ip="${ruta##* }"
+        [[ "$ip" != "-" ]] || ip="$(red_direcciones | awk -v d="$interfaz" '$2 == d && !e {print $1; e = 1}')"
+    else
+        read -r ip interfaz < <(red_direcciones \
+            | awk '$1 !~ /^127\./ && $2 !~ /^(docker|br-|veth|virbr|lxc|lxd|tun|tap|wg)/ && !e {print $1, $2; e = 1}') || true
+    fi
+    ipv4_valida "$ip" || return 0
+    printf '%s %s\n' "$ip" "$interfaz"
+}
+
+# La IP la ha dado un servidor DHCP: dirección con caducidad o ruta por defecto recibida por DHCP para esa IP.
+red_por_dhcp() {
+    local ip="$1" interfaz tipo
+    read -r interfaz tipo < <(red_direcciones | awk -v ip="$ip" '$1 == ip && !e {print $2, $3; e = 1}') || true
+    [[ -n "$interfaz" ]] || return 1
+    [[ "$tipo" == "dhcp" ]] && return 0
+    LC_ALL=C ip -4 -o route show default dev "$interfaz" 2>/dev/null \
+        | awk -v ip="$ip" '/ proto dhcp( |$)/ {src = ""; for (i = 1; i < NF; i++) if ($i == "src") src = $(i + 1)
+            if (src == "" || src == ip) e = 1} END {exit !e}'
+}
+
+red_interfaz_de() {
+    red_direcciones | awk -v ip="$1" '$1 == ip && !e {print $2; e = 1}'
+}
+
+# Estado de la IP para el instalador y «comprobar», como «estado|texto». Vacío si el sitio sólo es local.
+red_diagnostico() {
+    local fqdn="$1" ip="" interfaz mac
+    [[ "${fqdn,,}" != "localhost" && "$fqdn" != 127.* ]] || return 0
+    if ! command -v ip >/dev/null 2>&1; then
+        printf 'aviso|no se puede comprobar si es fija (falta la orden «ip», paquete iproute2)\n'
+        return 0
+    fi
+    read -r ip _ < <(red_principal) || true
+    if ipv4_valida "$fqdn"; then
+        if ! red_ip_local "$fqdn"; then
+            printf 'aviso|%s no es de ninguna interfaz de este equipo%s: sólo es correcto si otro equipo se la redirige (NAT)\n' \
+                "$fqdn" "${ip:+ (tiene $ip)}"
+            return 0
+        fi
+        ip="$fqdn"
+    fi
+    if [[ -z "$ip" ]]; then
+        printf 'aviso|no se encuentra ninguna IPv4 de red\n'
+        return 0
+    fi
+    interfaz="$(red_interfaz_de "$ip")"
+    if red_por_dhcp "$ip"; then
+        mac="$(cat "/sys/class/net/$interfaz/address" 2>/dev/null || true)"
+        printf 'dhcp|%s (%s) asignada por DHCP: puede cambiar y dejar el sitio inaccesible. Resérvala en el router o servidor DHCP%s o ponla fija; si ya está reservada, no hay que hacer nada\n' \
+            "$ip" "$interfaz" "${mac:+ (MAC $mac)}"
+    else
+        printf 'ok|%s (%s), fija\n' "$ip" "$interfaz"
+    fi
+}
+
+red_cambio_pasos() {
+    local fqdn="$1" ip="$2"
+    if ipv4_valida "$fqdn"; then
+        printf 'Recupera la IP %s o cambia la dirección del sitio: pon FQDN="%s" en %s y ejecuta «sudo aulasegura configurar» y «sudo aulasegura certificado».' "$fqdn" "$ip" "$AS_CONF"
+    else
+        printf 'Comprueba que el DNS de %s apunta a %s y ejecuta «sudo aulasegura configurar» para dar por buena la IP nueva.' "$fqdn" "$ip"
+    fi
+}
+
+red_estado_guardar() {
+    install -d -m 0755 "$(dirname "$AS_RED_ESTADO")"
+    conf_poner "$1" "$2" "$AS_RED_ESTADO"
+}
+
+# IP que tenía el servidor si ya no la tiene; vacío si no ha cambiado o no se sabe.
+red_ip_perdida() {
+    local ref
+    [[ -f "$AS_RED_ESTADO" && "$(conf_valor NOMBRE "$AS_RED_ESTADO")" == "$1" ]] || return 0
+    ref="$(conf_valor REFERENCIA "$AS_RED_ESTADO")"
+    ipv4_valida "$ref" || return 0
+    red_ip_local "$ref" || printf '%s' "$ref"
+}
+
+red_temporizador_aplicar() {
+    con_systemd || return 0
+    systemctl enable --now aulasegura-red.timer >/dev/null 2>&1
 }
 
 AS_ENTRA_DIR="$AS_ETC/entra"

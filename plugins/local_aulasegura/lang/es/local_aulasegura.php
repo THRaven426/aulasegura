@@ -690,3 +690,21 @@ $string['norecibe_tipo'] = 'Su tipo de cuenta ({$a->tipo}) no está entre los qu
 $string['norecibe_voluntario'] = 'Es voluntario: la persona se inscribe en Mi formación, apartado «Formación voluntaria disponible».';
 $string['ajustes_panel_ayuda'] = 'Organización, firmante de los certificados, sesiones, avisos y auditoría. El nombre, el correo y Entra ID se configuran en el servidor con «aulasegura configurar».';
 $string['nochangestosave'] = 'No había cambios que guardar.';
+$string['messageprovider:servidor'] = 'Avisos del servidor (administradores)';
+$string['msg_ip_asunto'] = 'La IP del servidor ha cambiado: {$a->actual}';
+$string['msg_ip_cuerpo_dns'] = 'La IP del servidor de formación ha cambiado de {$a->anterior} a {$a->actual}.
+
+Si el DNS de {$a->nombre} sigue apuntando a la anterior, nadie podrá entrar. Qué hacer:
+
+1. Comprueba que el registro DNS de {$a->nombre} apunta a {$a->actual}.
+2. En el servidor, ejecuta «sudo aulasegura configurar» para dar por buena la IP nueva.
+
+Para que no vuelva a pasar, reserva la IP en el router o servidor DHCP, o ponla fija en el servidor.';
+$string['msg_ip_cuerpo_ip'] = 'La IP del servidor de formación ha cambiado de {$a->anterior} a {$a->actual}. El sitio está configurado con {$a->nombre}, así que nadie puede entrar.
+
+Lo más sencillo es recuperar la IP {$a->nombre}: resérvala en el router o servidor DHCP, o ponla fija en el servidor. Si prefieres usar la nueva:
+
+1. En /etc/aulasegura/aulasegura.conf, pon FQDN="{$a->actual}".
+2. Ejecuta «sudo aulasegura configurar».
+3. Ejecuta «sudo aulasegura certificado»: el certificado HTTPS debe ser para la IP nueva.
+4. Si usas Entra ID, cambia la URI de redirección de la aplicación.';

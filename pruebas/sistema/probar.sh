@@ -835,7 +835,7 @@ salida="$(AS_CONF_PRUEBA="$cc" bash -c 'source "$1"; AS_CONF="$AS_CONF_PRUEBA"; 
     && bien "comprobar con COPIAS=no: aviso informativo, sin fallos de copias" || mal "comprobar con COPIAS=no" "$salida"
 salida="$(AS_CONF_PRUEBA="$cc" bash -c 'source "$1"; AS_CONF="$AS_CONF_PRUEBA"; rsync() { echo RSYNC; }; copia_remota /tmp/copia' _ "$RAIZ/sistema/aulasegura" 2>&1)"; rc=$?
 [[ "$rc" == 0 && "$salida" == *"se ignora COPIAS_REMOTO"* && "$salida" != *RSYNC* ]] && bien "COPIAS=no: COPIAS_REMOTO se ignora con aviso" || mal "COPIAS=no: COPIAS_REMOTO se ignora" "$salida"
-activos() { AS_CONF_PRUEBA="$1" bash -c 'source "$1"; AS_CONF="$AS_CONF_PRUEBA"; con_systemd() { return 0; }; systemctl() { [[ "$*" == *cron* ]]; }; temporizadores_activos' _ "$RAIZ/sistema/aulasegura"; }
+activos() { AS_CONF_PRUEBA="$1" bash -c 'source "$1"; AS_CONF="$AS_CONF_PRUEBA"; con_systemd() { return 0; }; systemctl() { [[ "$*" == *cron* || "$*" == *red.timer* ]]; }; temporizadores_activos' _ "$RAIZ/sistema/aulasegura"; }
 cierto "COPIAS=no: basta el temporizador de cron" activos "$cc"
 printf 'COPIAS="si"\n' >> "$cc"
 falso "COPIAS=si: hace falta también el de copias" activos "$cc"
@@ -1011,6 +1011,100 @@ if command -v git >/dev/null 2>&1; then
 else
     saltar "versión publicada" "no hay git"
 fi
+seccion "IP del servidor: DHCP y aviso de cambios (ip y Moodle simulados)"
+cat > "$TMP/red.sh" <<'EOF'
+source "$RAIZ/sistema/aulasegura"
+set +eE; trap - ERR
+COMPROBAR_R=0 COMPROBAR_FALLOS=0 COMPROBAR_AVISOS=0
+AS_CONF="$RED/c.conf" AS_RED_ESTADO="$RED/estado.conf" AS_RED_MOTD="$RED/motd.d/aviso"
+ip() {
+    case "$*" in
+        *"addr show"*) cat "$RED/addr" ;;
+        *"route show default dev "*) grep "dev ${*: -1} " "$RED/route" ;;
+        *"route show default"*) cat "$RED/route" ;;
+    esac
+}
+registrar() { echo "$*" >> "$RED/registro"; }
+as_cli() { [[ ! -e "$RED/fallo-moodle" ]] || return 1; echo "$*" >> "$RED/avisos"; }
+"$@"
+EOF
+red() { RED="$TMP/red" RAIZ="$RAIZ" bash "$TMP/red.sh" "$@"; }
+red_poner() { # IP dhcp|fija
+    local din=""; [[ "$2" == dhcp ]] && din="dynamic "
+    printf '1: lo    inet 127.0.0.1/8 scope host lo\\       valid_lft forever preferred_lft forever\n2: eth0    inet %s/24 brd 192.168.1.255 scope global %seth0\\       valid_lft 86000sec preferred_lft 86000sec\n' "$1" "$din" > "$TMP/red/addr"
+    printf 'default via 192.168.1.1 dev eth0 metric 100 \n' > "$TMP/red/route"
+}
+red_limpiar() { rm -rf "$TMP/red"; mkdir -p "$TMP/red"; printf 'FQDN="%s"\n' "$1" > "$TMP/red/c.conf"; }
+lineas() { if [[ -f "$1" ]]; then wc -l < "$1"; else echo 0; fi; }
+if command -v ip >/dev/null 2>&1; then
+    red_limpiar formacion.local
+    red_poner 192.168.1.50 fija
+    igual "IP principal e interfaz" "$(red red_principal)" "192.168.1.50 eth0"
+    igual "IP fija" "$(red red_diagnostico formacion.local)" "ok|192.168.1.50 (eth0), fija"
+    red_poner 192.168.1.50 dhcp
+    [[ "$(red red_diagnostico formacion.local)" == "dhcp|192.168.1.50 (eth0) asignada por DHCP"* ]] && bien "IP por DHCP (dirección con caducidad)" || mal "IP por DHCP (dirección con caducidad)"
+    [[ "$(red red_diagnostico 192.168.1.50)" == "dhcp|"* ]] && bien "IP por DHCP cuando el sitio usa la IP" || mal "IP por DHCP cuando el sitio usa la IP"
+    [[ "$(red red_diagnostico 203.0.113.9)" == "aviso|203.0.113.9 no es de ninguna interfaz"*"(tiene 192.168.1.50)"* ]] && bien "IP que no es del equipo: aviso" || mal "IP que no es del equipo: aviso"
+    igual "localhost: nada que comprobar" "$(red red_diagnostico localhost)" ""
+    red_poner 192.168.1.50 fija
+    printf 'default via 192.168.1.1 dev eth0 proto dhcp src 192.168.1.50 metric 100 \n' > "$TMP/red/route"
+    [[ "$(red red_diagnostico formacion.local)" == "dhcp|"* ]] && bien "IP por DHCP sin caducidad (ruta proto dhcp)" || mal "IP por DHCP sin caducidad (ruta proto dhcp)"
+    printf 'default via 192.168.1.1 dev eth0 proto dhcp src 192.168.1.77 metric 100 \n' > "$TMP/red/route"
+    printf '3: eth0    inet 192.168.1.77/24 scope global secondary dynamic eth0\n' >> "$TMP/red/addr"
+    [[ "$(red red_diagnostico 192.168.1.50)" == "ok|"* ]] && bien "IP fija con otra por DHCP en la misma interfaz" || mal "IP fija con otra por DHCP en la misma interfaz"
+    printf '3: wlan0    inet 10.0.0.7/24 scope global dynamic wlan0\n' >> "$TMP/red/addr"
+    printf 'default via 10.0.0.1 dev wlan0 proto dhcp src 10.0.0.7 metric 600 \ndefault via 192.168.1.1 dev eth0 proto static metric 100 \n' > "$TMP/red/route"
+    igual "varias rutas: la de menor métrica" "$(red red_principal)" "192.168.1.50 eth0"
+    : > "$TMP/red/route"
+    printf '1: lo    inet 127.0.0.1/8 scope host lo\n2: docker0    inet 172.17.0.1/16 scope global docker0\n3: eth0    inet 192.168.1.50/24 scope global eth0\n' > "$TMP/red/addr"
+    igual "sin ruta por defecto: ni local ni de contenedores" "$(red red_principal)" "192.168.1.50 eth0"
+    : > "$TMP/red/addr"
+    igual "sin red: vacío" "$(red red_principal)" ""
+
+    for caso in formacion.local 192.168.1.50; do
+        red_limpiar "$caso"
+        red_poner 192.168.1.50 dhcp
+        red orden_vigilar_ip
+        igual "$caso: guarda la IP de referencia" "$(conf_valor REFERENCIA "$TMP/red/estado.conf")" "192.168.1.50"
+        : > "$TMP/red/addr"; : > "$TMP/red/route"
+        red orden_vigilar_ip
+        igual "$caso: sin red no hay cambio" "$(lineas "$TMP/red/registro")" "0"
+        red_poner 192.168.1.61 dhcp
+        red orden_vigilar_ip
+        igual "$caso: el cambio se registra al verlo" "$(cat "$TMP/red/registro")" "ip-servidor cambio anterior=192.168.1.50 nueva=192.168.1.61 nombre=$caso"
+        igual "$caso: todavía sin aviso" "$(lineas "$TMP/red/avisos")" "0"
+        grep -q 'de 192.168.1.50 a 192.168.1.61' "$TMP/red/motd.d/aviso" && bien "$caso: mensaje al iniciar sesión" || mal "$caso: mensaje al iniciar sesión"
+        touch "$TMP/red/fallo-moodle"
+        falso "$caso: si Moodle falla, la orden falla" red orden_vigilar_ip
+        rm "$TMP/red/fallo-moodle"
+        red orden_vigilar_ip; red orden_vigilar_ip
+        igual "$caso: avisa una sola vez" "$(cat "$TMP/red/avisos")" "avisar_ip.php --anterior=192.168.1.50 --actual=192.168.1.61 --nombre=$caso"
+        salida="$(red comprobar_ip_servidor)"
+        [[ "$salida" == *"[FALLA]"*"era 192.168.1.50 y ahora es 192.168.1.61"* ]] && bien "$caso: comprobar lo marca como fallo" || mal "$caso: comprobar lo marca como fallo" "$salida"
+        red_poner 192.168.1.62 dhcp
+        red orden_vigilar_ip; red orden_vigilar_ip
+        igual "$caso: como mucho un aviso por hora" "$(lineas "$TMP/red/avisos")" "1"
+        conf_poner AVISO_FECHA 1 "$TMP/red/estado.conf"
+        red orden_vigilar_ip
+        igual "$caso: pasada la hora avisa del cambio pendiente" "$(lineas "$TMP/red/avisos")" "2"
+        red_poner 192.168.1.50 dhcp
+        red orden_vigilar_ip
+        [[ ! -e "$TMP/red/motd.d/aviso" && "$(tail -n1 "$TMP/red/registro")" == "ip-servidor recuperada=192.168.1.50 nombre=$caso" ]] \
+            && bien "$caso: al recuperar la IP se retira el aviso" || mal "$caso: al recuperar la IP se retira el aviso"
+    done
+    red_poner 192.168.1.70 fija
+    red orden_vigilar_ip
+    printf 'FQDN="192.168.1.70"\n' > "$TMP/red/c.conf"
+    red red_vigilancia_reiniciar
+    igual "configurar da por buena la IP nueva" "$(conf_valor REFERENCIA "$TMP/red/estado.conf") $(ls "$TMP/red/motd.d")" "192.168.1.70 "
+    red_limpiar 203.0.113.9
+    red_poner 192.168.1.50 dhcp
+    red orden_vigilar_ip
+    cierto "IP detrás de NAT: no se vigila" test ! -e "$TMP/red/estado.conf"
+else
+    saltar "IP del servidor" "no hay ip (iproute2)"
+fi
+
 salida="$(bash "$RAIZ/instalar.sh" --ayuda 2>&1)"; rc=$?
 igual "instalar.sh --ayuda termina bien" "$rc" "0"
 [[ "$salida" == *"--pruebas"* && "$salida" == *"--comprobar"* ]] && bien "la ayuda describe --comprobar y --pruebas" \

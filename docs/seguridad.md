@@ -149,6 +149,7 @@ Además, nginx no ejecuta por URL ningún fichero PHP de esas librerías de terc
   [ OK ] op.exp.2   El servidor web no puede modificar código ni configuración
   [ OK ] mp.com.2   Certificado HTTPS válido al menos 30 días más
   [ OK ] op.exp.2   El nombre resuelve desde el propio servidor
+  [ OK ] op.exp.2   IP del servidor: fija
   [ OK ] mp.com.1   Cortafuegos activo
   [ OK ] op.acc.6   Configuración SSH de Aula Segura
   [ OK ] op.acc.6   sshd aplica la configuración endurecida

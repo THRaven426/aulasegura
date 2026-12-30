@@ -74,6 +74,7 @@ Mantenimiento
                               vuelve a las versiones de esta versión de Aula Segura
   mantenimiento on|off        modo mantenimiento
   cron                        ejecuta las tareas programadas ahora
+  vigilar-ip                  comprueba si ha cambiado la IP del servidor y avisa (lo hace solo cada 2 minutos)
   prueba                      prueba de aceptación (usuarios temporales que completan los cursos)
 EOF
 }
@@ -83,11 +84,14 @@ orden_estado() {
     as_cli estado.php
     titulo "Servicios"
     local s
-    for s in nginx "php$AS_PHPV-fpm" postgresql clamav-daemon rsyslog aulasegura-cron.timer aulasegura-copia.timer; do
+    for s in nginx "php$AS_PHPV-fpm" postgresql clamav-daemon rsyslog aulasegura-cron.timer aulasegura-copia.timer aulasegura-red.timer; do
         if con_systemd; then
             printf '  %-26s %s\n' "$s" "$(systemctl is-active "$s" 2>/dev/null || true)"
         fi
     done
+    titulo "IP del servidor"
+    COMPROBAR_R=0; COMPROBAR_FALLOS=0; COMPROBAR_AVISOS=0
+    comprobar_ip_servidor
     titulo "Certificado HTTPS"
     if [[ -f "$AS_TLS/fullchain.pem" ]]; then
         openssl x509 -in "$AS_TLS/fullchain.pem" -noout -subject -issuer -enddate | sed 's/^/  /'
@@ -99,6 +103,74 @@ orden_estado() {
     ls -1dt "${dir:-/var/backups/aulasegura}"/20* 2>/dev/null | head -n1 | sed 's/^/  /' || info "ninguna"
 }
 
+# La ejecuta aulasegura-red.timer cada dos minutos. Un cambio se registra al verlo y se avisa por la plataforma si
+# sigue en la comprobación siguiente (da tiempo a que la red y el correo respondan), como mucho una vez por hora.
+orden_vigilar_ip() {
+    local fqdn ip="" ref perdida ultima
+    fqdn="$(conf_valor FQDN)"
+    [[ -n "$fqdn" && "${fqdn,,}" != "localhost" && "$fqdn" != 127.* ]] || return 0
+    read -r ip _ < <(red_principal) || true
+    [[ -n "$ip" ]] || return 0
+    ref="$(conf_valor REFERENCIA "$AS_RED_ESTADO")"
+    if [[ "$(conf_valor NOMBRE "$AS_RED_ESTADO")" != "$fqdn" ]] || ! ipv4_valida "$ref"; then
+        ref="$ip"
+        # Con una IP como dirección del sitio se vigila ésa; si nunca ha sido de este equipo (NAT), no hay nada que vigilar.
+        if ipv4_valida "$fqdn"; then red_ip_local "$fqdn" || return 0; ref="$fqdn"; fi
+        rm -f -- "$AS_RED_ESTADO" "$AS_RED_MOTD"
+        red_estado_guardar NOMBRE "$fqdn"
+        red_estado_guardar REFERENCIA "$ref"
+        return 0
+    fi
+    perdida="$(red_ip_perdida "$fqdn")"
+    if [[ -z "$perdida" ]]; then
+        [[ -n "$(conf_valor CANDIDATA "$AS_RED_ESTADO")" ]] || return 0
+        rm -f -- "$AS_RED_MOTD"
+        red_estado_guardar CANDIDATA ""
+        red_estado_guardar AVISADA ""
+        registrar "ip-servidor recuperada=$ref nombre=$fqdn"
+        return 0
+    fi
+    install -d -m 0755 "$(dirname "$AS_RED_MOTD")"
+    printf '\n*** Aula Segura: la IP de este servidor ha cambiado de %s a %s.\n*** %s\n\n' \
+        "$perdida" "$ip" "$(red_cambio_pasos "$fqdn" "$ip")" > "$AS_RED_MOTD"
+    [[ "$(conf_valor AVISADA "$AS_RED_ESTADO")" != "$ip" ]] || return 0
+    if [[ "$(conf_valor CANDIDATA "$AS_RED_ESTADO")" != "$ip" ]]; then
+        red_estado_guardar CANDIDATA "$ip"
+        registrar "ip-servidor cambio anterior=$perdida nueva=$ip nombre=$fqdn"
+        return 0
+    fi
+    ultima="$(conf_valor AVISO_FECHA "$AS_RED_ESTADO")"
+    if [[ "$ultima" =~ ^[0-9]{1,12}$ ]] && (( $(date +%s) - ultima < 3600 )); then return 0; fi
+    as_cli avisar_ip.php "--anterior=$perdida" "--actual=$ip" "--nombre=$fqdn" || return 1
+    red_estado_guardar AVISADA "$ip"
+    red_estado_guardar AVISO_FECHA "$(date +%s)"
+    registrar "ip-servidor aviso anterior=$perdida nueva=$ip"
+}
+
+# «configurar» da por buena la IP actual.
+red_vigilancia_reiniciar() {
+    rm -f -- "$AS_RED_ESTADO" "$AS_RED_MOTD"
+    orden_vigilar_ip
+    red_temporizador_aplicar
+}
+
+comprobar_ip_servidor() {
+    local fqdn perdida ip="" linea
+    fqdn="$(conf_valor FQDN)"
+    perdida="$(red_ip_perdida "$fqdn")"
+    if [[ -n "$perdida" ]]; then
+        read -r ip _ < <(red_principal) || true
+        comprobar_linea op.exp.2 "La IP del servidor ha cambiado: era $perdida${ip:+ y ahora es $ip. $(red_cambio_pasos "$fqdn" "$ip")}" 1
+        return 0
+    fi
+    linea="$(red_diagnostico "$fqdn")"
+    case "$linea" in
+        '') ;;
+        ok*) comprobar_linea op.exp.2 "IP del servidor: ${linea#*|}" 0 ;;
+        *) comprobar_linea op.exp.2 "IP del servidor: ${linea#*|}" aviso ;;
+    esac
+}
+
 orden_configurar() {
     conf_migrar
     conf_cargar
@@ -108,6 +180,7 @@ orden_configurar() {
     copias_firma_asegurar || aviso "No se pudo generar la clave de firma de las copias."
     copias_temporizador_aplicar || aviso "No se pudo activar aulasegura-copia.timer."
     if [[ "$COPIAS" == "no" ]]; then info "Copias de Aula Segura desactivadas (COPIAS=no): aulasegura-copia.timer parado."; fi
+    red_vigilancia_reiniciar || aviso "No se pudo activar la vigilancia de la IP (aulasegura-red.timer)."
     ssh_aplicar
     cortafuegos_ssh
     cortafuegos_web
@@ -582,6 +655,7 @@ fail2ban_activo() {
 
 temporizadores_activos() {
     con_systemd && systemctl is-active --quiet aulasegura-cron.timer || return 1
+    systemctl is-active --quiet aulasegura-red.timer || return 1
     copias_activas || return 0
     systemctl is-active --quiet aulasegura-copia.timer
 }
@@ -648,6 +722,7 @@ orden_comprobar() {
         openssl x509 -checkend 2592000 -noout -in "$AS_TLS/fullchain.pem"
     fqdn="$(conf_valor FQDN)"
     comprobar_si op.exp.2 "El nombre $fqdn resuelve desde el propio servidor" fqdn_resuelve "$fqdn"
+    comprobar_ip_servidor
     if [[ "$(conf_valor ENTRA_AUTENTICACION)" == "certificado" ]]; then
         permisos="$(stat -c '%U:%G %a' "$AS_ENTRA_DIR/clave.pem" 2>/dev/null || echo ausente)"
         comprobar_si op.acc.5 "Clave privada de Entra ID protegida ($permisos)" test "$permisos" == "root:$AS_USUARIO_WEB 440"
@@ -1405,6 +1480,7 @@ act_aplicar() {
     servicio reload "php$AS_PHPV-fpm" || true
     servicio restart rsyslog || true
     copias_temporizador_aplicar || aviso "No se pudo activar aulasegura-copia.timer."
+    red_temporizador_aplicar || aviso "No se pudo activar aulasegura-red.timer."
     if (( ! ACT_SIN_PRUEBA )); then
         act_paso "prueba de aceptación"
         ui_ejecutar "Prueba de aceptación" act_prueba || error "La prueba de aceptación falla tras actualizar."
@@ -1608,6 +1684,7 @@ main() {
         actualizar) es_root; orden_actualizar "$@" ;;
         versiones) es_root; orden_versiones "$@" ;;
         mantenimiento) es_root; orden_mantenimiento "$@" ;;
+        vigilar-ip) es_root; orden_vigilar_ip ;;
         cron) es_root; moodle_cli admin/cli/cron.php --keep-alive=0 ;;
         prueba) es_root; sudo -u "$AS_USUARIO_WEB" -H AS_MOODLE="$AS_MOODLE" "$AS_PHP" "$AS_REPO/pruebas/aceptacion.php" --confirmar "$@"; registrar "prueba" ;;
         *) uso; exit 1 ;;

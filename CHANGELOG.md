@@ -1,6 +1,13 @@
 # Registro de cambios
 
-## Sin publicar — Correcciones
+## Sin publicar
+
+### IP del servidor
+
+- El instalador detecta si la IP del servidor la da un servidor DHCP y lo avisa en la comprobación previa, en el resumen y al terminar, con la MAC para reservarla. También avisa si se elige como dirección una IP que no es de ese equipo. No cambia la configuración de red.
+- `aulasegura-red.timer` vigila la IP cada dos minutos. Si cambia, queda en la auditoría, se avisa a los administradores del sitio (notificación y correo), se muestra al iniciar sesión en el servidor y `aulasegura comprobar` lo marca como fallo, con los pasos para resolverlo. `aulasegura configurar` da por buena la IP nueva.
+
+### Correcciones
 
 - Un logotipo que no es una imagen válida (por ejemplo, un SVG o un fichero dañado con extensión `.jpg`) impedía emitir el certificado al aprobar un curso: TCPDF fallaba con «Unable to get the size of the image» y también fallaba la prueba de aceptación, que detiene `aulasegura actualizar`. Ahora el certificado comprueba el contenido del logotipo: si no es una imagen, se emite sin él; si es WebP u otro formato, se convierte a PNG. *Apariencia* rechaza al subirla una imagen cuyo contenido no es PNG, JPG o WebP o no coincide con su extensión.
 

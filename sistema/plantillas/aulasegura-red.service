@@ -1,0 +1,20 @@
+[Unit]
+Description=Aula Segura - vigilancia de la IP del servidor
+After=network-online.target postgresql.service
+# Tras volver a una versión de Aula Segura sin esta vigilancia, la unidad no hace nada.
+ConditionPathExists=@REPO@/sistema/plantillas/aulasegura-red.service
+OnFailure=aulasegura-aviso@%n.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/aulasegura vigilar-ip
+Nice=5
+PrivateTmp=true
+PrivateDevices=true
+ProtectSystem=full
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictRealtime=true
+LockPersonality=true

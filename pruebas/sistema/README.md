@@ -21,6 +21,8 @@
   atrás (queda en mantenimiento con instrucciones), `--deshacer`, retención de dos instantáneas y `COPIAS=no`.
 - Copias opcionales (`COPIAS`): migración, temporizador, preguntas del instalador, `comprobar` y `COPIAS_REMOTO`.
 - Plantilla de nginx: gzip sólo en los `location` previstos, orden de los `location` y, si hay `nginx`, `nginx -t`.
+- IP del servidor (con `ip` y Moodle simulados): detección de DHCP, registro y aviso del cambio, límite de un aviso por hora,
+  recuperación de la IP, NAT y falta de red.
 - `ui_rellenar` con acentos y `plural`.
 - Variables fijas que no se toman del entorno y verificación de fuentes locales con git.
 - `instalar.sh --ayuda`, `aulasegura --ayuda` y, como root en Ubuntu, `instalar.sh --comprobar --pruebas`
