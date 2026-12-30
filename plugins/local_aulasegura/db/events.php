@@ -54,6 +54,14 @@ $observers = [
         'callback' => '\local_aulasegura\observador::usuario_cambiado',
     ],
     [
+        'eventname' => '\tool_mfa\event\user_deleted_factor',
+        'callback' => '\local_aulasegura\mfa::factor_retirado',
+    ],
+    [
+        'eventname' => '\tool_mfa\event\user_revoked_factor',
+        'callback' => '\local_aulasegura\mfa::factor_retirado',
+    ],
+    [
         'eventname' => '*',
         'callback' => '\local_aulasegura\auditoria::registrar',
         'internal' => false,

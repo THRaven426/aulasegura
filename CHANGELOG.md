@@ -7,6 +7,11 @@
 - El instalador detecta si la IP del servidor la da un servidor DHCP y lo avisa en la comprobación previa, en el resumen y al terminar, con la MAC para reservarla. También avisa si se elige como dirección una IP que no es de ese equipo. No cambia la configuración de red.
 - `aulasegura-red.timer` vigila la IP cada dos minutos. Si cambia, queda en la auditoría, se avisa a los administradores del sitio (notificación y correo), se muestra al iniciar sesión en el servidor y `aulasegura comprobar` lo marca como fallo, con los pasos para resolverlo. `aulasegura configurar` da por buena la IP nueva.
 
+### Segundo factor de las cuentas locales
+
+- El aviso de que falta registrar el TOTP es fijo: sale en todas las páginas, en el idioma elegido, con el tiempo que queda y sin botón de cerrar. Antes salía una sola vez, al entrar, y se perdía al cambiar de idioma o de página.
+- Las cuentas locales que no registran un segundo factor en una hora desde su primer acceso **se suspenden solas** y se cierran sus sesiones (evento «Cuenta suspendida por no registrar el segundo factor»). Un administrador puede reactivarlas y empieza un plazo nuevo en el siguiente acceso. Los administradores del sitio no se suspenden, para no perder el acceso, pero siguen obligados a registrarlo. Al actualizar, las cuentas con el plazo vencido reciben uno nuevo.
+
 ### Correcciones
 
 - Un logotipo que no es una imagen válida (por ejemplo, un SVG o un fichero dañado con extensión `.jpg`) impedía emitir el certificado al aprobar un curso: TCPDF fallaba con «Unable to get the size of the image» y también fallaba la prueba de aceptación, que detiene `aulasegura actualizar`. Ahora el certificado comprueba el contenido del logotipo: si no es una imagen, se emite sin él; si es WebP u otro formato, se convierte a PNG. *Apariencia* rechaza al subirla una imagen cuyo contenido no es PNG, JPG o WebP o no coincide con su extensión.

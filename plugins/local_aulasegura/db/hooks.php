@@ -34,6 +34,10 @@ $callbacks = [
         'callback' => [\local_aulasegura\mfa::class, 'obligar_registro'],
     ],
     [
+        'hook' => \core\hook\output\before_standard_top_of_body_html_generation::class,
+        'callback' => [\local_aulasegura\mfa::class, 'aviso_fijo'],
+    ],
+    [
         'hook' => \core\hook\output\before_footer_html_generation::class,
         'callback' => [\local_aulasegura\incrustado::class, 'pie'],
     ],

@@ -708,3 +708,8 @@ The simplest fix is to get {$a->nombre} back: reserve it in the router or DHCP s
 2. Run "sudo aulasegura configurar".
 3. Run "sudo aulasegura certificado": the HTTPS certificate must be for the new address.
 4. If you use Entra ID, change the redirect URI of the application.';
+$string['mfa_plazo'] = 'If you do not do it before {$a->hora} ({$a->minutos} min left), the account will be suspended.';
+$string['mfa_registrar'] = 'Register now';
+$string['mfa_suspendida'] = 'Your account has been suspended because no authenticator app (TOTP) was registered in time. Ask an administrator to reactivate it.';
+$string['evento_cuenta_suspendida_mfa'] = 'Account suspended for not registering the second factor';
+$string['tarea_suspender_sin_mfa'] = 'Suspend local accounts without a second factor';

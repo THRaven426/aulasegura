@@ -259,6 +259,14 @@ Para enviarlo todo a un SIEM: pon `SYSLOG_REMOTO="siem.empresa.local:514"` en `/
 
 `aulasegura estado` muestra su caducidad. Para renovarlo: `sudo aulasegura certificado`, con el PEM o PFX nuevo. Si nginx rechazara el nuevo, el anterior queda en `/etc/aulasegura/tls/*.pem.<fecha>`.
 
+## Cuentas locales sin segundo factor
+
+Una cuenta local tiene **una hora desde su primer acceso** para registrar el TOTP. Mientras tanto ve un aviso fijo con el tiempo que queda y no puede usar el resto de la plataforma. Si no lo registra, una tarea que se ejecuta cada cinco minutos la suspende, cierra sus sesiones y lo deja en la auditoría.
+
+- **Reactivarla**: *Administración del sitio > Usuarios > Examinar lista de usuarios*, icono del ojo. El plazo empieza de nuevo en su siguiente acceso.
+- `aulasegura mfa-restablecer` también da un plazo nuevo.
+- No se suspenden las cuentas de Entra ID, las que nunca han entrado, las que tienen una llave de seguridad ni los administradores del sitio.
+
 ## Cambio de IP del servidor
 
 `aulasegura-red.timer` ejecuta `aulasegura vigilar-ip` cada dos minutos y compara la IP con la que tenía el servidor al instalar o en el último `configurar`. Si el sitio usa una IP como dirección, vigila esa IP. Si ya no la tiene:

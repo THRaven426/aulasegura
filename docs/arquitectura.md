@@ -33,7 +33,7 @@
 | `informe` | Consultas del panel y exportaciones |
 | `importador\paquete`, `conversor`, `constructor` | Lectura y validación de `curso.md`, Markdown a HTML con ficheros embebidos, creación del curso en Moodle (páginas, evaluación, banco de preguntas, finalización y restricciones) |
 | `auditoria` | Observador de todos los eventos de Moodle que escribe a syslog los relevantes |
-| `mfa` | Obliga a las cuentas locales a registrar TOTP antes de usar la plataforma |
+| `mfa` | Obliga a las cuentas locales a registrar TOTP antes de usar la plataforma, con un aviso fijo, y suspende las que no lo hacen a tiempo |
 
 ### Tablas
 
